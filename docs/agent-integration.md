@@ -253,10 +253,20 @@ The result is stored beside the event, never in place of it:
 
 ### Session transcript tool output
 
+The direct and durable capture hooks store new `PostToolUse` results once in `toolOutput`.
+The event's `text` holds a separate prompt or status message when supplied. Antigravity's
+`result` and `error` are members of the output object, including explicit nulls. An independently
+supplied output is retained alongside them. Hook-provided `duration_ms`, `prompt_id` and
+`tool_use_id` travel in metadata. Direct capture retains replay provenance in `cockpit_capture`
+and remaining hook fields in `hookExtras`. Durable capture queues only projected fields.
+SQLite feed search covers the first 6,000 characters of structured tool output. An event read
+returns the full stored output within the existing redaction and scalar limits.
+
 `GET /api/sessions/{id}/transcript` omits repeated event `text` when it equals the decoded
 canonical `toolOutputJson` string after trimming surrounding whitespace. This projection works
-for durable captures without `metadata.rawHook` and legacy captures alike; `rawHook` is omitted
-from returned transcript metadata. Tool payloads, stored event rows and timestamps are unchanged.
+for durable captures and legacy captures alike. The transcript projects historical Antigravity
+results and errors and historical tool timing and IDs from `rawHook` before omitting that
+envelope. The event detail endpoint continues to return the original historical row.
 Distinct status text, malformed/non-string JSON outputs and truncated prefixes remain visible.
 The browser already suppresses exact short duplicates separately; this API rule does not solve
 ambiguous truncated-prefix duplication or require local JSONL files.
@@ -393,11 +403,11 @@ mutable set per project of what every concurrent or newly started session there 
 now. Agents add one with a stable `key`, refresh it by setting the same key again, and clear it
 when the condition ends. Cleared rows stay as history.
 
-| Kind        | Meaning                                                    | Default severity | Default TTL |
-| ----------- | ---------------------------------------------------------- | ---------------- | ----------- |
-| `hazard`    | Active lock, dirty tree, live server, or warning           | `warn`           | 72 hours    |
-| `invariant` | Standing project fact, such as a schema or API freeze      | `info`           | sticky      |
-| `tentacle`  | Started-but-unfinished thread, tangent, worktree, branch   | `info`           | sticky      |
+| Kind        | Meaning                                                  | Default severity | Default TTL |
+| ----------- | -------------------------------------------------------- | ---------------- | ----------- |
+| `hazard`    | Active lock, dirty tree, live server, or warning         | `warn`           | 72 hours    |
+| `invariant` | Standing project fact, such as a schema or API freeze    | `info`           | sticky      |
+| `tentacle`  | Started-but-unfinished thread, tangent, worktree, branch | `info`           | sticky      |
 
 `severity` is `info`, `warn`, or `blocker`. `ttlHours=0` makes a broadcast sticky. Messages hold
 at most 280 characters; keys are slugs of at most 80 characters, unique per project among open
@@ -420,10 +430,10 @@ REST:
   returns `{broadcasts, count, staleAfterHours, asOf}`. `project` is required unless
   `allProjects=true`. `includeCleared=true` adds cleared history and expired hazards and invariants.
 - `PUT` or `POST /api/broadcasts` with `{source, clientSessionId, repo, key, message, kind,
-  severity, ttlHours, followUpAt}` upserts and returns the broadcast.
+severity, ttlHours, followUpAt}` upserts and returns the broadcast.
 - `DELETE /api/broadcasts?repo=&key=&reason=` or `POST /api/broadcasts/clear` with
   `{source, clientSessionId, repo, key, reason}` clears it and returns `{projectScope, key, cleared,
-  broadcast}`; `cleared` is false when nothing was open.
+broadcast}`; `cleared` is false when nothing was open.
 
 Web UI: the Broadcasts icon in the utility bar opens `/broadcasts`, every project's open set
 grouped by project, with kind, stale-only, and include-cleared filters. Its badge counts what needs

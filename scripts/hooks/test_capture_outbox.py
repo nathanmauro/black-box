@@ -2021,6 +2021,48 @@ class OutboxTest(unittest.TestCase):
             self.assertEqual(normalized["toolOutput"], {"stdout": "preferred"})
         self.assertEqual(self.rows(), [])
 
+    def test_post_tool_output_preserves_results_and_provenance_without_queueing_raw_fields(self):
+        server = self.server()
+        for source, output_fields, expected in (
+            ("claude", {"tool_response": {"stdout": "body"}}, {"stdout": "body"}),
+            ("codex", {"toolResponse": False}, False),
+            ("antigravity", {"result": False, "error": None}, {"result": False, "error": None}),
+            (
+                "antigravity",
+                {"error": "failed", "tool_output": {"error": "failed"}},
+                {"error": "failed"},
+            ),
+            (
+                "antigravity",
+                {"result": [], "tool_output": "separate"},
+                {"result": [], "toolOutput": "separate"},
+            ),
+        ):
+            self.hook(
+                {
+                    "session_id": "post-tool",
+                    "hook_event_name": "post_tool_use",
+                    "duration_ms": 0,
+                    "prompt_id": "prompt",
+                    "tool_use_id": "call",
+                    "unknown": "raw-only",
+                    **output_fields,
+                },
+                server.origin,
+                source=source,
+            )
+            event = json.loads(server.received[-1][1])["event"]
+            self.assertEqual(event["toolOutput"], expected)
+            self.assertIsNone(event["text"])
+            self.assertEqual(
+                event["metadata"],
+                {
+                    "duration_ms": 0,
+                    "prompt_id": "prompt",
+                    "tool_use_id": "call",
+                },
+            )
+
     def test_actual_hook_preserves_identity_delimiters_and_command_substitution_trimming(self):
         payload = {
             "hook_event_name": "SubagentStop\n\n",

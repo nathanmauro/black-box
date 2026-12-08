@@ -116,13 +116,13 @@ canonical event and session UUIDs, and a boolean `replayed` field. That acknowle
 canonical server persistence; optional indexing and model work are separate. If the server commits
 and the response is lost, the same request can be retried and acknowledged with the original event.
 
-| Result | Local action |
-| --- | --- |
-| Valid matching acknowledgement | Delete that row |
-| Timeout, connection failure, interruption, 408, 429, 5xx, redirect, or malformed acknowledgement | Retain; stop this drain and retry later |
-| 401, 403, 404, or 405 | Retain and pause delivery for this origin |
-| HTTPS credential missing, invalid, locked or timed out | Retain and pause delivery for this origin |
-| 400, 409, 413, or 422 | Retain as rejected; later rows may be attempted |
+| Result                                                                                           | Local action                                    |
+| ------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
+| Valid matching acknowledgement                                                                   | Delete that row                                 |
+| Timeout, connection failure, interruption, 408, 429, 5xx, redirect, or malformed acknowledgement | Retain; stop this drain and retry later         |
+| 401, 403, 404, or 405                                                                            | Retain and pause delivery for this origin       |
+| HTTPS credential missing, invalid, locked or timed out                                           | Retain and pause delivery for this origin       |
+| 400, 409, 413, or 422                                                                            | Retain as rejected; later rows may be attempted |
 
 Attempts follow insertion order within the selected origin. A retryable failure blocks later
 attempts in that drain. Retained rejected rows form visible gaps and are skipped; their payload and
@@ -157,12 +157,17 @@ Nested tool and metadata fields retain their existing sanitization rules.
 
 The hook does not read the referenced file or establish its ownership. Existing server-side
 transcript loading still checks allowed roots, file type/size and session identity. For a Claude
-child it checks the parent session, agent identity and subagent file location. The legacy mode
-retains its original `metadata.rawHook`, including any parent path, and continues using server-side
+child it checks the parent session, agent identity and subagent file location. Direct capture
+retains its original `metadata.rawHook` for lifecycle events, including any parent path, and uses server-side
 redaction. The reader rejects a mismatched parent candidate and can try the explicit child path;
 an unavailable transcript does not discard recorded events. Durable mode continues excluding
 `rawHook` entirely. This projection does not install client hooks, make a remote file local or
 prove live transcript completeness.
+
+For a post-tool event, both modes keep one structured output and preserve any separate status
+text. Antigravity output includes the original `result` and `error` fields. Durable metadata
+also retains supplied `duration_ms`, `prompt_id` and `tool_use_id` through the existing local
+sanitizer. Direct mode keeps remaining hook fields in `metadata.hookExtras`.
 
 ## Privacy and limits
 

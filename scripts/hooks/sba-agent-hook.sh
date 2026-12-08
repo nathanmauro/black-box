@@ -95,15 +95,17 @@ read_identity() {
   (.agent_id // .agentId // "" | identity), "\u0000",
   (.agent_type // .agentType // "" | identity), "\u0000"
 ')
-TEXT="$(jq_payload -r '
-  def stringify: if type == "string" then . else tojson end;
-  (.prompt // .last_assistant_message // .lastAssistantMessage // .message // .tool_response // .toolResponse // .tool_output // .toolOutput // empty) | stringify
-')"
-
 # Hook names vary by client and version (for example UserPromptSubmit, user_prompt_submit, and
 # pre-tool-use). Compare a separator-free, case-insensitive key while preserving the original event
 # type in the recorded payload.
 EVENT_KEY="$(printf '%s' "$EVENT_TYPE" | tr '[:upper:]' '[:lower:]' | tr -cd '[:alnum:]')"
+# A tool result already has a structured output column. Only a separate message belongs in text.
+TEXT_FILTER='
+  def stringify: if type == "string" then . else tojson end;
+  (.prompt // .last_assistant_message // .lastAssistantMessage // .message //
+    (if $eventKey == "posttooluse" then null
+     else .tool_response // .toolResponse // .tool_output // .toolOutput end) // "") | stringify'
+TEXT="$(jq_payload -r --arg eventKey "$EVENT_KEY" "$TEXT_FILTER")"
 ROLE="agent"
 case "$EVENT_KEY" in
 userpromptsubmit | beforesubmitprompt)
@@ -138,7 +140,7 @@ fi
 # transcript_path belongs to the parent, so only its explicit agent locator may be projected.
 # Keep this shared jq program on both normalization paths; raw path text stays in the stdin pipe
 # in durable mode. Selection precedes validation: an invalid preferred locator is omitted.
-TRANSCRIPT_FILTER='
+CAPTURE_FILTER='
 def transcript_metadata($child):
   (if $child then [.agent_transcript_path, .agentTranscriptPath]
    else [.transcript_path, .transcriptPath] end
@@ -146,6 +148,52 @@ def transcript_metadata($child):
   if $path == null then {}
   elif ($path | length) > 4096 or ($path | index("\u0000")) != null then {}
   else {transcript_path: $path} end;
+# Preserve false, empty strings and empty collections as real tool results.
+def first_output:
+  [.tool_response, .toolResponse, .tool_output, .toolOutput] | map(select(. != null)) | .[0];
+def result_fields:
+  with_entries(select(.key == "result" or .key == "error"));
+def post_output($primary; $agy):
+  if ($agy | length) == 0 then $primary
+  elif $primary == null or $primary == $agy or $primary == $agy.result or
+       ($agy | has("error")) and
+       ($primary == {error: $agy.error} or
+        ($agy.error | type) == "string" and $primary == {error: ($agy.error | gsub("^\\s+|\\s+$"; ""))})
+  then $agy
+  else $agy + {toolOutput: $primary} end;
+def lifted:
+  with_entries(select(.key == "duration_ms" or .key == "prompt_id" or .key == "tool_use_id"));
+def hook_extras($inputValue; $primary; $agy; $text):
+  del(.duration_ms, .prompt_id, .tool_use_id, .cockpit_capture) |
+  if (.toolCall | type) == "object" and .toolCall.args == $inputValue
+  then del(.toolCall.args) else . end |
+  with_entries(select(
+    (((.key == "tool_input" or .key == "toolInput") and .value == $inputValue) or
+     ((.key == "prompt" or .key == "message" or .key == "last_assistant_message" or
+       .key == "lastAssistantMessage") and (.value == $text or .value == $primary)) or
+     ((.key == "tool_response" or .key == "toolResponse" or .key == "tool_output" or
+       .key == "toolOutput") and .value == $primary) or (.key as $key | $agy | has($key))) | not));
+def compact_post_tool($raw; $durable):
+  if $eventKey != "posttooluse" then . else
+    ($raw | first_output) as $primary |
+    (if $source == "antigravity" then ($raw | result_fields) else {} end) as $agy |
+    if $source == "antigravity" and ($raw.toolCall | type) == "object" then
+      .toolInput = (.toolInput // $raw.toolCall.args) |
+      .toolName = (.toolName // $raw.toolCall.name)
+    else . end |
+    .toolInput as $inputValue |
+    .text as $text |
+    .toolOutput = post_output($primary; $agy) |
+    if $text != null and .toolOutput != null and
+       ($text == .toolOutput or ((.toolOutput | type) != "string" and $text == (.toolOutput | tojson)))
+    then .text = null else . end |
+    .metadata = ((.metadata | del(.rawHook)) + ($raw | lifted)) |
+    if $durable then . else
+      ($raw | hook_extras($inputValue; $primary; $agy; $text)) as $extras |
+      .metadata += {hookExtras: $extras} |
+      if ($raw | has("cockpit_capture")) then .metadata.cockpit_capture = $raw.cockpit_capture else . end
+    end
+  end;
 '
 
 if [[ "${SBA_CAPTURE_DURABLE:-0}" == "1" ]]; then
@@ -153,6 +201,7 @@ if [[ "${SBA_CAPTURE_DURABLE:-0}" == "1" ]]; then
     # Keep the same jq field precedence/role/lineage. Read large text and tools from stdin rather
     # than process arguments, and omit rawHook before the in-memory sanitizer opens queue storage.
     printf '%s' "$PAYLOAD" | jq \
+        --arg eventKey "$EVENT_KEY" \
         --arg source "$SOURCE" \
         --arg clientSessionId "$SESSION_ID" \
         --arg turnId "$TURN_ID" \
@@ -161,9 +210,8 @@ if [[ "${SBA_CAPTURE_DURABLE:-0}" == "1" ]]; then
         --arg cwd "$CWD" \
         --arg toolName "$TOOL_NAME" \
         --argjson subagent "$SUBAGENT_METADATA" \
-        "${TRANSCRIPT_FILTER}"'
-    def stringify: if type == "string" then . else tojson end;
-    ((.prompt // .last_assistant_message // .lastAssistantMessage // .message // .tool_response // .toolResponse // .tool_output // .toolOutput // "") | stringify | sub("\n+$"; "")) as $text |
+        "${CAPTURE_FILTER}"'
+    . as $raw | ('"${TEXT_FILTER}"' | sub("\n+$"; "")) as $text |
     {
       source: $source, clientSessionId: $clientSessionId,
       turnId: (if $turnId | length > 0 then $turnId else null end),
@@ -173,7 +221,7 @@ if [[ "${SBA_CAPTURE_DURABLE:-0}" == "1" ]]; then
       toolInput: (.tool_input // .toolInput // null),
       toolOutput: (.tool_response // .toolResponse // .tool_output // .toolOutput // null),
       metadata: (($subagent // {}) + transcript_metadata($subagent != null)), observedAt: now | todateiso8601
-    }' 2>/dev/null |
+    } | compact_post_tool($raw; true)' 2>/dev/null |
         python3 "$SCRIPT_DIR/capture_outbox.py" enqueue --url "$SBA_AGENTIC_URL" ||
         echo "Black Box outbox: normalization_failed." >&2
     exit 0
@@ -204,6 +252,7 @@ fi
     printf '%s\n' "$PAYLOAD"
     pipe_text "$TEXT" | jq -n --rawfile t /dev/stdin '$t' 2>/dev/null || pipe_text "$TEXT" | jq -Rs .
 } | jq -n \
+    --arg eventKey "$EVENT_KEY" \
     --arg source "$SOURCE" \
     --arg clientSessionId "$SESSION_ID" \
     --arg turnId "$TURN_ID" \
@@ -213,7 +262,7 @@ fi
     --arg toolName "$TOOL_NAME" \
     --argjson subagent "$SUBAGENT_METADATA" \
     --argjson clipScalars "$CLIP_SCALARS" \
-    "${TRANSCRIPT_FILTER}"'
+    "${CAPTURE_FILTER}"'
   def clip_scalars:
     if type == "string" then (if length > 50000 then .[:50000] + " …[truncated]" else . end)
     elif type == "array" then map(clip_scalars)
@@ -236,6 +285,7 @@ fi
     metadata: ({ rawHook: $raw } + ($subagent // {}) + ($raw | transcript_metadata($subagent != null))),
     observedAt: now | todateiso8601
   } |
+  compact_post_tool($raw; false) |
   if $clipScalars then (.text, .toolInput, .toolOutput, .metadata) |= clip_scalars else . end' |
     curl -fsS --max-time 3 \
         -H "Content-Type: application/json" \

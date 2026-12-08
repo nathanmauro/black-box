@@ -85,6 +85,32 @@ class CanonicalToolTranscriptHttpTest {
         verifyProjectionAndReplay(sanitize(event(large, large)), "z".repeat(20_000) + "\n[truncated]");
     }
 
+    @Test
+    void legacyTranscriptLiftsRawOnlyResultsAndToolProvenanceWithoutUpdatingHistory() throws Exception {
+        var fields = mapper.createObjectNode().put("prompt_id", "p").put("duration_ms", 0);
+        fields.put("tool_use_id", "call").put("result", false).putNull("error");
+        var event = mapper.createObjectNode();
+        event.put("source", "antigravity").put("clientSessionId", "legacy-" + UUID.randomUUID());
+        event.put("eventType", "post_tool_use").put("toolName", "read_file");
+        event.putObject("metadata").set("rawHook", fields);
+        var captured = http.postForObject(base + "/api/events", event, JsonNode.class);
+        String id = captured.path("eventId").asText();
+        Map<String, Object> before = jdbc.queryForMap("SELECT * FROM agent_events WHERE id = ?", id);
+        var transcript = http.getForObject(
+                base + "/api/sessions/" + captured.path("sessionId").asText() + "/transcript", JsonNode.class);
+        JsonNode item = transcript.path("events").get(0);
+        assertThat(mapper.readTree(item.path("toolOutputJson").asText()))
+                .isEqualTo(mapper.createObjectNode().put("result", false).putNull("error"));
+        assertThat(item.path("metadata"))
+                .isEqualTo(mapper.createObjectNode()
+                        .put("prompt_id", "p")
+                        .put("duration_ms", 0)
+                        .put("tool_use_id", "call"));
+        assertThat(before.get("tool_output_json")).isNull();
+        assertThat(jdbc.queryForMap("SELECT * FROM agent_events WHERE id = ?", id))
+                .isEqualTo(before);
+    }
+
     private JsonNode event(String text, String output) {
 
         return mapper.valueToTree(Map.of(

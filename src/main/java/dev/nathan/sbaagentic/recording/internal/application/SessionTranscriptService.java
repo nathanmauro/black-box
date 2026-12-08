@@ -11,6 +11,7 @@ import dev.nathan.sbaagentic.recording.AgentEvent;
 import dev.nathan.sbaagentic.recording.AgentSession;
 import dev.nathan.sbaagentic.recording.EventFeedItem;
 import dev.nathan.sbaagentic.recording.EventFeedResponse;
+import dev.nathan.sbaagentic.recording.EventTypes;
 import dev.nathan.sbaagentic.recording.RecordingCatalog;
 import dev.nathan.sbaagentic.recording.SessionTranscriptOperations;
 import dev.nathan.sbaagentic.recording.SessionTranscriptResponse;
@@ -40,6 +41,7 @@ public class SessionTranscriptService implements SessionTranscriptOperations {
     private final TranscriptMessageSource messageSource;
     private final Clock clock;
     private final ObjectReader outputReader;
+    private final ObjectMapper objectMapper;
 
     public SessionTranscriptService(
             RecordingCatalog repository,
@@ -49,6 +51,7 @@ public class SessionTranscriptService implements SessionTranscriptOperations {
         this.repository = repository;
         this.messageSource = messageSource;
         this.clock = clock;
+        this.objectMapper = objectMapper;
         this.outputReader = objectMapper.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     }
 
@@ -197,7 +200,23 @@ public class SessionTranscriptService implements SessionTranscriptOperations {
     }
 
     private AgentEvent toEvent(EventFeedItem item) {
-        Map<String, Object> metadata = withoutRawHook(item.metadata());
+        Map<String, Object> metadata = item.metadata() == null ? Map.of() : item.metadata();
+        Object rawHook = metadata.get("rawHook");
+        String output = item.toolOutputJson();
+        if (metadata.containsKey("rawHook")) {
+            metadata = new LinkedHashMap<>(metadata);
+            metadata.remove("rawHook");
+            if (rawHook instanceof Map<?, ?> raw && "posttooluse".equals(EventTypes.normalize(item.eventType()))) {
+                for (String key : List.of("duration_ms", "prompt_id", "tool_use_id")) {
+                    if (raw.containsKey(key)) {
+                        metadata.putIfAbsent(key, raw.get(key));
+                    }
+                }
+                if ("antigravity".equals(item.source())) {
+                    output = legacyAntigravityOutput(raw, output);
+                }
+            }
+        }
         String text = duplicatesCanonicalToolOutput(item) ? null : item.text();
 
         return new AgentEvent(
@@ -211,21 +230,33 @@ public class SessionTranscriptService implements SessionTranscriptOperations {
                 text,
                 item.toolName(),
                 item.toolInputJson(),
-                item.toolOutputJson(),
+                output,
                 metadata,
                 item.observedAt(),
                 item.humanText());
     }
 
-    private static Map<String, Object> withoutRawHook(Map<String, Object> metadata) {
-        if (metadata == null || !metadata.containsKey("rawHook"))
+    private String legacyAntigravityOutput(Map<?, ?> raw, String output) {
+        if (!raw.containsKey("result") && !raw.containsKey("error")) {
 
-            return metadata == null ? Map.of() : metadata;
+            return output;
+        }
+        var fields = objectMapper.createObjectNode();
+        for (String key : List.of("result", "error")) {
+            if (raw.containsKey(key)) {
+                fields.set(key, objectMapper.valueToTree(raw.get(key)));
+            }
+        }
+        // Older wrappers sometimes also supplied a normalized error. Keep both sources when present.
+        if (output != null) {
+            try {
+                fields.set("toolOutput", outputReader.readTree(output));
+            } catch (JsonProcessingException ex) {
+                fields.put("toolOutput", output);
+            }
+        }
 
-        Map<String, Object> projected = new LinkedHashMap<>(metadata);
-        projected.remove("rawHook");
-
-        return Map.copyOf(projected);
+        return fields.toString();
     }
 
     private boolean duplicatesCanonicalToolOutput(EventFeedItem item) {
