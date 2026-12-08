@@ -80,7 +80,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
 
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
-    private final ObjectReader metadataReader;
+    private final ObjectReader exactLegacyHookReader;
     private final Clock clock;
     private final EventFtsIndex ftsIndex;
     private final boolean postgres;
@@ -102,7 +102,8 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
         this.observedTime = SqlInstant.column("e.observed_at", postgres);
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
-        this.metadataReader = objectMapper.readerFor(MAP_TYPE).with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
+        this.exactLegacyHookReader =
+                objectMapper.readerFor(MAP_TYPE).at("/rawHook").with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
         this.clock = clock;
         this.ftsIndex = ftsIndex;
     }
@@ -1260,20 +1261,22 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     }
 
     private AgentEvent mapEvent(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {
+        String source = rs.getString("source");
+        String eventType = rs.getString("event_type");
 
         return new AgentEvent(
                 rs.getString("id"),
                 rs.getString("session_id"),
-                rs.getString("source"),
+                source,
                 rs.getString("client_session_id"),
                 rs.getString("turn_id"),
-                rs.getString("event_type"),
+                eventType,
                 rs.getString("role"),
                 rs.getString("text"),
                 rs.getString("tool_name"),
                 rs.getString("tool_input_json"),
                 rs.getString("tool_output_json"),
-                fromJsonMap(rs.getString("metadata_json")),
+                eventMetadata(rs.getString("metadata_json"), source, eventType),
                 Instant.parse(rs.getString("observed_at")),
                 rs.getString("human_text"));
     }
@@ -1359,11 +1362,30 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
         }
         try {
 
-            return metadataReader.readValue(json);
+            return objectMapper.readValue(json, MAP_TYPE);
         } catch (JsonProcessingException ex) {
 
             return Map.of("unparsed", json);
         }
+    }
+
+    private Map<String, Object> eventMetadata(String json, String source, String eventType) {
+        Map<String, Object> metadata = fromJsonMap(json);
+        if ("antigravity".equals(source)
+                && metadata.get("rawHook") instanceof Map<?, ?> raw
+                && (raw.containsKey("result") || raw.containsKey("error"))
+                && "posttooluse".equals(EventTypes.normalize(eventType))) {
+            try {
+                // Only the historical hook is re-read: lifted output must retain its stored precision.
+                metadata.put("rawHook", exactLegacyHookReader.readValue(json));
+            } catch (JsonProcessingException ex) {
+
+                // Preserve the original parsed envelope if a legacy value exceeds the decimal reader's limits.
+                return metadata;
+            }
+        }
+
+        return metadata;
     }
 
     private static void addTranscriptPath(java.util.Set<String> paths, Map<?, ?> values) {
