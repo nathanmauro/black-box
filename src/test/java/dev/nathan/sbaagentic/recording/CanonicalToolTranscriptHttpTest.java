@@ -109,6 +109,19 @@ class CanonicalToolTranscriptHttpTest {
         assertThat(before.get("tool_output_json")).isNull();
         assertThat(jdbc.queryForMap("SELECT * FROM agent_events WHERE id = ?", id))
                 .isEqualTo(before);
+
+        String original = "{\"measurement\":1.2345678901234567890123456789}";
+        String rawMeasure = "0.100000000000000000000000000000000000100";
+        String storedMetadata = "{\"rawHook\":{\"result\":" + rawMeasure + "}}";
+        jdbc.update(
+                "UPDATE agent_events SET tool_output_json = ?, metadata_json = ? WHERE id = ?",
+                original,
+                storedMetadata,
+                id);
+        var withOutput = http.getForObject(
+                base + "/api/sessions/" + captured.path("sessionId").asText() + "/transcript", JsonNode.class);
+        assertThat(withOutput.path("events").get(0).path("toolOutputJson").asText())
+                .contains("\"toolOutput\":" + original, "\"result\":" + rawMeasure);
     }
 
     private JsonNode event(String text, String output) {

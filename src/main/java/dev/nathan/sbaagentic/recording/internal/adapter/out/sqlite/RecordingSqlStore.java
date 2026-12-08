@@ -2,7 +2,9 @@ package dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
 import dev.nathan.sbaagentic.query.EventQuery;
 import dev.nathan.sbaagentic.query.EventQuery.Field;
 import dev.nathan.sbaagentic.query.SqlInstant;
@@ -78,6 +80,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
 
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
+    private final ObjectReader metadataReader;
     private final Clock clock;
     private final EventFtsIndex ftsIndex;
     private final boolean postgres;
@@ -99,6 +102,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
         this.observedTime = SqlInstant.column("e.observed_at", postgres);
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
+        this.metadataReader = objectMapper.readerFor(MAP_TYPE).with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
         this.clock = clock;
         this.ftsIndex = ftsIndex;
     }
@@ -1355,7 +1359,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
         }
         try {
 
-            return objectMapper.readValue(json, MAP_TYPE);
+            return metadataReader.readValue(json);
         } catch (JsonProcessingException ex) {
 
             return Map.of("unparsed", json);

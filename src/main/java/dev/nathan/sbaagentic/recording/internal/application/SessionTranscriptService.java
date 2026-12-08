@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
+import com.fasterxml.jackson.databind.util.RawValue;
 import dev.nathan.sbaagentic.query.EventQuery;
 import dev.nathan.sbaagentic.query.EventQuery.Field;
 import dev.nathan.sbaagentic.recording.AgentEvent;
@@ -244,13 +245,18 @@ public class SessionTranscriptService implements SessionTranscriptOperations {
         var fields = objectMapper.createObjectNode();
         for (String key : List.of("result", "error")) {
             if (raw.containsKey(key)) {
-                fields.set(key, objectMapper.valueToTree(raw.get(key)));
+                fields.putPOJO(key, raw.get(key));
             }
         }
         // Older wrappers sometimes also supplied a normalized error. Keep both sources when present.
         if (output != null) {
             try {
-                fields.set("toolOutput", outputReader.readTree(output));
+                if (outputReader.readTree(output) != null) {
+                    // Reuse validated JSON so wrapping an older result never rounds its numbers.
+                    fields.putRawValue("toolOutput", new RawValue(output));
+                } else {
+                    fields.put("toolOutput", output);
+                }
             } catch (JsonProcessingException ex) {
                 fields.put("toolOutput", output);
             }
