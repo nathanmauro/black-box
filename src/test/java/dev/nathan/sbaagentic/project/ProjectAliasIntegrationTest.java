@@ -1,6 +1,7 @@
 package dev.nathan.sbaagentic.project;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -11,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.nathan.sbaagentic.project.internal.application.ProjectAliasService;
+import dev.nathan.sbaagentic.project.internal.application.port.ProjectAliasStore;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -57,11 +59,28 @@ class ProjectAliasIntegrationTest {
     @Autowired
     ProjectAliasService projectAliasService;
 
+    @Autowired
+    ProjectAliasStore aliasStore;
+
     @TempDir
     Path tempDir;
 
     @Autowired
     PlatformTransactionManager transactions;
+
+    @Test
+    void warmedPeersObserveCommitsAndRejectInverseEdges() {
+        String alias = "/tmp/alias-" + uniqueKey();
+        String primary = "/tmp/primary-" + uniqueKey();
+        ProjectAliasService peer = new ProjectAliasService(aliasStore, "");
+        assertThat(projectAliasService.resolve(alias)).isEqualTo(alias);
+        peer.put(new ProjectAliasRequest(alias, primary));
+        assertThatThrownBy(() -> projectAliasService.put(new ProjectAliasRequest(primary, alias)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(projectAliasService.resolve(alias)).isEqualTo(primary);
+        peer.delete(alias);
+        assertThat(projectAliasService.resolve(alias)).isEqualTo(alias);
+    }
 
     @Test
     void snapshotsRemainStableAndOnlyCommittedAliasChangesBecomeShared() {
@@ -346,6 +365,7 @@ class ProjectAliasIntegrationTest {
 
     @Test
     void concurrentInverseManualWritesNeverPersistACycle() throws Exception {
+        ProjectAliasService peer = new ProjectAliasService(aliasStore, "");
         String key = uniqueKey();
         String first = "/tmp/concurrent-first-" + key;
         String second = "/tmp/concurrent-second-" + key;
@@ -354,7 +374,7 @@ class ProjectAliasIntegrationTest {
 
         List<Throwable> failures = runConcurrently(
                 () -> projectAliasService.put(new ProjectAliasRequest(first, second)),
-                () -> projectAliasService.put(new ProjectAliasRequest(second, first)),
+                () -> peer.put(new ProjectAliasRequest(second, first)),
                 ready,
                 start);
 

@@ -135,12 +135,12 @@ The `lineage` module owns `session_links`, hook-derived subagent relationships, 
 the session-only DAG projection. It depends on the public recording API, and is consumed by the
 platform SSE broadcaster. It has no task-board or runner dependency.
 
-| Operation | REST | Contract |
-| --- | --- | --- |
-| Create session link | `POST /api/session-links` | Parent session, child session, and one of `spawned`, `steered`, or `continued`; each parent/child/type triple is unique |
-| Read session links | `GET /api/sessions/{id}/links` | Parent and child links for the selected session |
-| Read child counts | `GET /api/session-links/child-counts?ids=...` | Counts keyed by parent session ID |
-| Read session DAG | `GET /api/dag?sessionId=...` | Read-only projection of the selected session and directly linked parents and children |
+| Operation           | REST                                          | Contract                                                                                                                |
+| ------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Create session link | `POST /api/session-links`                     | Parent session, child session, and one of `spawned`, `steered`, or `continued`; each parent/child/type triple is unique |
+| Read session links  | `GET /api/sessions/{id}/links`                | Parent and child links for the selected session                                                                         |
+| Read child counts   | `GET /api/session-links/child-counts?ids=...` | Counts keyed by parent session ID                                                                                       |
+| Read session DAG    | `GET /api/dag?sessionId=...`                  | Read-only projection of the selected session and directly linked parents and children                                   |
 
 Browse retains nested child sessions, parent/child navigation, link badges, and the session DAG.
 The hook bridge continues deriving Claude subagent session identities from the parent session ID
@@ -177,7 +177,9 @@ Git-common-directory worktrees and structurally unambiguous `.claude/worktrees` 
 paths whose owner has Git metadata can be discovered automatically; basename-only matches,
 unverified paths, system contexts, `/`, and `__no_project__` are never merged automatically.
 
-Alias readers share an immutable, bidirectional snapshot. Committed alias changes invalidate it.
+Alias readers share an immutable, bidirectional snapshot. A singleton database revision serializes
+alias mutations across the server and CLI. Readers check that revision before reusing a snapshot.
+They reload the graph at least once per 30 seconds of active reads to pick up older clients' writes.
 Ingest reuses verified mappings and retries filesystem discovery for unmapped working directories
 after 30 seconds. Explicit discovery can retry immediately.
 
@@ -254,15 +256,15 @@ PostgreSQL `SBA_DATASOURCE_POOL_SIZE`, default eight), they wait on each other u
 behind them and most fail with a 500. Map the rows first, then load related rows in batched `IN`
 queries, as the saved meld and braid reads do for their source sessions.
 
-| Table | Owner | Purpose |
-| --- | --- | --- |
-| `agent_sessions` | recording | Canonical agent session identity, title, working directory, summary, and activity counters |
-| `agent_events` | recording | Canonical captured events, including structured Decisions, Handoffs, Observations, Projections, Ideas, and Evidence |
-| `event_stream_state`, `event_stream_positions` | recording | Transactionally serialized append cursor, database generation and retained event-ID anchors for [durable SSE recovery](durable-stream-recovery.md) |
-| `memory_embeddings` | memory | Canonical float32 vectors for structured intent and session summaries; sqlite-vec is only an optional accelerator rebuilt from this table |
-| `session_links` | lineage | Explicit session relationships used by Browse, session DAGs, and Orbit |
-| `project_aliases` | project | Reversible logical-project grouping over recorded working directories |
-| `event_fts`, `search_index_state` | recording | Contentless FTS5 index over `agent_events` (text, tool_name, clipped tool JSON) plus its backfill progress row; trigger-maintained inside the canonical write transaction and fully rebuildable |
+| Table                                          | Owner     | Purpose                                                                                                                                                                                         |
+| ---------------------------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent_sessions`                               | recording | Canonical agent session identity, title, working directory, summary, and activity counters                                                                                                      |
+| `agent_events`                                 | recording | Canonical captured events, including structured Decisions, Handoffs, Observations, Projections, Ideas, and Evidence                                                                             |
+| `event_stream_state`, `event_stream_positions` | recording | Transactionally serialized append cursor, database generation and retained event-ID anchors for [durable SSE recovery](durable-stream-recovery.md)                                              |
+| `memory_embeddings`                            | memory    | Canonical float32 vectors for structured intent and session summaries; sqlite-vec is only an optional accelerator rebuilt from this table                                                       |
+| `session_links`                                | lineage   | Explicit session relationships used by Browse, session DAGs, and Orbit                                                                                                                          |
+| `project_aliases`, `project_alias_state`       | project   | Reversible logical-project grouping and its cross-process cache revision                                                                                                                        |
+| `event_fts`, `search_index_state`              | recording | Contentless FTS5 index over `agent_events` (text, tool_name, clipped tool JSON) plus its backfill progress row; trigger-maintained inside the canonical write transaction and fully rebuildable |
 
 When sqlite-vec is configured and loadable, startup rebuilds its optional `memory_vec` index in a
 transaction from canonical vectors matching the configured model and dimensions. This recovers

@@ -31,9 +31,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.annotation.Order;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -56,7 +54,10 @@ public class ProjectAliasService implements ProjectScopeOperations {
     private static final int MAX_DISCOVERY_MISSES = 4096;
     private static final long DISCOVERY_RETRY_NANOS = Duration.ofSeconds(30).toNanos();
 
-    private volatile AliasSnapshot cachedSnapshot;
+    private record CachedAliases(long revision, long loadedAt, AliasSnapshot snapshot) {}
+
+    private static final long SNAPSHOT_MAX_AGE_NANOS = Duration.ofSeconds(30).toNanos();
+    private volatile CachedAliases cachedAliases;
     private final LinkedHashMap<String, Long> discoveryMisses = new LinkedHashMap<>();
     private final ProjectAliasStore repository;
     private final String voiceCanonicalScope;
@@ -109,43 +110,22 @@ public class ProjectAliasService implements ProjectScopeOperations {
 
             return new AliasSnapshot(repository.findAll());
         }
-        AliasSnapshot current = cachedSnapshot;
-        if (current == null) {
-            synchronized (this) {
-                current = cachedSnapshot;
-                if (current == null) {
-                    current = new AliasSnapshot(repository.findAll());
-                    cachedSnapshot = current;
-                }
-            }
+        long revision = repository.revision();
+        long now = System.nanoTime();
+        CachedAliases current = cachedAliases;
+        if (current != null && current.revision() == revision && now - current.loadedAt() < SNAPSHOT_MAX_AGE_NANOS) {
+
+            return current.snapshot();
         }
+        // A writer can commit between the two reads. A newer graph tagged with the older revision
+        // is harmless: the next revision check reloads it. Never publish transaction-local graphs.
+        AliasSnapshot snapshot = new AliasSnapshot(repository.findAll());
+        cachedAliases = new CachedAliases(revision, now, snapshot);
 
-        return current;
+        return snapshot;
     }
 
-    private void aliasesChanged() {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    invalidateSnapshot();
-                }
-            });
-        } else {
-            invalidateSnapshot();
-        }
-    }
-
-    private synchronized void invalidateSnapshot() {
-        cachedSnapshot = null;
-    }
-
-    /**
-     * Alias validation and persistence are one graph mutation. Black Box runs as a single local
-     * service, so serializing mutations on this singleton prevents two inverse writes from both
-     * passing cycle validation before either row is visible.
-     */
-    public synchronized ProjectAlias put(ProjectAliasRequest request) {
+    public ProjectAlias put(ProjectAliasRequest request) {
         if (request == null) {
             throw new IllegalArgumentException("Project alias request is required.");
         }
@@ -154,56 +134,45 @@ public class ProjectAliasService implements ProjectScopeOperations {
         rejectProtected(aliasKey);
         rejectProtected(requestedCanonical);
 
-        String canonicalKey = resolve(requestedCanonical);
+        return repository.mutate(() -> putLocked(aliasKey, requestedCanonical));
+    }
+
+    private ProjectAlias putLocked(String aliasKey, String requestedCanonical) {
+        AliasSnapshot graph = new AliasSnapshot(repository.findAll());
+        String canonicalKey = graph.resolve(requestedCanonical);
         if (aliasKey.equals(canonicalKey)) {
             throw new IllegalArgumentException("Alias and canonical project scopes must differ.");
         }
-        Optional<ProjectAlias> existing = repository.findByAliasKey(aliasKey);
-        if (existing.isPresent()) {
-            ProjectAlias alias = existing.get();
-            if (requestedCanonical.equals(alias.canonicalKey()) || canonicalKey.equals(resolve(alias.canonicalKey()))) {
+        Optional<ProjectAlias> inserted =
+                repository.insert(UUID.randomUUID().toString(), aliasKey, canonicalKey, MANUAL_SOURCE, Instant.now());
+        if (inserted.isPresent()) {
 
-                return alias;
-            }
-            throw new ResponseStatusException(CONFLICT, "Project scope is already aliased to " + alias.canonicalKey());
+            return inserted.get();
         }
+        ProjectAlias existing = repository.findByAliasKey(aliasKey).orElseThrow();
+        if (requestedCanonical.equals(existing.canonicalKey())
+                || canonicalKey.equals(graph.resolve(existing.canonicalKey()))) {
 
-        try {
-
-            ProjectAlias inserted = repository.insert(
-                    UUID.randomUUID().toString(), aliasKey, canonicalKey, MANUAL_SOURCE, Instant.now());
-            aliasesChanged();
-
-            return inserted;
-        } catch (DataIntegrityViolationException ex) {
-            aliasesChanged();
-            Optional<ProjectAlias> concurrent = repository.findByAliasKey(aliasKey);
-            if (concurrent.isPresent() && canonicalKey.equals(concurrent.get().canonicalKey())) {
-
-                return concurrent.get();
-            }
-            if (concurrent.isPresent()) {
-                throw new ResponseStatusException(
-                        CONFLICT,
-                        "Project scope is already aliased to "
-                                + concurrent.get().canonicalKey());
-            }
-            throw ex;
+            return existing;
         }
+        throw new ResponseStatusException(CONFLICT, "Project scope is already aliased to " + existing.canonicalKey());
     }
 
-    public synchronized void delete(String aliasKey) {
+    public void delete(String aliasKey) {
         String normalized = requiredScope(aliasKey, "Alias key");
-        ProjectAlias existing = repository
-                .findByAliasKey(normalized)
-                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Unknown project alias: " + normalized));
-        if (!MANUAL_SOURCE.equals(existing.source()) && !CODEX_VOICE_SOURCE.equals(existing.source())) {
-            throw new ResponseStatusException(CONFLICT, "Git worktree project aliases cannot be deleted.");
-        }
-        if (repository.delete(normalized) == 0) {
-            throw new ResponseStatusException(NOT_FOUND, "Unknown project alias: " + normalized);
-        }
-        aliasesChanged();
+        repository.mutate(() -> {
+            ProjectAlias existing = repository
+                    .findByAliasKey(normalized)
+                    .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Unknown project alias: " + normalized));
+            if (!MANUAL_SOURCE.equals(existing.source()) && !CODEX_VOICE_SOURCE.equals(existing.source())) {
+                throw new ResponseStatusException(CONFLICT, "Git worktree project aliases cannot be deleted.");
+            }
+            if (repository.delete(normalized) == 0) {
+                throw new ResponseStatusException(NOT_FOUND, "Unknown project alias: " + normalized);
+            }
+
+            return null;
+        });
     }
 
     /**
@@ -271,34 +240,26 @@ public class ProjectAliasService implements ProjectScopeOperations {
         }
     }
 
-    private synchronized void persistDiscovered(String aliasScope, String canonicalScope, String source) {
+    private void persistDiscovered(String aliasScope, String canonicalScope, String source) {
         String aliasKey = ProjectKeyCodec.canonicalize(aliasScope);
         String canonicalKey = ProjectKeyCodec.canonicalize(canonicalScope);
         if (protectedScope(aliasKey) || protectedScope(canonicalKey) || aliasKey.equals(canonicalKey)) {
 
             return;
         }
-        if (aliasKey.equals(resolve(canonicalKey))) {
-            LOGGER.warn(
-                    "Skipping discovered project alias {} -> {} because it would create a cycle",
-                    aliasKey,
-                    canonicalKey);
+        repository.mutate(() -> {
+            AliasSnapshot graph = new AliasSnapshot(repository.findAll());
+            if (aliasKey.equals(graph.resolve(canonicalKey))) {
+                LOGGER.warn(
+                        "Skipping discovered project alias {} -> {} because it would create a cycle",
+                        aliasKey,
+                        canonicalKey);
+            } else {
+                repository.insert(UUID.randomUUID().toString(), aliasKey, canonicalKey, source, Instant.now());
+            }
 
-            return;
-        }
-        Optional<ProjectAlias> existing = repository.findByAliasKey(aliasKey);
-        if (existing.isPresent()) {
-
-            return;
-        }
-        try {
-            repository.insert(UUID.randomUUID().toString(), aliasKey, canonicalKey, source, Instant.now());
-            aliasesChanged();
-        } catch (DataIntegrityViolationException ignored) {
-            aliasesChanged();
-            // Concurrent ingestion can discover the same worktree twice. The unique alias key is
-            // authoritative; discovery never replaces whichever mapping committed first.
-        }
+            return null;
+        });
     }
 
     private Optional<String> nestedWorktreeOwner(String scope) {
