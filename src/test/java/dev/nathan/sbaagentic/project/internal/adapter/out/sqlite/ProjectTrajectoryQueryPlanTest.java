@@ -3,12 +3,14 @@ package dev.nathan.sbaagentic.project.internal.adapter.out.sqlite;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nathan.sbaagentic.query.SqlInstant;
+import java.sql.DriverManager;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
 @SpringBootTest(
         properties = {
@@ -157,18 +159,48 @@ class ProjectTrajectoryQueryPlanTest {
     @Test
     void addsAndAnalyzesBothIndexesOnPopulatedHistoryAndReusesThemOnRestart() {
         jdbcTemplate.execute("DROP INDEX idx_agent_events_type_chronology_v1");
-        jdbcTemplate.execute("DROP INDEX idx_agent_events_session_milestone_v1");
+        jdbcTemplate.execute("DROP INDEX idx_agent_events_session_milestone_v2");
+        jdbcTemplate.execute(
+                "CREATE INDEX idx_agent_events_session_milestone_v1 ON agent_events(session_id) WHERE metadata_json"
+                        + " LIKE '%kind%'");
         indexes.initialize();
         indexes.initialize();
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM sqlite_schema WHERE name='idx_agent_events_session_milestone_v1'",
+                        Integer.class))
+                .isZero();
 
         assertThat(jdbcTemplate.queryForList("SELECT idx FROM sqlite_stat1 WHERE tbl = 'agent_events'", String.class))
-                .contains("idx_agent_events_type_chronology_v1", "idx_agent_events_session_milestone_v1");
+                .contains("idx_agent_events_type_chronology_v1", "idx_agent_events_session_milestone_v2");
         assertThat(repository.totalCaptures(ROOT)).isEqualTo(8);
         var time = SqlInstant.column("e.observed_at", false);
         String typedReads = "SELECT e.id FROM agent_events e WHERE e.event_type = ? AND " + time.expression()
                 + " >= ? ORDER BY " + time.descending("e.id");
         assertThat(explain(typedReads, "PostToolUse", ""))
                 .anyMatch(line -> line.contains("idx_agent_events_type_chronology_v1"));
+    }
+
+    @Test
+    void indexedGraphMatchesTheOriginalPredicateWithEitherJdbcLikeSetting() throws Exception {
+        String url;
+        try (var pooled = jdbcTemplate.getDataSource().getConnection()) {
+            url = pooled.getMetaData().getURL();
+        }
+        for (String setting : List.of("on", "off")) {
+            try (var connection = DriverManager.getConnection(url + "?case_sensitive_like=" + setting)) {
+                var jdbc = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
+                String original = "SELECT e.id FROM agent_events e WHERE " + ProjectRepository.MILESTONE_PREDICATE;
+                String indexed = "SELECT e.id FROM agent_events e WHERE "
+                        + ProjectSqlDialect.SQLITE.predicate(ProjectRepository.MILESTONE_PREDICATE);
+                assertThat(jdbc.queryForList(indexed + " ORDER BY e.id", String.class))
+                        .isEqualTo(jdbc.queryForList(original + " ORDER BY e.id", String.class));
+                assertUsesMilestoneIndex(jdbc.query(
+                        "EXPLAIN QUERY PLAN " + ProjectRepository.totalCapturesSql(1),
+                        (row, n) -> row.getString("detail"),
+                        ROOT,
+                        ROOT));
+            }
+        }
     }
 
     @Test
@@ -248,7 +280,7 @@ class ProjectTrajectoryQueryPlanTest {
 
     private static void assertUsesMilestoneIndex(List<String> plan) {
         assertThat(plan)
-                .anyMatch(detail -> detail.contains("SEARCH e USING INDEX idx_agent_events_session_milestone_v1")
+                .anyMatch(detail -> detail.contains("SEARCH e USING INDEX idx_agent_events_session_milestone_v2")
                         && detail.contains("session_id=?"))
                 .noneMatch(detail -> detail.startsWith("SCAN e"));
     }

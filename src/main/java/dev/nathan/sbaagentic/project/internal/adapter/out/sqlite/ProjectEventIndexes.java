@@ -28,10 +28,11 @@ class ProjectEventIndexes {
             create(
                     "idx_agent_events_type_chronology_v1",
                     "(event_type, " + SqlInstant.column("observed_at", false).indexColumns() + ")");
-            // Share the exact graph predicate so legacy metadata-only captures stay in the index.
+            // Replace the early LIKE-based index under the driver's default LIKE implementation.
+            jdbc.execute("DROP INDEX IF EXISTS idx_agent_events_session_milestone_v1");
             create(
-                    "idx_agent_events_session_milestone_v1",
-                    "(session_id) WHERE " + ProjectRepository.MILESTONE_PREDICATE.replace("e.", ""));
+                    "idx_agent_events_session_milestone_v2",
+                    "(session_id) WHERE " + ProjectSqlDialect.INDEXED_MILESTONES.replace("e.", ""));
         });
     }
 
