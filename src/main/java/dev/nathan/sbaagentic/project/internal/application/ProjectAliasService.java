@@ -15,17 +15,13 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
@@ -37,6 +33,8 @@ import org.springframework.context.event.EventListener;
 import org.springframework.core.annotation.Order;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
@@ -55,6 +53,11 @@ public class ProjectAliasService implements ProjectScopeOperations {
 
     private static final List<String> NESTED_WORKTREE_MARKERS = List.of("/.claude/worktrees/", "/.worktrees/");
 
+    private static final int MAX_DISCOVERY_MISSES = 4096;
+    private static final long DISCOVERY_RETRY_NANOS = Duration.ofSeconds(30).toNanos();
+
+    private volatile AliasSnapshot cachedSnapshot;
+    private final LinkedHashMap<String, Long> discoveryMisses = new LinkedHashMap<>();
     private final ProjectAliasStore repository;
     private final String voiceCanonicalScope;
 
@@ -73,7 +76,7 @@ public class ProjectAliasService implements ProjectScopeOperations {
     @EventListener
     @Order(10)
     public void discoverRecordedProject(EventRecorded recorded) {
-        discoverVerifiedAlias(recorded.session().cwd());
+        discoverVerifiedAlias(recorded.session().cwd(), true);
     }
 
     @Override
@@ -97,7 +100,44 @@ public class ProjectAliasService implements ProjectScopeOperations {
     @Override
     public ProjectAliasSnapshot snapshot() {
 
-        return new Snapshot(repository.findAll());
+        return currentSnapshot();
+    }
+
+    private AliasSnapshot currentSnapshot() {
+        // A caller's transaction may see its own writes or an older database snapshot.
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+
+            return new AliasSnapshot(repository.findAll());
+        }
+        AliasSnapshot current = cachedSnapshot;
+        if (current == null) {
+            synchronized (this) {
+                current = cachedSnapshot;
+                if (current == null) {
+                    current = new AliasSnapshot(repository.findAll());
+                    cachedSnapshot = current;
+                }
+            }
+        }
+
+        return current;
+    }
+
+    private void aliasesChanged() {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    invalidateSnapshot();
+                }
+            });
+        } else {
+            invalidateSnapshot();
+        }
+    }
+
+    private synchronized void invalidateSnapshot() {
+        cachedSnapshot = null;
     }
 
     /**
@@ -130,9 +170,13 @@ public class ProjectAliasService implements ProjectScopeOperations {
 
         try {
 
-            return repository.insert(
+            ProjectAlias inserted = repository.insert(
                     UUID.randomUUID().toString(), aliasKey, canonicalKey, MANUAL_SOURCE, Instant.now());
+            aliasesChanged();
+
+            return inserted;
         } catch (DataIntegrityViolationException ex) {
+            aliasesChanged();
             Optional<ProjectAlias> concurrent = repository.findByAliasKey(aliasKey);
             if (concurrent.isPresent() && canonicalKey.equals(concurrent.get().canonicalKey())) {
 
@@ -159,6 +203,7 @@ public class ProjectAliasService implements ProjectScopeOperations {
         if (repository.delete(normalized) == 0) {
             throw new ResponseStatusException(NOT_FOUND, "Unknown project alias: " + normalized);
         }
+        aliasesChanged();
     }
 
     /**
@@ -175,8 +220,17 @@ public class ProjectAliasService implements ProjectScopeOperations {
     }
 
     public void discoverVerifiedAlias(String observedScope) {
+        discoverVerifiedAlias(observedScope, false);
+    }
+
+    private void discoverVerifiedAlias(String observedScope, boolean reuseMiss) {
         try {
             if (observedScope == null || observedScope.isBlank() || protectedScope(observedScope)) {
+
+                return;
+            }
+            String aliasKey = ProjectKeyCodec.canonicalize(observedScope);
+            if (currentSnapshot().hasAlias(aliasKey) || (reuseMiss && recentlyChecked(aliasKey))) {
 
                 return;
             }
@@ -191,12 +245,29 @@ public class ProjectAliasService implements ProjectScopeOperations {
 
                 return;
             }
-            nestedWorktreeOwner(observedScope)
-                    .ifPresent(owner -> persistDiscovered(observedScope, owner, NESTED_WORKTREE_SOURCE));
+            Optional<String> nestedOwner = nestedWorktreeOwner(observedScope);
+            if (nestedOwner.isPresent()) {
+                persistDiscovered(observedScope, nestedOwner.get(), NESTED_WORKTREE_SOURCE);
+            } else {
+                rememberDiscoveryMiss(aliasKey);
+            }
         } catch (RuntimeException ex) {
             // Alias discovery is supporting metadata. It must never turn a successfully persisted
             // event into an ingestion failure; the raw project scope remains fully usable.
             LOGGER.warn("Unable to discover a verified project alias for scope {}", observedScope, ex);
+        }
+    }
+
+    private synchronized boolean recentlyChecked(String scope) {
+        Long checkedAt = discoveryMisses.get(scope);
+
+        return checkedAt != null && System.nanoTime() - checkedAt < DISCOVERY_RETRY_NANOS;
+    }
+
+    private synchronized void rememberDiscoveryMiss(String scope) {
+        discoveryMisses.putLast(scope, System.nanoTime());
+        if (discoveryMisses.size() > MAX_DISCOVERY_MISSES) {
+            discoveryMisses.pollFirstEntry();
         }
     }
 
@@ -222,7 +293,9 @@ public class ProjectAliasService implements ProjectScopeOperations {
         }
         try {
             repository.insert(UUID.randomUUID().toString(), aliasKey, canonicalKey, source, Instant.now());
+            aliasesChanged();
         } catch (DataIntegrityViolationException ignored) {
+            aliasesChanged();
             // Concurrent ingestion can discover the same worktree twice. The unique alias key is
             // authoritative; discovery never replaces whichever mapping committed first.
         }
@@ -375,103 +448,5 @@ public class ProjectAliasService implements ProjectScopeOperations {
         String normalized = ProjectKeyCodec.canonicalize(scope);
 
         return "/".equals(normalized) || ProjectKeyCodec.NO_PROJECT_KEY.equals(normalized);
-    }
-
-    /** Immutable request-level view used to expand alias chains without repeated JDBC lookups. */
-    final class Snapshot implements ProjectAliasSnapshot {
-
-        private final List<ProjectAlias> aliases;
-        private final Map<String, ProjectAlias> aliasesByKey;
-        private final Map<String, String> resolved = new HashMap<>();
-
-        private Snapshot(List<ProjectAlias> aliases) {
-            this.aliases = List.copyOf(aliases);
-            Map<String, ProjectAlias> indexed = new LinkedHashMap<>();
-            for (ProjectAlias alias : aliases) {
-                indexed.put(ProjectKeyCodec.canonicalize(alias.aliasKey()), alias);
-            }
-            this.aliasesByKey = Map.copyOf(indexed);
-        }
-
-        @Override
-        public String resolve(String scope) {
-            String normalized = ProjectKeyCodec.canonicalize(scope);
-            String cached = resolved.get(normalized);
-            if (cached != null) {
-
-                return cached;
-            }
-
-            Set<String> seen = new LinkedHashSet<>();
-            String current = normalized;
-            while (seen.add(current)) {
-                String cachedCurrent = resolved.get(current);
-                if (cachedCurrent != null) {
-                    current = cachedCurrent;
-                    break;
-                }
-                ProjectAlias alias = aliasesByKey.get(current);
-                if (alias == null) {
-                    break;
-                }
-                current = ProjectKeyCodec.canonicalize(alias.canonicalKey());
-            }
-            if (seen.contains(current) && aliasesByKey.containsKey(current)) {
-                throw new IllegalStateException("Project alias cycle detected for " + normalized);
-            }
-            for (String visited : seen) {
-                resolved.put(visited, current);
-            }
-
-            return current;
-        }
-
-        @Override
-        public List<String> scopesFor(String scope) {
-            String canonical = resolve(scope);
-            LinkedHashSet<String> scopes = new LinkedHashSet<>();
-            scopes.add(canonical);
-            aliases.stream()
-                    .filter(alias -> resolvesTo(alias.aliasKey(), canonical))
-                    .map(ProjectAlias::aliasKey)
-                    .map(ProjectKeyCodec::canonicalize)
-                    .forEach(scopes::add);
-
-            return List.copyOf(scopes);
-        }
-
-        @Override
-        public List<ProjectScope> projectScopesFor(String scope) {
-            String canonical = resolve(scope);
-            List<ProjectScope> scopes = new ArrayList<>();
-            scopes.add(new ProjectScope(
-                    ProjectKeyCodec.encode(canonical), canonical, ProjectKeyCodec.labelFor(canonical), true, null));
-            aliases.stream()
-                    .filter(alias -> resolvesTo(alias.aliasKey(), canonical))
-                    .map(alias -> {
-                        String aliasKey = ProjectKeyCodec.canonicalize(alias.aliasKey());
-
-                        return new ProjectScope(
-                                ProjectKeyCodec.encode(aliasKey),
-                                aliasKey,
-                                ProjectKeyCodec.labelFor(aliasKey),
-                                false,
-                                alias.source());
-                    })
-                    .forEach(scopes::add);
-
-            return List.copyOf(scopes);
-        }
-
-        private boolean resolvesTo(String scope, String canonical) {
-            try {
-
-                return canonical.equals(resolve(scope));
-            } catch (IllegalStateException ex) {
-                LOGGER.warn("Ignoring cyclic project alias while expanding scope {}", scope, ex);
-
-                return false;
-            }
-        }
     }
 }

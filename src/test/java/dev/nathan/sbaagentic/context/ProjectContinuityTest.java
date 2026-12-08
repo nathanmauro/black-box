@@ -68,7 +68,9 @@ class ProjectContinuityTest {
         jdbc.update("DELETE FROM memory_embeddings");
         jdbc.update("DELETE FROM agent_events");
         jdbc.update("DELETE FROM agent_sessions");
-        jdbc.update("DELETE FROM project_aliases");
+        for (String alias : jdbc.queryForList("SELECT alias_key FROM project_aliases", String.class)) {
+            aliases.delete(alias);
+        }
         embedder.available = true;
         embedder.lastQuery = null;
     }

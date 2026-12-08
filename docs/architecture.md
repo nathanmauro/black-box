@@ -177,6 +177,10 @@ Git-common-directory worktrees and structurally unambiguous `.claude/worktrees` 
 paths whose owner has Git metadata can be discovered automatically; basename-only matches,
 unverified paths, system contexts, `/`, and `__no_project__` are never merged automatically.
 
+Alias readers share an immutable, bidirectional snapshot. Committed alias changes invalidate it.
+Ingest reuses verified mappings and retries filesystem discovery for unmapped working directories
+after 30 seconds. Explicit discovery can retry immediately.
+
 Project summaries aggregate session/event/meld counts and expose every constituent scope. Project
 session, Hybrid Storyline, and saved-meld reads resolve through the same identity, and old encoded
 worktree URLs continue to resolve to the primary project. The hidden `project_group:` Activity facet

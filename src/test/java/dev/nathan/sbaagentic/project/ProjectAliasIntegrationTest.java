@@ -29,6 +29,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(
         properties = {
@@ -57,6 +59,30 @@ class ProjectAliasIntegrationTest {
 
     @TempDir
     Path tempDir;
+
+    @Autowired
+    PlatformTransactionManager transactions;
+
+    @Test
+    void snapshotsRemainStableAndOnlyCommittedAliasChangesBecomeShared() {
+        String alias = "/tmp/alias-" + uniqueKey();
+        String root = "/tmp/primary-" + uniqueKey();
+        ProjectAliasSnapshot previous = projectAliasService.snapshot();
+        TransactionTemplate transaction = new TransactionTemplate(transactions);
+        transaction.executeWithoutResult(status -> {
+            projectAliasService.put(new ProjectAliasRequest(alias, root));
+            assertThat(projectAliasService.resolve(alias)).isEqualTo(root);
+            status.setRollbackOnly();
+        });
+        assertThat(projectAliasService.snapshot()).isSameAs(previous);
+        assertThat(projectAliasService.resolve(alias)).isEqualTo(alias);
+
+        transaction.executeWithoutResult(status -> projectAliasService.put(new ProjectAliasRequest(alias, root)));
+        assertThat(previous.resolve(alias)).isEqualTo(alias);
+        assertThat(projectAliasService.resolve(alias)).isEqualTo(root);
+        transaction.executeWithoutResult(status -> projectAliasService.delete(alias));
+        assertThat(projectAliasService.resolve(alias)).isEqualTo(alias);
+    }
 
     @Test
     void groupsCountsAndScopesWhileLegacyAliasUrlsRemainValid() throws Exception {
@@ -218,6 +244,19 @@ class ProjectAliasIntegrationTest {
                         Integer.class,
                         unrelatedLinked.toString()))
                 .isZero();
+    }
+
+    @Test
+    void repeatedEventsReuseDiscoveryMissUntilAnExplicitRescan() throws Exception {
+        Path owner = tempDir.resolve("new-repo");
+        String worktree = owner.resolve(".worktrees/task").toString();
+        seedEvent(uniqueKey(), worktree, "Decision", "Before git initialization");
+        Files.createDirectories(owner.resolve(".git"));
+        seedEvent(uniqueKey(), worktree, "Decision", "Same cwd within the retry interval");
+        assertThat(projectAliasService.resolve(worktree)).isEqualTo(worktree);
+
+        projectAliasService.discoverVerifiedAlias(worktree);
+        assertThat(projectAliasService.resolve(worktree)).isEqualTo(owner.toString());
     }
 
     @Test

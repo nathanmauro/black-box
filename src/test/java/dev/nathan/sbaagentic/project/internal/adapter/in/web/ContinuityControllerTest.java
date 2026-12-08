@@ -8,6 +8,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.nathan.sbaagentic.project.ProjectAliasRequest;
+import dev.nathan.sbaagentic.project.internal.application.ProjectAliasService;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -73,13 +75,18 @@ class ContinuityControllerTest {
     @Autowired
     ObjectMapper json;
 
+    @Autowired
+    ProjectAliasService aliases;
+
     private int sequence;
 
     @BeforeEach
     void emptyStore() {
         jdbc.update("DELETE FROM session_meld_inputs");
         jdbc.update("DELETE FROM session_melds");
-        jdbc.update("DELETE FROM project_aliases");
+        for (String alias : jdbc.queryForList("SELECT alias_key FROM project_aliases", String.class)) {
+            aliases.delete(alias);
+        }
         jdbc.update("DELETE FROM agent_events");
         jdbc.update("DELETE FROM agent_sessions");
     }
@@ -212,13 +219,7 @@ class ContinuityControllerTest {
                 List.of(),
                 now.minus(9, ChronoUnit.DAYS));
         braid("braid-b", OTHER_REPO, "Other braid", now.minus(1, ChronoUnit.DAYS), "s-b");
-        jdbc.update(
-                "INSERT INTO project_aliases (id, alias_key, canonical_key, source, created_at) VALUES (?,?,?,?,?)",
-                "alias-1",
-                "/fixture/continuity-old",
-                REPO,
-                "test",
-                now.toString());
+        aliases.put(new ProjectAliasRequest("/fixture/continuity-old", REPO));
 
         JsonNode report = getJson("/api/diagnostics/continuity?project=" + REPO + "/");
 
