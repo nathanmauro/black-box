@@ -41,30 +41,30 @@ class ConfigSecretRedactionHttpTest {
     private static final String FAKE_SEGMENT = "0123456789abcdef0123456789abcdef";
     private static final String FAKE_SEGMENT_2 = "fedcba9876543210fedcba9876543210";
     private static final String PLIST = """
-            <?xml version="1.0" encoding="UTF-8"?>
-            <plist version="1.0">
-            <dict>
-              <key>Label</key>
-              <string>com.example.blackbox</string>
-              <key>EnvironmentVariables</key>
-              <dict>
-                <key>SBA_PORT</key>
-                <string>8766</string>
-                <key>SBA_JUDGE_API_KEY</key>
-                <string>%s</string>
-              </dict>
-            </dict>
-            </plist>
-            """.formatted(FAKE_KEY);
+        <?xml version="1.0" encoding="UTF-8"?>
+        <plist version="1.0">
+        <dict>
+          <key>Label</key>
+          <string>com.example.blackbox</string>
+          <key>EnvironmentVariables</key>
+          <dict>
+            <key>SBA_PORT</key>
+            <string>8766</string>
+            <key>SBA_JUDGE_API_KEY</key>
+            <string>%s</string>
+          </dict>
+        </dict>
+        </plist>
+        """.formatted(FAKE_KEY);
     private static final String PLUTIL = """
-            {
-              "EnvironmentVariables" => {
-                "SBA_JUDGE_API_KEY" => "%s"
-                "SBA_PORT" => "8766"
-              }
-              "Label" => "com.example.blackbox"
-            }
-            """.formatted(FAKE_KEY);
+        {
+          "EnvironmentVariables" => {
+            "SBA_JUDGE_API_KEY" => "%s"
+            "SBA_PORT" => "8766"
+          }
+          "Label" => "com.example.blackbox"
+        }
+        """.formatted(FAKE_KEY);
     private static final String LAUNCHCTL =
             "\tenvironment = {\n\t\tSBA_JUDGE_API_KEY => " + FAKE_KEY + "\n\t}\n\tcontext_tokens: 1234\n";
     private static final String COMMAND = "plutil -p ~/Library/LaunchAgents/com.example.blackbox.plist; "
@@ -80,28 +80,28 @@ class ConfigSecretRedactionHttpTest {
             "F4KE7promptPass");
     private static final String[] HOOK_SECRETS = {FAKE_SEGMENT, FAKE_SEGMENT_2, "F4KE7", "correct horse battery"};
     private static final String LAUNCHCTL_PRINT = """
-            gui/501/com.example.blackbox = {
-            \tactive count = 1
-            \tpath = /fixture/Library/LaunchAgents/com.example.blackbox.plist
-            \tstate = running
+        gui/501/com.example.blackbox = {
+        \tactive count = 1
+        \tpath = /fixture/Library/LaunchAgents/com.example.blackbox.plist
+        \tstate = running
 
-            \tprogram = /usr/bin/java
-            \targuments = {
-            \t\t/usr/bin/java
-            \t\t-jar
-            \t\t/fixture/black-box.jar
-            \t}
+        \tprogram = /usr/bin/java
+        \targuments = {
+        \t\t/usr/bin/java
+        \t\t-jar
+        \t\t/fixture/black-box.jar
+        \t}
 
-            \tenvironment = {
-            \t\tPATH => /usr/bin:/bin
-            \t\tSBA_DB_PASSWORD => F4KE7dbPassword
-            \t\tSBA_JUDGE_API_KEY => %s
-            \t\tSBA_SIGNING_PASSPHRASE => F4KE7 correct horse battery
-            \t\tSTRIPE_KEY => F4KE7stripeKey
-            \t\tSBA_PORT => 8766
-            \t}
-            }
-            """.formatted(FAKE_KEY);
+        \tenvironment = {
+        \t\tPATH => /usr/bin:/bin
+        \t\tSBA_DB_PASSWORD => F4KE7dbPassword
+        \t\tSBA_JUDGE_API_KEY => %s
+        \t\tSBA_SIGNING_PASSPHRASE => F4KE7 correct horse battery
+        \t\tSTRIPE_KEY => F4KE7stripeKey
+        \t\tSBA_PORT => 8766
+        \t}
+        }
+        """.formatted(FAKE_KEY);
 
     @TempDir
     static Path tempDir;
@@ -197,7 +197,8 @@ class ConfigSecretRedactionHttpTest {
         String eventId = capture(event, idempotent);
 
         Map<String, Object> stored = jdbc.queryForMap(
-                "SELECT text, tool_input_json, tool_output_json, metadata_json, human_text FROM agent_events WHERE id = ?",
+                "SELECT text, tool_input_json, tool_output_json, metadata_json, human_text FROM agent_events WHERE id"
+                        + " = ?",
                 eventId);
         assertThat(stored.values().toString()).doesNotContain(FAKE_SEGMENT, FAKE_SEGMENT_2, "F4KE7");
         assertThat(stored.get("text").toString())
@@ -259,8 +260,8 @@ class ConfigSecretRedactionHttpTest {
 
     /**
      * The real capture hook (bash, jq and curl) posts Claude Code payloads as a live session would.
-     * Its text is jq {@code tojson} of the tool result, so the displayed configuration arrives
-     * JSON-escaped, and the whole hook payload rides along in {@code metadata.rawHook}.
+     * The hook submits canonical tool output and separate tool provenance. The prompt still
+     * carries a raw envelope, so the fixture exercises both shapes.
      */
     @Test
     void claudeCodeHookCapturesOfServiceConfigurationStoreNoCredential() throws Exception {
@@ -296,6 +297,8 @@ class ConfigSecretRedactionHttpTest {
                                         "Show the service environment"),
                                 "tool_response",
                                 Map.of("stdout", LAUNCHCTL_PRINT, "stderr", "", "interrupted", false, "isImage", false),
+                                "diagnostics",
+                                Map.of("password", FAKE_SEGMENT, "exitCode", 0),
                                 "tool_use_id",
                                 "toolu_fixture_launchctl")));
         eventIds.put(
@@ -391,9 +394,20 @@ class ConfigSecretRedactionHttpTest {
                             + " WHERE id = ?",
                     eventId);
             assertThat(stored.values().toString()).as(captured.getKey()).doesNotContain(HOOK_SECRETS);
-            assertThat(stored.get("metadata_json").toString())
-                    .as(captured.getKey())
-                    .contains("rawHook");
+            JsonNode metadata = mapper.readTree(stored.get("metadata_json").toString());
+            if ("UserPromptSubmit".equals(captured.getKey())) {
+                assertThat(metadata.has("rawHook")).isTrue();
+            } else {
+                assertThat(stored.get("text")).isNull();
+                assertThat(stored.get("tool_output_json")).isNotNull();
+                assertThat(metadata.has("rawHook")).isFalse();
+                assertThat(metadata.path("tool_use_id").isTextual()).isTrue();
+            }
+            if ("Bash".equals(captured.getKey())) {
+                JsonNode diagnostic = metadata.path("hookExtras").path("diagnostics");
+                assertThat(diagnostic.path("password").asText()).isEqualTo("[REDACTED]");
+                assertThat(diagnostic.path("exitCode").asInt(-1)).isZero();
+            }
             for (String token : HOOK_SECRET_TOKENS) {
                 assertThat(ftsHits(eventId, "\"" + token + "\""))
                         .as("%s full-text token %s", captured.getKey(), token)
@@ -408,7 +422,7 @@ class ConfigSecretRedactionHttpTest {
                     .doesNotContain(HOOK_SECRETS);
         }
         assertThat(jdbc.queryForObject(
-                        "SELECT text FROM agent_events WHERE id = ?", String.class, eventIds.get("Bash")))
+                        "SELECT tool_output_json FROM agent_events WHERE id = ?", String.class, eventIds.get("Bash")))
                 .contains("PATH => /usr/bin:/bin", "SBA_PORT => 8766", "/fixture/black-box.jar")
                 .contains("SBA_DB_PASSWORD => [REDACTED]\\n", "STRIPE_KEY => [REDACTED]\\n");
         assertThat(ftsHits(eventIds.get("Bash"), "\"blackbox\"")).isOne();
@@ -453,29 +467,29 @@ class ConfigSecretRedactionHttpTest {
             FAKE_SEGMENT,
             FAKE_SEGMENT_2);
     private static final String LAUNCHCTL_QUOTES_AND_NAMES = """
-            gui/501/com.example.blackbox = {
-            \tprogram = /usr/bin/java
-            \targuments = {
-            \t\t/usr/bin/java
-            \t\t--api-key
-            \t\tF4KE7argLaunchctl
-            \t\t--port
-            \t}
+        gui/501/com.example.blackbox = {
+        \tprogram = /usr/bin/java
+        \targuments = {
+        \t\t/usr/bin/java
+        \t\t--api-key
+        \t\tF4KE7argLaunchctl
+        \t\t--port
+        \t}
 
-            \tenvironment = {
-            \t\tPATH => /usr/bin:/bin
-            \t\tSBA_DB_PASSWORD => F4KE7quoteA"F4KE7quoteTailA rest
-            \t\tSBA_JUDGE_API_KEY => F4KE7quoteB\\"F4KE7quoteTailB
-            \t\tJevApiKey => F4KE7mixedName
-            \t\tdb_password => F4KE7lowerName two words
-            \t\tsba.judge.password => F4KE7dottedName
-            \t\tSBA_SIGNING_KEY => $F4KE7dollar
-            \t\tSBA_X_TOKEN => F4KE7firstLine
-            F4KE7secondLine
-            \t\tSBA_PORT => 8766
-            \t}
-            }
-            """;
+        \tenvironment = {
+        \t\tPATH => /usr/bin:/bin
+        \t\tSBA_DB_PASSWORD => F4KE7quoteA"F4KE7quoteTailA rest
+        \t\tSBA_JUDGE_API_KEY => F4KE7quoteB\\"F4KE7quoteTailB
+        \t\tJevApiKey => F4KE7mixedName
+        \t\tdb_password => F4KE7lowerName two words
+        \t\tsba.judge.password => F4KE7dottedName
+        \t\tSBA_SIGNING_KEY => $F4KE7dollar
+        \t\tSBA_X_TOKEN => F4KE7firstLine
+        F4KE7secondLine
+        \t\tSBA_PORT => 8766
+        \t}
+        }
+        """;
 
     /**
      * The launchd displays and writes that stored credentials in review, through the real capture hook
@@ -497,18 +511,18 @@ class ConfigSecretRedactionHttpTest {
                         "launchctl print gui/501/com.example.blackbox | grep -n PASSWORD",
                         "24:\t\tSBA_DB_PASSWORD => F4KE7gutter F4KE7gutterTail\n"));
         payloads.put("plutil -p", bash("plutil -p " + plist, """
-                        {
-                          "EnvironmentVariables" => {
-                            "SBA_DB_PASSWORD" => "F4KE7plutilInner"F4KE7plutilTail rest"
-                            "SBA_PORT" => "8766"
-                          }
-                          "ProgramArguments" => [
-                            0 => "/usr/bin/java"
-                            1 => "--api-key"
-                            2 => "F4KE7argPlutil"
-                          ]
-                        }
-                        """));
+            {
+              "EnvironmentVariables" => {
+                "SBA_DB_PASSWORD" => "F4KE7plutilInner"F4KE7plutilTail rest"
+                "SBA_PORT" => "8766"
+              }
+              "ProgramArguments" => [
+                0 => "/usr/bin/java"
+                1 => "--api-key"
+                2 => "F4KE7argPlutil"
+              ]
+            }
+            """));
         payloads.put(
                 "strings and cat of a binary plist",
                 bash(
@@ -593,7 +607,7 @@ class ConfigSecretRedactionHttpTest {
             assertThat(sessionRow.values().toString()).as(what).doesNotContain(LAUNCHD_SECRETS);
         }
         String launchctl = jdbc.queryForObject(
-                "SELECT e.text FROM agent_events e JOIN agent_sessions s ON s.id = e.session_id"
+                "SELECT e.tool_output_json FROM agent_events e JOIN agent_sessions s ON s.id = e.session_id"
                         + " WHERE s.client_session_id = ?",
                 String.class,
                 prefix + "-0");
@@ -604,7 +618,7 @@ class ConfigSecretRedactionHttpTest {
                         "SELECT title FROM agent_sessions WHERE client_session_id = ?", String.class, prefix + "-5"))
                 .startsWith("judgeToken => [REDACTED]");
         assertThat(jdbc.queryForObject(
-                        "SELECT e.text FROM agent_events e JOIN agent_sessions s ON s.id = e.session_id"
+                        "SELECT e.tool_output_json FROM agent_events e JOIN agent_sessions s ON s.id = e.session_id"
                                 + " WHERE s.client_session_id = ?",
                         String.class,
                         prefix + "-7"))
