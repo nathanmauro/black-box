@@ -1,0 +1,46 @@
+package dev.nathan.sbaagentic.project.internal.adapter.out.sqlite;
+
+import dev.nathan.sbaagentic.query.SqlInstant;
+import jakarta.annotation.PostConstruct;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** SQLite access paths for typed recall, continuity diagnostics and project milestones. */
+@Component
+@DependsOnDatabaseInitialization
+@ConditionalOnProperty(name = "sba.storage.backend", havingValue = "sqlite", matchIfMissing = true)
+class ProjectEventIndexes {
+    private final JdbcTemplate jdbc;
+    private final TransactionTemplate transactions;
+
+    ProjectEventIndexes(JdbcTemplate jdbc, PlatformTransactionManager manager) {
+        this.jdbc = jdbc;
+        this.transactions = new TransactionTemplate(manager);
+    }
+
+    @PostConstruct
+    void initialize() {
+        transactions.executeWithoutResult(status -> {
+            create(
+                    "idx_agent_events_type_chronology_v1",
+                    "(event_type, " + SqlInstant.column("observed_at", false).indexColumns() + ")");
+            // Share the exact graph predicate so legacy metadata-only captures stay in the index.
+            create(
+                    "idx_agent_events_session_milestone_v1",
+                    "(session_id) WHERE " + ProjectRepository.MILESTONE_PREDICATE.replace("e.", ""));
+        });
+    }
+
+    private void create(String name, String definition) {
+        boolean exists = Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'index' AND name = ?)", Boolean.class, name));
+        if (!exists) {
+            jdbc.execute("CREATE INDEX " + name + " ON agent_events " + definition);
+            jdbc.execute("ANALYZE " + name);
+        }
+    }
+}

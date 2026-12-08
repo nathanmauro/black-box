@@ -159,7 +159,7 @@ sba:
 spring:
   config:
     activate:
-      on-profile: '!postgres'
+      on-profile: "!postgres"
   datasource:
     url: ${SBA_DATASOURCE_URL:jdbc:sqlite:sba-agentic.db}
     driver-class-name: org.sqlite.JDBC
@@ -170,9 +170,11 @@ spring:
       # SQLITE_BUSY. The application's transaction manager (SqliteTransactionManager) therefore
       # begins read-write transactions IMMEDIATE, so they wait; read-only ones stay deferred.
       maximum-pool-size: 4
-      connection-test-query: SELECT 1
       # xerial applies driver properties whenever Hikari creates a physical connection. SQLite's
       # connection-local settings need to be applied to every physical connection.
       data-source-properties:
         foreign_keys: "true"
         busy_timeout: "5000"
+        synchronous: "${SBA_SQLITE_SYNCHRONOUS:FULL}"
+        cache_size: "-16384"
+        temp_store: "MEMORY"

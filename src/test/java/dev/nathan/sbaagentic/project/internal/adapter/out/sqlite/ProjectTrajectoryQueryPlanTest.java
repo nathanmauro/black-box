@@ -2,6 +2,7 @@ package dev.nathan.sbaagentic.project.internal.adapter.out.sqlite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.nathan.sbaagentic.query.SqlInstant;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -21,14 +22,14 @@ import org.springframework.jdbc.core.JdbcTemplate;
 class ProjectTrajectoryQueryPlanTest {
 
     private static final String OLD_MILESTONE_PREDICATE = """
-            (
-              lower(coalesce(e.event_type, '')) IN ('decision', 'handoff', 'observation', 'projection')
-              OR lower(coalesce(e.metadata_json, '')) LIKE '%"kind":"decision"%'
-              OR lower(coalesce(e.metadata_json, '')) LIKE '%"kind":"handoff"%'
-              OR lower(coalesce(e.metadata_json, '')) LIKE '%"kind":"observation"%'
-              OR lower(coalesce(e.metadata_json, '')) LIKE '%"kind":"projection"%'
-            )
-            """;
+        (
+          lower(coalesce(e.event_type, '')) IN ('decision', 'handoff', 'observation', 'projection')
+          OR lower(coalesce(e.metadata_json, '')) LIKE '%"kind":"decision"%'
+          OR lower(coalesce(e.metadata_json, '')) LIKE '%"kind":"handoff"%'
+          OR lower(coalesce(e.metadata_json, '')) LIKE '%"kind":"observation"%'
+          OR lower(coalesce(e.metadata_json, '')) LIKE '%"kind":"projection"%'
+        )
+        """;
 
     private static final String ROOT = "/tmp/black-box-trajectory-plan-root";
     private static final String ALIAS = "/tmp/black-box-trajectory-plan-alias";
@@ -43,6 +44,9 @@ class ProjectTrajectoryQueryPlanTest {
     @Autowired
     ProjectRepository repository;
 
+    @Autowired
+    ProjectEventIndexes indexes;
+
     @BeforeEach
     void seedTrajectoryProjects() {
         jdbcTemplate.update("DELETE FROM session_meld_inputs");
@@ -55,9 +59,9 @@ class ProjectTrajectoryQueryPlanTest {
         insertSession(ALIAS_SESSION, "Alias trajectory session", ALIAS, 1);
         insertSession(OTHER_SESSION, "Other trajectory session", OTHER, 1);
         jdbcTemplate.update("""
-                INSERT INTO project_aliases (id, alias_key, canonical_key, source, created_at)
-                VALUES (?, ?, ?, ?, ?)
-                """, "trajectory-plan-alias", ALIAS, ROOT, "manual", "2026-08-05T09:00:00Z");
+            INSERT INTO project_aliases (id, alias_key, canonical_key, source, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """, "trajectory-plan-alias", ALIAS, ROOT, "manual", "2026-08-05T09:00:00Z");
 
         insertEvent("typed-decision", ROOT_SESSION, "dEcIsIoN", null, null, "2026-08-05T10:00:00Z");
         insertEvent(
@@ -151,7 +155,24 @@ class ProjectTrajectoryQueryPlanTest {
     }
 
     @Test
-    void trajectoryQueriesKeepCountsOrderingJoinsAliasScopesAndSessionIndexPlan() {
+    void addsAndAnalyzesBothIndexesOnPopulatedHistoryAndReusesThemOnRestart() {
+        jdbcTemplate.execute("DROP INDEX idx_agent_events_type_chronology_v1");
+        jdbcTemplate.execute("DROP INDEX idx_agent_events_session_milestone_v1");
+        indexes.initialize();
+        indexes.initialize();
+
+        assertThat(jdbcTemplate.queryForList("SELECT idx FROM sqlite_stat1 WHERE tbl = 'agent_events'", String.class))
+                .contains("idx_agent_events_type_chronology_v1", "idx_agent_events_session_milestone_v1");
+        assertThat(repository.totalCaptures(ROOT)).isEqualTo(8);
+        var time = SqlInstant.column("e.observed_at", false);
+        String typedReads = "SELECT e.id FROM agent_events e WHERE e.event_type = ? AND " + time.expression()
+                + " >= ? ORDER BY " + time.descending("e.id");
+        assertThat(explain(typedReads, "PostToolUse", ""))
+                .anyMatch(line -> line.contains("idx_agent_events_type_chronology_v1"));
+    }
+
+    @Test
+    void trajectoryQueriesKeepCountsOrderingJoinsAliasScopesAndMilestoneIndexPlan() {
         assertThat(repository.totalCaptures(ROOT)).isEqualTo(8);
 
         List<RecentCapture> recent = jdbcTemplate.query(
@@ -166,8 +187,8 @@ class ProjectTrajectoryQueryPlanTest {
                         new RecentCapture("metadata-observation", "Root trajectory session"),
                         new RecentCapture("alias-typed-handoff", "Alias trajectory session"));
 
-        assertUsesSessionEventIndex(explain(ProjectRepository.totalCapturesSql(2), ROOT, ALIAS, ROOT, ALIAS));
-        assertUsesSessionEventIndex(explain(ProjectRepository.recentEventCapturesSql(2), ROOT, ALIAS, 3));
+        assertUsesMilestoneIndex(explain(ProjectRepository.totalCapturesSql(2), ROOT, ALIAS, ROOT, ALIAS));
+        assertUsesMilestoneIndex(explain(ProjectRepository.recentEventCapturesSql(2), ROOT, ALIAS, 3));
     }
 
     private void insertSession(String sessionId, String title, String cwd, int eventCount) {
@@ -225,10 +246,9 @@ class ProjectTrajectoryQueryPlanTest {
         return jdbcTemplate.query("EXPLAIN QUERY PLAN " + sql, (rs, rowNum) -> rs.getString("detail"), args);
     }
 
-    private static void assertUsesSessionEventIndex(List<String> plan) {
+    private static void assertUsesMilestoneIndex(List<String> plan) {
         assertThat(plan)
-                .anyMatch(detail -> (detail.contains("SEARCH e USING INDEX idx_agent_events_session_observed")
-                                || detail.contains("SEARCH e USING INDEX idx_agent_events_session_chronology_v1"))
+                .anyMatch(detail -> detail.contains("SEARCH e USING INDEX idx_agent_events_session_milestone_v1")
                         && detail.contains("session_id=?"))
                 .noneMatch(detail -> detail.startsWith("SCAN e"));
     }

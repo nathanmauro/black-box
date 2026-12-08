@@ -489,6 +489,7 @@ Known limits:
   `--token now reads …`, `Make --api-key required.`), including a listed word glued to `/`, an
   apostrophe, a hyphen, an em dash, an ellipsis or `!` (`--api-key and/or --token`,
   `--token that's all`).
+
 - Names: a quoted name with dots is not matched (`"db.password" => …`,
   `{"db.password": …}`, `defaults read`'s `"sync.auth.token" = …;`), nor is a lowercase or
   mixed-case name that ends with `key` but holds no credential word (`sort_key`, `SortKey`), a name
@@ -902,6 +903,17 @@ A disposable 50,000-event SQLite fixture (1% intent, 99% hook events) built all 
 temporary sort (73–89 microseconds). Retrieving 100 recent intent events through the real recall
 adapter took 2.9 ms. These are measured warmed fixture results, not production latency guarantees.
 Deployment time, index space and filtered-query cost depend on database size, storage and workload.
+
+SQLite also builds an event-type and normalized-time index for typed recall and a partial
+session index for graph milestones. The latter includes older captures identified by their
+metadata. The first startup scans event history and computes planner statistics for the two new
+indexes inside one transaction. Allow time and disk space for that startup on large databases.
+Subsequent startups reuse both indexes. SQLite maintains their entries on writes.
+
+Each SQLite pool connection uses a 16 MiB page-cache target and memory-backed temporary tables.
+The four-connection pool keeps WAL auto-checkpointing and defaults to `synchronous=FULL` so a
+successful commit is synced to disk. Setting `SBA_SQLITE_SYNCHRONOUS=NORMAL` reduces syncs in
+WAL mode. A power loss or operating-system crash can then lose recent acknowledged writes.
 
 ### Saved braid ownership upgrade
 
