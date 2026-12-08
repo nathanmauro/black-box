@@ -2026,7 +2026,11 @@ class OutboxTest(unittest.TestCase):
         for source, output_fields, expected in (
             ("claude", {"tool_response": {"stdout": "body"}}, {"stdout": "body"}),
             ("codex", {"toolResponse": False}, False),
-            ("antigravity", {"result": False, "error": None}, {"result": False, "error": None}),
+            (
+                " \tAntiGravity\r",
+                {"result": False, "error": None},
+                {"result": False, "error": None},
+            ),
             (
                 "antigravity",
                 {"error": "failed", "tool_output": {"error": "failed"}},

@@ -117,11 +117,11 @@ assert_event \
     "Notification"
 
 # A wrapper may supply normalized error text as well as Antigravity's original result and error.
-SBA_AGENT_SOURCE=antigravity assert_event "Antigravity result and error" \
-    '{"hookEventName":"postToolUse","result":{"stdout":"partial"},"error":" failed ","tool_output":{"error":"failed"},"toolCall":{"args":{"q":1},"id":"call"},"tool_input":{"q":1}}' \
+SBA_AGENT_SOURCE=$' \tAntiGravity\r' assert_event "Antigravity result and error" \
+    '{"hookEventName":"postToolUse","result":{"stdout":"partial"},"error":" failed ","tool_output":{"error":"failed"},"tool_name":" ","toolCall":{"name":"Read","args":{"q":1},"id":"call"},"tool_input":{"q":1}}' \
     "tool" "postToolUse"
 jq -e '.toolOutput == {result:{stdout:"partial"},error:" failed "} and .text == null and
-       .toolInput == {q:1} and .metadata.hookExtras.toolCall == {id:"call"} and
+       .toolName == "Read" and .toolInput == {q:1} and .metadata.hookExtras.toolCall == {id:"call",name:"Read"} and
        (.metadata.hookExtras | has("result") or has("error") or has("tool_output") | not)' \
     "$CAPTURE" >/dev/null
 

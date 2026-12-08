@@ -98,7 +98,7 @@ read_identity() {
 # Hook names vary by client and version (for example UserPromptSubmit, user_prompt_submit, and
 # pre-tool-use). Compare a separator-free, case-insensitive key while preserving the original event
 # type in the recorded payload.
-EVENT_KEY="$(printf '%s' "$EVENT_TYPE" | tr '[:upper:]' '[:lower:]' | tr -cd '[:alnum:]')"
+EVENT_KEY="$(printf '%s' "$EVENT_TYPE" | LC_ALL=C tr A-Z a-z | LC_ALL=C tr -cd a-z0-9)"
 # A tool result already has a structured output column. Only a separate message belongs in text.
 TEXT_FILTER='
   def stringify: if type == "string" then . else tojson end;
@@ -175,11 +175,14 @@ def hook_extras($inputValue; $primary; $agy; $text):
        .key == "toolOutput") and .value == $primary) or (.key as $key | $agy | has($key))) | not));
 def compact_post_tool($raw; $durable):
   if $eventKey != "posttooluse" then . else
+    # The recorder trims characters through U+0020 and lowercases the source before persistence.
+    ($source | gsub("^[\\x00-\\x20]+|[\\x00-\\x20]+$"; "") | ascii_downcase == "antigravity") as $antigravity |
     ($raw | first_output) as $primary |
-    (if $source == "antigravity" then ($raw | result_fields) else {} end) as $agy |
-    if $source == "antigravity" and ($raw.toolCall | type) == "object" then
-      .toolInput = (.toolInput // $raw.toolCall.args) |
-      .toolName = (.toolName // $raw.toolCall.name)
+    (if $antigravity then ($raw | result_fields) else {} end) as $agy |
+    if $antigravity and ($raw.toolCall | type) == "object" then
+      .toolInput = ([$raw.tool_input, $raw.toolInput, $raw.toolCall.args] | map(select(. != null)) | .[0]) |
+      if ((.toolName // "") | test("^\\s*$")) and ($raw.toolCall.name | type) == "string"
+      then .toolName = $raw.toolCall.name else . end
     else . end |
     .toolInput as $inputValue |
     .text as $text |
