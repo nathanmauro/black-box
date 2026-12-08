@@ -251,7 +251,8 @@ public class SessionTranscriptService implements SessionTranscriptOperations {
         // Older wrappers sometimes also supplied a normalized error. Keep both sources when present.
         if (output != null) {
             try {
-                if (outputReader.readTree(output) != null) {
+                JsonNode parsed = outputReader.readTree(output);
+                if (parsed != null && !parsed.isMissingNode()) {
                     // Reuse validated JSON so wrapping an older result never rounds its numbers.
                     fields.putRawValue("toolOutput", new RawValue(output));
                 } else {

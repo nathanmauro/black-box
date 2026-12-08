@@ -122,6 +122,13 @@ class CanonicalToolTranscriptHttpTest {
                 base + "/api/sessions/" + captured.path("sessionId").asText() + "/transcript", JsonNode.class);
         assertThat(withOutput.path("events").get(0).path("toolOutputJson").asText())
                 .contains("\"toolOutput\":" + original, "\"result\":" + rawMeasure);
+
+        jdbc.update("UPDATE agent_events SET tool_output_json = '  ' WHERE id = ?", id);
+        var withBlank = http.getForObject(
+                base + "/api/sessions/" + captured.path("sessionId").asText() + "/transcript", JsonNode.class);
+        var blankOutput = mapper.readTree(
+                withBlank.path("events").get(0).path("toolOutputJson").asText());
+        assertThat(blankOutput.get("toolOutput").textValue()).isEqualTo("  ");
     }
 
     private JsonNode event(String text, String output) {
