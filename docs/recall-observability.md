@@ -58,7 +58,7 @@ classified into those enums. A recognized initialized name takes precedence over
 otherwise the explicit declaration is used. Raw initialized names and versions are discarded.
 Neither initialization metadata nor declarations authenticate a person or an application.
 
-Allowed clients are `codex`, `claude`, `manual`, `other`, and `unknown`. Allowed purposes are
+Allowed clients are `codex`, `claude`, `manual`, `sidebar`, `other`, and `unknown`. Allowed purposes are
 `normal`, `audit`, `test`, and `unknown`. Missing/invalid values become `unknown`; unknown calls must
 not be silently counted as normal usage. The server assigns a fifth purpose, `continuation`, to the
 two internal recalls (one per kind) behind each `GET /api/continuations` or

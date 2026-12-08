@@ -298,10 +298,10 @@ class RecallTelemetryTest {
                 .build();
         mvc.perform(get("/api/recall")
                         .param("scope", "/private/path")
-                        .header("X-Blackbox-Client", "codex")
+                        .header("X-Blackbox-Client", "sidebar")
                         .header("X-Blackbox-Purpose", "continuation"))
                 .andExpect(status().isOk());
-        assertThat(record()).containsEntry("client", "codex").containsEntry("purpose", "unknown");
+        assertThat(record()).containsEntry("client", "sidebar").containsEntry("purpose", "unknown");
         try (var declared = RecallRequestContext.open("mcp", "claude", " Continuation ", null)) {
             assertThat(declared.purpose()).isEqualTo("unknown");
         }

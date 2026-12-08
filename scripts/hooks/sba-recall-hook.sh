@@ -131,7 +131,7 @@ fi
 ENCODED_CWD="$(jq -nr --arg v "$CWD" '$v | @uri')"
 RECALL_URL="$SBA_AGENTIC_URL/api/recall?scope=$ENCODED_CWD&withinHours=$SBA_RECALL_WITHIN_HOURS&kinds=decision,handoff&limit=$SBA_RECALL_LIMIT"
 # These are declarations about this invocation, never inferred from recalled event authors.
-case "$CLIENT" in codex|claude|manual|other) TELEMETRY_CLIENT="$CLIENT" ;; *) TELEMETRY_CLIENT="unknown" ;; esac
+case "$CLIENT" in codex|claude|manual|sidebar|other) TELEMETRY_CLIENT="$CLIENT" ;; *) TELEMETRY_CLIENT="unknown" ;; esac
 case "${SBA_RECALL_PURPOSE:-normal}" in normal|audit|test) TELEMETRY_PURPOSE="${SBA_RECALL_PURPOSE:-normal}" ;; *) TELEMETRY_PURPOSE="unknown" ;; esac
 TELEMETRY_PROJECT="${SBA_RECALL_PROJECT_ALIAS:-unknown}"
 [[ "$TELEMETRY_PROJECT" =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || TELEMETRY_PROJECT="unknown"

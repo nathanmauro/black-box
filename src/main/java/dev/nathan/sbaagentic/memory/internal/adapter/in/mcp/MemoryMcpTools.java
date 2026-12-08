@@ -199,7 +199,7 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
                     Integer maxChars,
             @ToolParam(
                             required = false,
-                            description = "Optional telemetry declaration: codex, claude, manual, or other. "
+                            description = "Optional telemetry declaration: codex, claude, manual, sidebar, or other. "
                                     + "Not an authenticated identity; omit for unknown.")
                     String telemetryClient,
             @ToolParam(
