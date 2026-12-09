@@ -25,6 +25,21 @@ The endpoint sits behind the same [authentication](authentication.md) boundary a
   `"authentication": "not_verified"`. Cryptographic verification stays with the offline
   `restore-test` (see [database recovery](database-recovery.md)).
 
+### Capture availability during a scan
+
+On SQLite, database footprint, ordinary-table counts and each index parity check use the
+reader pool. The per-table counts share one read transaction. Each parity check compares
+its own counts in one read transaction. Captures can commit between sections. Backup
+listing and optional checksumming run after those transactions release their connections.
+
+An isolated recorder scanned copies of a 622,085-event backup while accepting synthetic
+captures. Each of four scans overlapped 20 queued-in-sequence HTTP captures. On the
+previous build, the slowest capture in each round took 396–6,669 ms. With diagnostics
+on readers the slowest took 11–22 ms. All 160 captures across the two builds succeeded.
+The cold scans themselves still took 7–10 seconds. SQLite's progress handler checks VM
+work and does not provide a wall-clock limit on every page read. For routine monitoring,
+the lightweight doctor endpoint omits per-table counts and index comparisons.
+
 ## Fields
 
 | Section              | What it reports                                                                                                                                                                                                                                                                                                                                                                                                |
