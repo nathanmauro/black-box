@@ -1,10 +1,15 @@
 package dev.nathan.sbaagentic.platform;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.nathan.sbaagentic.platform.internal.adapter.in.cli.ClientOnboardingPlanner;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
+import org.springframework.boot.DefaultApplicationArguments;
 
-/** Dependency-free command discovery, usable before Spring or configuration is initialized. */
+/** Command discovery and client setup are available before the application context starts. */
 public final class CliCommands {
     private record Command(String name, String usage, String description) {}
 
@@ -27,14 +32,25 @@ public final class CliCommands {
                     "summarize-missing", "summarize-missing [--limit=10]", "Summarize sessions that lack a summary."),
             new Command(
                     "init",
-                    "init [--apply] [--url=http://127.0.0.1:8766] [--home=<dir>] [--repo-root=<dir>]",
-                    "Preview MCP commands, hook wiring, and the Black Box agent skill; --apply writes them."),
+                    "init [--dry-run | --apply] [--url=http://127.0.0.1:8766] [--home=<dir>] [--repo-root=<dir>]",
+                    "Print MCP commands and preview hooks and the project skill. --apply writes available local targets."),
             new Command(
                     "export-adr",
                     "export-adr [--project=<path>] [--output=<dir>] [--within-hours=8760] [--include-superseded] [--apply]",
                     "Preview Markdown Architecture Decision Records (ADRs) with Git drift checks; --apply writes them."));
 
     private CliCommands() {}
+
+    public static String initReport(String[] args) {
+        ObjectMapper mapper = new ObjectMapper();
+        try {
+            var report = new ClientOnboardingPlanner(mapper).plan(new DefaultApplicationArguments(args));
+
+            return mapper.writerWithDefaultPrettyPrinter().writeValueAsString(report);
+        } catch (IOException failure) {
+            throw new UncheckedIOException("Could not prepare local client setup", failure);
+        }
+    }
 
     public static List<String> names() {
 

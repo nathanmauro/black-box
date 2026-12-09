@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.boot.ApplicationArguments;
 
 /**
  * Plans and optionally applies local client onboarding (Claude Code hooks, Codex hooks, and the
@@ -25,6 +26,18 @@ public final class ClientOnboardingPlanner {
 
     public ClientOnboardingPlanner(ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
+    }
+
+    public OnboardingReport plan(ApplicationArguments args) throws IOException {
+        boolean apply = CliOptions.flag(args, "apply");
+        if (apply && CliOptions.flag(args, "dry-run")) {
+            throw new IllegalArgumentException("Choose either --dry-run or --apply.");
+        }
+        Path home = Path.of(CliOptions.option(args, "home", System.getProperty("user.home", ".")));
+        Path repo = Path.of(CliOptions.option(args, "repo-root", System.getProperty("user.dir", ".")));
+        String url = CliOptions.option(args, "url", "http://127.0.0.1:8766");
+
+        return plan(home, repo, url, apply);
     }
 
     public OnboardingReport plan(Path homeDir, Path repoRoot, String serverUrl, boolean apply) throws IOException {
@@ -58,6 +71,14 @@ public final class ClientOnboardingPlanner {
 
     private TargetResult planClaudeSettings(Path settingsFile, Path recallHook, Path captureHook, boolean apply)
             throws IOException {
+        if (!readableScript(recallHook)) {
+
+            return missingHook("claude-hooks", settingsFile, recallHook, "readable");
+        }
+        if (!readableScript(captureHook) || !Files.isExecutable(captureHook)) {
+
+            return missingHook("claude-hooks", settingsFile, captureHook, "readable and executable");
+        }
         Map<String, Object> root = readExistingJsonObject(settingsFile);
         if (root == null) {
 
@@ -72,8 +93,8 @@ public final class ClientOnboardingPlanner {
         String beforeJson = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(root);
 
         Map<String, Object> hooks = ensureObjectMap(root, "hooks");
-        String recallCmd = "bash " + recallHook + " --client claude";
-        String captureCmd = captureHook + " claude";
+        String recallCmd = "bash " + shellPath(recallHook) + " --client claude";
+        String captureCmd = shellPath(captureHook) + " claude";
 
         ensureHookEntry(hooks, "SessionStart", "startup|resume", recallCmd, 5);
         ensureHookEntry(hooks, "SubagentStart", "*", captureCmd, null);
@@ -111,6 +132,10 @@ public final class ClientOnboardingPlanner {
     }
 
     private TargetResult planCodexHooks(Path hooksFile, Path recallHook, boolean apply) throws IOException {
+        if (!readableScript(recallHook)) {
+
+            return missingHook("codex-hooks", hooksFile, recallHook, "readable");
+        }
         Map<String, Object> root = readExistingJsonObject(hooksFile);
         if (root == null) {
 
@@ -125,7 +150,7 @@ public final class ClientOnboardingPlanner {
         String beforeJson = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(root);
 
         Map<String, Object> hooks = ensureObjectMap(root, "hooks");
-        String recallCmd = "bash " + recallHook + " --client codex";
+        String recallCmd = "bash " + shellPath(recallHook) + " --client codex";
         ensureHookEntry(hooks, "SessionStart", "startup|resume", recallCmd, 5);
 
         String afterJson = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(root) + "\n";
@@ -157,6 +182,29 @@ public final class ClientOnboardingPlanner {
                 existed ? "would_update" : "would_create",
                 false,
                 "Pass --apply to write Codex hook configuration.");
+    }
+
+    private static boolean readableScript(Path path) {
+
+        return Files.isRegularFile(path) && Files.isReadable(path);
+    }
+
+    private static TargetResult missingHook(String id, Path target, Path script, String required) {
+
+        return new TargetResult(
+                id,
+                target.toString(),
+                "skipped_missing_hooks",
+                false,
+                "Expected a " + required + " hook at " + script
+                        + ". Pass --repo-root=<Black Box source checkout> to use its scripts.");
+    }
+
+    private static String shellPath(Path path) {
+        String value = path.toString();
+
+        // Preserve existing registrations for ordinary paths. Quote paths with shell syntax.
+        return value.matches("[A-Za-z0-9_./-]+") ? value : "'" + value.replace("'", "'\"'\"'") + "'";
     }
 
     private TargetResult planSkillFile(Path skillFile, String baseUrl, boolean apply) throws IOException {

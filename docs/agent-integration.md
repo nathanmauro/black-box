@@ -21,8 +21,15 @@ claude mcp list
 ```
 
 Restart the client if the tools do not appear. Existing client setups registered under the
-historical `sba-agentic` alias keep working without changes. You can also preview or apply MCP
-commands, hooks, and the bundled skill via `./scripts/blackbox init` (`--apply` to write).
+historical `sba-agentic` alias keep working. The source wrapper `./scripts/blackbox init` prints
+the registration commands for your endpoint and previews hook and skill files.
+
+In a current source build, `java -jar <jar> init --dry-run` prints its JSON plan without opening
+a database or contacting a provider. The MCP registration commands in the report are for you to run.
+For the Claude and Codex hook targets, pass `--repo-root=/path/to/black-box` to locate the checkout's
+`scripts/hooks/`. That checkout is also the destination for the project skill. A standalone JAR
+without these scripts reports `skipped_missing_hooks` and leaves the affected client configs alone.
+Use `--apply` to write available targets.
 
 ### Memory tools
 

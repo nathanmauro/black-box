@@ -15,6 +15,7 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -54,6 +55,29 @@ class CliHelpProcessTest {
         assertThat(result.output()).contains("Usage:", "--help");
         assertThat(result.output()).doesNotContain("Starting SbaAgenticApplication", "HikariPool", "Tomcat", "eventId");
         assertThat(result.database()).doesNotExist();
+    }
+
+    @Test
+    void initPreviewsWithoutOpeningStorageOrCreatingDotfilesEvenWithAnInvalidDriver() throws Exception {
+        Result result = launch(List.of("init", "--dry-run"), true);
+        assertThat(result.exitCode()).as(result.output()).isZero();
+        assertThat(result.output()).contains("dry-run", "skipped_missing_hooks", "would_create");
+        assertThat(result.database()).doesNotExist();
+        Path directory = result.database().getParent();
+        assertThat(directory.resolve(".claude")).doesNotExist();
+        assertThat(directory.resolve("home/.codex")).doesNotExist();
+        assertThat(directory.resolve("home/.claude")).doesNotExist();
+    }
+
+    @Test
+    void contradictoryInitFlagsCannotWriteFiles() throws Exception {
+        Result result = launch(List.of("init", "--dry-run", "--apply"), false);
+        assertThat(result.exitCode()).isNotZero();
+        assertThat(result.output()).contains("--dry-run", "--apply");
+        assertThat(result.database()).doesNotExist();
+        Path directory = result.database().getParent();
+        assertThat(directory.resolve(".claude")).doesNotExist();
+        assertThat(directory.resolve("home/.claude")).doesNotExist();
     }
 
     static Stream<List<String>> rejectedCommands() {

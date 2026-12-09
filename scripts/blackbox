@@ -6,7 +6,7 @@
 #   ./scripts/blackbox demo
 #   ./scripts/blackbox start [--offline] [--port=8766]
 #   ./scripts/blackbox status [--url=http://127.0.0.1:8766]
-#   ./scripts/blackbox init [--apply] [--url=http://127.0.0.1:8766]
+#   ./scripts/blackbox init [--dry-run | --apply] [--url=http://127.0.0.1:8766]
 #   ./scripts/blackbox export-adr [--project=<path>] [--output=<dir>] [--apply]
 #   ./scripts/blackbox <doctor|sessions|search|ingest|summarize|summarize-missing|embeddings-backfill> [args...]
 
@@ -68,8 +68,10 @@ High-level commands:
   status [--url=http://127.0.0.1:8766]
                                      Check a running Black Box server's /api/status endpoint
 
+  init [--dry-run | --apply]         Print MCP commands and preview available hooks and the project skill
+                                     --apply writes the listed files without opening the database
+
 CLI commands (run directly against the local database without starting the HTTP server):
-  init [--apply] [--url=...]         Preview or apply MCP commands, client hooks, and agent skill
   export-adr [--project=...] [--apply]
                                      Preview or export project Decisions to Markdown ADRs (docs/adr/)
   doctor                             Show storage statistics and optional model/index health
