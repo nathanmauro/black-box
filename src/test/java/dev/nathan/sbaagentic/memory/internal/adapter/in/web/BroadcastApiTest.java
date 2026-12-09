@@ -23,6 +23,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.RequestBuilder;
 
@@ -454,6 +455,82 @@ class BroadcastApiTest {
             assertThat(totalChars(broadcasts)).isLessThanOrEqualTo(1_500);
         }
         assertThat(topic.path("broadcasts").size()).isZero();
+    }
+
+    @Test
+    void legacyHazardsCanBeReattestedFromHistoryThroughAnAlias(@Autowired JdbcTemplate jdbc) throws Exception {
+        String alias = uniqueRepo();
+        String repo = uniqueRepo();
+        var written = json(callback("setBroadcast")
+                .call(objectMapper.writeValueAsString(Map.of(
+                        "source",
+                        "manual",
+                        "clientSessionId",
+                        "hazard-fixture",
+                        "repo",
+                        alias,
+                        "key",
+                        "lock",
+                        "kind",
+                        "hazard",
+                        "message",
+                        "Release in progress",
+                        "ttlHours",
+                        0))));
+        String id = written.path("id").asText();
+        assertThat(written.path("expiresAt")
+                        .decimalValue()
+                        .subtract(written.path("updatedAt").decimalValue()))
+                .isEqualByComparingTo("172800");
+        mockMvc.perform(put("/api/project-aliases")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("canonicalKey", repo, "aliasKey", alias))))
+                .andExpect(status().isOk());
+        String historical = "2020-03-01T12:30:00.000Z";
+        jdbc.update(
+                "UPDATE project_broadcasts SET created_at = ?, updated_at = ?, expires_at = NULL WHERE id = ?",
+                historical,
+                historical,
+                id);
+
+        String params = objectMapper.writeValueAsString(Map.of("project", repo));
+        assertThat(json(callback("listBroadcasts").call(params)).path("count").asInt())
+                .isZero();
+        assertThat(json(callback("recallContext").call(params))
+                        .path("broadcasts")
+                        .size())
+                .isZero();
+        mockMvc.perform(get("/api/broadcasts/session-start")
+                        .param("project", alias)
+                        .param("subagent", "true"))
+                .andExpect(jsonPath("$.items").value(0));
+        mockMvc.perform(get("/api/broadcasts").param("project", repo).param("includeCleared", "true"))
+                .andExpect(jsonPath("$.broadcasts[0].id").value(id))
+                .andExpect(jsonPath("$.broadcasts[0].status").value("expired"))
+                .andExpect(jsonPath("$.broadcasts[0].expiresAt").value("2020-03-03T12:30:00Z"));
+        String body = objectMapper.writeValueAsString(Map.of("action", "renew", "expectedUpdatedAt", historical));
+        var renewed = json(mockMvc.perform(post("/api/broadcasts/{id}/review", id)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(id))
+                .andReturn()
+                .getResponse()
+                .getContentAsString());
+        assertThat(Instant.parse(renewed.path("expiresAt").asText()))
+                .isEqualTo(Instant.parse(renewed.path("updatedAt").asText()).plus(Duration.ofHours(48)));
+        mockMvc.perform(post("/api/broadcasts/{id}/review", id)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isConflict());
+        assertThat(json(callback("recallContext").call(params))
+                        .path("broadcasts")
+                        .get(0)
+                        .path("key")
+                        .asText())
+                .isEqualTo("lock");
+        mockMvc.perform(get("/api/broadcasts/session-start").param("project", repo))
+                .andExpect(jsonPath("$.items").value(1));
     }
 
     @Test

@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.nathan.sbaagentic.memory.BroadcastChanged;
-import dev.nathan.sbaagentic.recording.BranchHandoffs;
 import dev.nathan.sbaagentic.memory.ProjectBroadcast;
 import dev.nathan.sbaagentic.memory.internal.application.BroadcastClear;
 import dev.nathan.sbaagentic.memory.internal.application.BroadcastClearResult;
@@ -13,6 +12,7 @@ import dev.nathan.sbaagentic.memory.internal.application.BroadcastService;
 import dev.nathan.sbaagentic.memory.internal.application.BroadcastUpsert;
 import dev.nathan.sbaagentic.memory.internal.application.OpenTentacleLimit;
 import dev.nathan.sbaagentic.memory.internal.domain.BroadcastDigest;
+import dev.nathan.sbaagentic.recording.BranchHandoffs;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -56,15 +56,10 @@ class BroadcastSqlStoreTest {
         DataSource source = initializedDatabase();
         jdbc = new JdbcTemplate(source);
         service = new BroadcastService(
-                new BroadcastSqlStore(jdbc, backend()),
-                scope -> List.of(scope),
-                NO_HANDOFFS,
-                clock,
-                published::add);
+                new BroadcastSqlStore(jdbc, backend()), scope -> List.of(scope), NO_HANDOFFS, clock, published::add);
     }
 
     protected String backend() {
-
         return "sqlite";
     }
 
@@ -141,7 +136,11 @@ class BroadcastSqlStoreTest {
         }
         clock.advance(Duration.ofDays(5));
         var merged = new BroadcastService(
-                new BroadcastSqlStore(jdbc, backend()), ignored -> List.of(BLACK_BOX, CATALOG), NO_HANDOFFS, clock, published::add);
+                new BroadcastSqlStore(jdbc, backend()),
+                ignored -> List.of(BLACK_BOX, CATALOG),
+                NO_HANDOFFS,
+                clock,
+                published::add);
         assertThatThrownBy(() -> merged.set(broadcast(CATALOG, "new", "tentacle", "Over cap", null)))
                 .isInstanceOfSatisfying(
                         OpenTentacleLimit.class,
@@ -273,7 +272,7 @@ class BroadcastSqlStoreTest {
 
         assertThat(service.digestFor(List.of(BLACK_BOX)).items()).hasSize(3);
         assertThat(hazard.severity()).isEqualTo("warn");
-        assertThat(hazard.expiresAt()).isEqualTo(clock.instant().plus(Duration.ofHours(72)));
+        assertThat(hazard.expiresAt()).isEqualTo(clock.instant().plus(Duration.ofHours(48)));
         assertThat(invariant.severity()).isEqualTo("info");
         assertThat(invariant.expiresAt()).isNull();
         assertThat(tentacle.expiresAt()).isEqualTo(clock.instant().plus(Duration.ofHours(72)));
@@ -431,6 +430,63 @@ class BroadcastSqlStoreTest {
                     assertThat(b.status()).isEqualTo("expired");
                     assertThat(b.stale()).isTrue();
                 });
+    }
+
+    @Test
+    void hazardAttestationsBoundNewAndRefreshedRowsAndKeepShorterLeases() {
+        for (int requested : List.of(0, 2, 48, 49, 8760)) {
+            String key = "lock-" + requested;
+            var command = new BroadcastUpsert(
+                    "manual", "fixture", BLACK_BOX, key, "hazard", "Still held", null, requested, "2037-01-01");
+            var first = service.set(command);
+            Duration lease = Duration.ofHours(requested == 2 ? 2 : 48);
+            assertThat(first.expiresAt()).isEqualTo(first.updatedAt().plus(lease));
+            clock.advance(Duration.ofMinutes(1));
+            var updated = service.set(command);
+            assertThat(updated.id()).isEqualTo(first.id());
+            assertThat(updated.expiresAt()).isEqualTo(updated.updatedAt().plus(lease));
+            var renewed =
+                    service.review(updated.id(), updated.updatedAt(), "renew").orElseThrow();
+            assertThat(renewed.expiresAt()).isEqualTo(renewed.updatedAt().plus(lease));
+        }
+    }
+
+    @Test
+    void historicalStickyAndLongHazardsDisappearAtTheExactBoundaryBeforeApplyingTheLimit() {
+        var sticky = service.set(hazard(BLACK_BOX, "legacy-sticky", "Historic lock"));
+        var extended = service.set(hazard(BLACK_BOX, "legacy-long", "Extended lock"));
+        jdbc.update("UPDATE project_broadcasts SET expires_at = NULL, ttl_explicit = TRUE WHERE id = ?", sticky.id());
+        jdbc.update(
+                "UPDATE project_broadcasts SET expires_at = ?, ttl_explicit = TRUE WHERE id = ?",
+                "2030-01-01T00:00:00.000Z",
+                extended.id());
+        var prior = jdbc.queryForList("SELECT * FROM project_broadcasts ORDER BY id");
+        Instant deadline = clock.instant().plus(Duration.ofHours(48));
+        clock.advance(Duration.ofHours(48).minusMillis(1));
+        var current = list(BLACK_BOX, "hazard", false, false).broadcasts();
+        assertThat(current).hasSize(2).allSatisfy(b -> assertThat(b.expiresAt()).isEqualTo(deadline));
+        assertThat(service.sessionStart(BLACK_BOX, true, null).items()).isEqualTo(2);
+        clock.advance(Duration.ofMillis(1));
+        assertThat(list(BLACK_BOX, "hazard", false, false).broadcasts()).isEmpty();
+        assertThat(service.digestFor(List.of(BLACK_BOX)).items()).isEmpty();
+        assertThat(service.sessionStart(BLACK_BOX, true, null).items()).isZero();
+        assertThat(list(BLACK_BOX, "hazard", false, true).broadcasts())
+                .hasSize(2)
+                .allSatisfy(b -> {
+                    assertThat(b.status()).isEqualTo("expired");
+                    assertThat(b.expiresAt()).isEqualTo(deadline);
+                });
+        assertThat(jdbc.queryForList("SELECT * FROM project_broadcasts ORDER BY id"))
+                .isEqualTo(prior);
+
+        service.set(new BroadcastUpsert(null, null, BLACK_BOX, "fresh", "hazard", "Live", "info", 0, null));
+        var firstPage = service.list(new BroadcastListQuery(BLACK_BOX, "hazard", false, null, false, false, 1));
+        assertThat(firstPage.broadcasts()).extracting(ProjectBroadcast::key).containsExactly("fresh");
+        var renewed = service.review(sticky.id(), sticky.updatedAt(), "renew").orElseThrow();
+        assertThat(renewed.expiresAt()).isEqualTo(renewed.updatedAt().plus(Duration.ofHours(48)));
+        assertThat(service.review(sticky.id(), sticky.updatedAt(), "renew")).isEmpty();
+        clock.advance(Duration.ofHours(48));
+        assertThat(list(BLACK_BOX, "hazard", false, false).broadcasts()).isEmpty();
     }
 
     @Test
