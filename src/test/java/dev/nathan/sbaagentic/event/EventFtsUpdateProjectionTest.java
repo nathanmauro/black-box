@@ -1,0 +1,106 @@
+package dev.nathan.sbaagentic.recording;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite.EventFtsIndex;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.time.Clock;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.jdbc.core.ConnectionCallback;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+
+class EventFtsUpdateProjectionTest {
+    @TempDir
+    Path dir;
+
+    private JdbcTemplate jdbc;
+    private EventFtsIndex index;
+
+    @BeforeEach
+    void open() {
+        jdbc = new JdbcTemplate(new DriverManagerDataSource("jdbc:sqlite:" + dir.resolve("projection.db")));
+        jdbc.execute("""
+            CREATE TABLE agent_events (id TEXT PRIMARY KEY, text TEXT, tool_name TEXT, tool_input_json TEXT,
+                                      tool_output_json TEXT, metadata_json TEXT, human_text TEXT)
+            """);
+        index = new EventFtsIndex(jdbc, Clock.systemUTC());
+        index.ensureFtsSchema();
+        jdbc.update("INSERT INTO agent_events(id,text) VALUES('event','oldtoken')");
+    }
+
+    @Test
+    void derivedHumanTextUpdatesNeverWriteSearchPostings() {
+        int writes = jdbc.execute((ConnectionCallback<Integer>) connection -> {
+            int before = changes(connection);
+            try (var stmt = connection.createStatement()) {
+                stmt.executeUpdate("UPDATE agent_events SET human_text = 'classification' WHERE id = 'event'");
+            }
+
+            return changes(connection) - before;
+        });
+        assertThat(writes).as("only the canonical event row changes").isEqualTo(1);
+        assertThat(matches("oldtoken")).containsExactly(1L);
+        assertThat(matches("classification")).isEmpty();
+    }
+
+    @Test
+    void everyIndexedColumnAndEachSqliteRowidAliasUpdatesSearchBindings() {
+        int i = 0;
+        for (String column : List.of("text", "tool_name", "tool_input_json", "tool_output_json", "metadata_json")) {
+            String token = "indexedtoken" + (++i);
+            jdbc.update("UPDATE agent_events SET " + column + "=? WHERE id='event'", token);
+            assertThat(matches(token)).containsExactly(1L);
+            jdbc.update("UPDATE agent_events SET " + column + "=NULL WHERE id='event'");
+            assertThat(matches(token)).isEmpty();
+        }
+        jdbc.update("UPDATE agent_events SET text='movabletoken' WHERE id='event'");
+        long target = 10L;
+        for (String alias : List.of("rowid", "_rowid_", "oid")) {
+            jdbc.update("UPDATE agent_events SET " + alias + "=? WHERE id='event'", ++target);
+            assertThat(matches("movabletoken")).containsExactly(target);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM event_fts", Integer.class))
+                    .isEqualTo(1);
+        }
+    }
+
+    @Test
+    void upgradingTheUnqualifiedTriggerPreservesDocumentsAcrossRepeatedStarts() {
+        jdbc.execute("DROP TRIGGER IF EXISTS agent_events_fts_au_v2");
+        jdbc.execute("""
+            CREATE TRIGGER IF NOT EXISTS agent_events_fts_au AFTER UPDATE ON agent_events BEGIN
+              SELECT RAISE(ABORT, 'old trigger is still installed');
+            END
+            """);
+        index.ensureFtsSchema();
+        index.ensureFtsSchema();
+        assertThat(index.available()).isTrue();
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name='agent_events_fts_au'",
+                        Integer.class))
+                .isZero();
+        jdbc.update("UPDATE agent_events SET human_text='derived' WHERE id='event'");
+        assertThat(matches("oldtoken")).containsExactly(1L);
+        jdbc.update("UPDATE agent_events SET text='newtoken' WHERE id='event'");
+        assertThat(matches("newtoken")).containsExactly(1L);
+        assertThat(matches("oldtoken")).isEmpty();
+    }
+
+    private List<Long> matches(String term) {
+        return jdbc.queryForList("SELECT rowid FROM event_fts WHERE event_fts MATCH ?", Long.class, term);
+    }
+
+    private static int changes(Connection connection) throws SQLException {
+        try (var stmt = connection.createStatement();
+                var result = stmt.executeQuery("SELECT total_changes()")) {
+            result.next();
+
+            return result.getInt(1);
+        }
+    }
+}

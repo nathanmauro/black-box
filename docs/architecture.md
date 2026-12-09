@@ -297,9 +297,11 @@ model or changing canonical bytes. Rebuild time grows with that corpus. A failed
 an incompatible existing native-table dimension) leaves portable canonical ranking available;
 queries for another model also use that path. Leaving the extension unconfigured remains the default.
 
-The FTS index is a rebuildable secondary inside canonical SQLite: insert/delete/update triggers on
-`agent_events` keep it consistent by construction, the chunked background backfill doubles as the
-rebuild job, and free-text search falls back to per-term LIKE whenever FTS is unavailable.
+SQLite maintains the rebuildable FTS index inside the canonical transaction. Inserts, deletes,
+and updates to indexed fields or the event rowid maintain the search postings. Updating only
+the derived human turn keeps the existing postings. Startup upgrades the update trigger
+atomically. A chunked background job backfills the index, and free-text search uses per-term
+LIKE while FTS is unavailable.
 The semantics differ: FTS5 matches token prefixes, while LIKE matches substrings; see
 [PostgreSQL behavior and limits](postgres-backend.md#behavior-and-limits). **Invariant: never `VACUUM` the live database without an FTS rebuild afterwards.**
 `agent_events` has a TEXT primary key, so its implicit rowids may be renumbered by VACUUM, silently

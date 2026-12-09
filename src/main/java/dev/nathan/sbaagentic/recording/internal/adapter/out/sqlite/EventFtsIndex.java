@@ -17,6 +17,8 @@ import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Contentless FTS5 index over {@code agent_events}, keyed to its implicit rowid. The DDL runs
@@ -54,19 +56,28 @@ public class EventFtsIndex implements FullTextIndexInspector {
     private final JdbcTemplate jdbcTemplate;
     private final Clock clock;
     private final boolean sqlite;
+    private final TransactionOperations writes;
     private volatile boolean available;
     private volatile boolean backfillComplete;
 
     public EventFtsIndex(JdbcTemplate jdbcTemplate, Clock clock) {
-        this(jdbcTemplate, clock, "sqlite");
+        this(
+                jdbcTemplate,
+                clock,
+                "sqlite",
+                new TransactionTemplate(new SqliteTransactionManager(jdbcTemplate.getDataSource())));
     }
 
     @Autowired
     public EventFtsIndex(
-            JdbcTemplate jdbcTemplate, Clock clock, @Value("${sba.storage.backend:sqlite}") String backend) {
+            JdbcTemplate jdbcTemplate,
+            Clock clock,
+            @Value("${sba.storage.backend:sqlite}") String backend,
+            TransactionOperations writes) {
         this.jdbcTemplate = jdbcTemplate;
         this.clock = clock;
         this.sqlite = "sqlite".equals(backend);
+        this.writes = writes;
     }
 
     /**
@@ -94,13 +105,7 @@ public class EventFtsIndex implements FullTextIndexInspector {
                   DELETE FROM event_fts WHERE rowid = old.rowid;
                 END
                 """);
-            jdbcTemplate.execute("""
-                CREATE TRIGGER IF NOT EXISTS agent_events_fts_au AFTER UPDATE ON agent_events BEGIN
-                  DELETE FROM event_fts WHERE rowid = old.rowid;
-                  INSERT INTO event_fts(rowid, text, tool_name, extra)
-                  VALUES (new.rowid, coalesce(new.text, ''), coalesce(new.tool_name, ''), %s);
-                END
-                """.formatted(extraExpression("new.")));
+            writes.executeWithoutResult(status -> installUpdateTrigger());
             jdbcTemplate.execute("""
                 CREATE TABLE IF NOT EXISTS search_index_state (
                   id TEXT PRIMARY KEY,
@@ -127,6 +132,22 @@ public class EventFtsIndex implements FullTextIndexInspector {
             backfillComplete = false;
             log.warn("FTS5 unavailable; free-text search stays on the LIKE fallback: {}", ex.getMessage());
         }
+    }
+
+    private void installUpdateTrigger() {
+        // A classifier backfill only sets human_text. Rebuilding unchanged postings for each
+        // of those writes bloats the WAL. Rowid aliases still move the FTS document binding.
+        jdbcTemplate.execute("""
+            CREATE TRIGGER IF NOT EXISTS agent_events_fts_au_v2
+            AFTER UPDATE OF text, tool_name, tool_input_json, tool_output_json, metadata_json,
+                            rowid, _rowid_, oid ON agent_events BEGIN
+              DELETE FROM event_fts WHERE rowid = old.rowid;
+              INSERT INTO event_fts(rowid, text, tool_name, extra)
+              VALUES (new.rowid, coalesce(new.text, ''), coalesce(new.tool_name, ''), %s);
+            END
+            """.formatted(extraExpression("new.")));
+        // Install and retire the legacy trigger in one transaction, including on old databases.
+        jdbcTemplate.execute("DROP TRIGGER IF EXISTS agent_events_fts_au");
     }
 
     /** Table and triggers are installed and healthy. */
