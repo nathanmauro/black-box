@@ -1,6 +1,7 @@
 package dev.nathan.sbaagentic.platform.internal.adapter.in.sse;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -60,6 +61,7 @@ class StreamPayloadWorkTest {
 
         listener.broadcastRecordedEvent(new EventRecorded(session, event));
 
+        await().untilAsserted(() -> verify(lineage).linksWhereChild(session.id()));
         assertThat(drains.get()).isEqualTo(2);
         verify(factory, never()).eventAppended(session, event);
         verify(factory).sessionUpdated(session);
@@ -73,6 +75,7 @@ class StreamPayloadWorkTest {
 
         listener.broadcastRecordedEvent(new EventRecorded(session, event));
 
+        await().untilAsserted(() -> verify(lineage).linksWhereChild(session.id()));
         verify(factory).eventAppended(session, event);
         verify(factory).sessionUpdated(session);
         verify(lineage).linksWhereChild(session.id());

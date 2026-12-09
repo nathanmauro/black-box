@@ -65,6 +65,8 @@ management:
         enabled: true
 
 sba:
+  stream:
+    max-subscribers: ${SBA_STREAM_MAX_SUBSCRIBERS:32}
   mcp:
     compact-catalog: ${SBA_MCP_COMPACT_CATALOG:false}
   storage:
