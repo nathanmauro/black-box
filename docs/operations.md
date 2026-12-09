@@ -609,8 +609,9 @@ saved melds and braids; the text sent to a summary or meld backend; the summary,
 meld preview that come back; and export. So a plain `diff`, a Markdown table, a `launchctl list`
 argument or any other display no rule knows still cannot carry one of these values into storage.
 
-Each tool input, tool output or metadata tree has a separate scan budget of 50,000 visited
-values and member names, and 1,048,576 UTF-16 code units across strings and names. If either
+When ingestion redaction or configured-value masking is active, each tool input, tool output or
+metadata tree has a separate scan budget of 50,000 visited values and member names, and
+4,194,304 UTF-16 code units across strings and names. If either
 limit is exceeded, the recorder replaces that entire field with a redaction marker and keeps
 the rest of the event. Object and array fields retain their outer type. The depth and individual
 scalar limits still apply within the budget.

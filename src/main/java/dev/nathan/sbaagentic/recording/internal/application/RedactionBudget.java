@@ -6,8 +6,25 @@ import java.util.Map;
 /** Work allowed for one structured field, independent of every other request and field. */
 final class RedactionBudget {
     private static final String REPLACEMENT = "[REDACTED: structured field exceeds scan budget]";
-    private int remainingNodes = 50_000;
-    private int remainingChars = 1_048_576;
+    private long remainingNodes;
+    private long remainingChars;
+
+    private RedactionBudget(long nodes, long chars) {
+        remainingNodes = nodes;
+        remainingChars = chars;
+    }
+
+    static RedactionBudget forCapture() {
+
+        return new RedactionBudget(50_000, 4_194_304);
+    }
+
+    static RedactionBudget forParsedJson() {
+
+        // The streaming parser has already enforced its caller's budget and inserted its cut marker.
+        // A second, smaller limit would discard the evidence that the caller requested.
+        return new RedactionBudget(Long.MAX_VALUE, Long.MAX_VALUE);
+    }
 
     void visit(Object value) {
         requireNodes(1);

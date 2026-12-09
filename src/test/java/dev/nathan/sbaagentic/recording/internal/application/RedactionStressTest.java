@@ -157,9 +157,20 @@ class RedactionStressTest {
         var field = Map.of("early", "fixture marker", "wide", wide);
         assertThat(redactor.redactDeep(field)).isEqualTo(Map.of("_redaction", marker));
 
-        var longLeaves = Collections.nCopies(17, "ordinary ".repeat(8192));
+        var longLeaves = Collections.nCopies(66, "ordinary ".repeat(8192));
         assertThat(redactor.redactDeep(longLeaves)).isEqualTo(List.of(marker));
         assertThat(redactor.redactDeep(List.of("ordinary", 3))).isEqualTo(List.of("ordinary", 3));
+    }
+
+    @Test
+    void capturedContainersStayIndependentOfLaterCallerMutations() {
+        var input = new ArrayList<>(List.of("ordinary"));
+        Map<String, Object> original = new LinkedHashMap<>();
+        original.put("items", input);
+        Object result = redactor.redactDeep(original);
+        input.add("later secret");
+        original.put("later", "private");
+        assertThat(result).isEqualTo(Map.of("items", List.of("ordinary")));
     }
 
     /** Near-miss inputs aimed at each rule family's quantifiers, all at the full scan budget. */
