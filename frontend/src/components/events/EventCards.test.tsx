@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentEvent } from "../../lib/api";
 import { CodeNavigationContext } from "../../lib/codeNavigation";
 import DecisionCard from "./DecisionCard";
+import HandoffCard from "./HandoffCard";
 import EventRow, { EventRenderer, eventHeadline } from "./EventRow";
 
 describe("DecisionCard", () => {
@@ -31,6 +32,52 @@ describe("DecisionCard", () => {
     expect(screen.getByText("Use Solid for the UI rewrite")).toBeInTheDocument();
     expect(screen.queryByText(/^\{/)).not.toBeInTheDocument();
   });
+});
+
+describe("structured card values", () => {
+  const base = {
+    id: "card",
+    sessionId: "fixture",
+    source: "codex",
+    clientSessionId: "client",
+    observedAt: "2026-06-16T20:00:00Z",
+  };
+
+  it.each([null, undefined, "", "not reported"])(
+    "omits the meter when confidence is %s",
+    (confidence) => {
+      render(() => (
+        <DecisionCard event={{ ...base, eventType: "Decision", metadata: { confidence } }} />
+      ));
+      expect(screen.queryByRole("meter")).not.toBeInTheDocument();
+      expect(screen.queryByText("0%")).not.toBeInTheDocument();
+    },
+  );
+
+  it.each([0, "0"])("keeps an explicitly reported zero confidence (%s)", (confidence) => {
+    render(() => (
+      <DecisionCard event={{ ...base, eventType: "Decision", metadata: { confidence } }} />
+    ));
+    expect(screen.getByRole("meter")).toBeInTheDocument();
+    expect(screen.getByText("0%")).toBeInTheDocument();
+  });
+
+  it.each([true, false])(
+    "shows the complete handoff summary exactly once (structured: %s)",
+    (structured) => {
+      const summary = "The first check passed.\nThe second still needs a reviewer.";
+      const event = {
+        ...base,
+        eventType: "Handoff",
+        text: summary,
+        metadata: structured
+          ? { contextSummary: summary, nextAction: "Review the second check" }
+          : {},
+      };
+      const { container } = render(() => <HandoffCard event={event} />);
+      expect(container.textContent?.split(summary)).toHaveLength(2);
+    },
+  );
 });
 
 describe("EventRow", () => {

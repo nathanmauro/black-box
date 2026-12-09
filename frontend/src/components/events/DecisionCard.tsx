@@ -1,4 +1,4 @@
-import { For } from "solid-js";
+import { For, Show } from "solid-js";
 import type { AgentEvent } from "../../lib/api";
 import { timeAgo, truncatePath } from "../../lib/format";
 import KindBadge from "../KindBadge";
@@ -15,7 +15,7 @@ export default function DecisionCard(props: DecisionCardProps) {
     metadataText(meta().decision) ||
     (props.event.text && !looksLikeJson(props.event.text) ? props.event.text : "") ||
     "Decision";
-  const confidence = () => clampConfidence(Number(meta().confidence));
+  const confidence = () => readConfidence(meta().confidence);
 
   return (
     <article class="event-card event-card--decision">
@@ -28,13 +28,17 @@ export default function DecisionCard(props: DecisionCardProps) {
       {metadataText(meta().rationale) ? (
         <p class="event-rationale">{truncatePath(metadataText(meta().rationale))}</p>
       ) : null}
-      <div class="confidence-row">
-        <span>confidence</span>
-        <meter min="0" max="1" value={confidence()}>
-          {confidence()}
-        </meter>
-        <span>{Math.round(confidence() * 100)}%</span>
-      </div>
+      <Show when={confidence()}>
+        {(value) => (
+          <div class="confidence-row">
+            <span>confidence</span>
+            <meter aria-label="Confidence" min="0" max="1" value={value().score}>
+              {value().score}
+            </meter>
+            <span>{Math.round(value().score * 100)}%</span>
+          </div>
+        )}
+      </Show>
       <MetadataList title="alternatives" items={metadataList(meta().alternatives)} />
       <MetadataList title="open loops" items={metadataList(meta().openLoops)} />
     </article>
@@ -42,7 +46,10 @@ export default function DecisionCard(props: DecisionCardProps) {
 }
 
 function MetadataList(props: { title: string; items: string[] }) {
-  if (!props.items.length) return null;
+  if (!props.items.length) {
+    return null;
+  }
+
   return (
     <div class="metadata-list">
       <span>{props.title}</span>
@@ -53,7 +60,12 @@ function MetadataList(props: { title: string; items: string[] }) {
   );
 }
 
-function clampConfidence(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  return Math.max(0, Math.min(1, value));
+function readConfidence(raw: unknown) {
+  if (typeof raw !== "number" && (typeof raw !== "string" || !raw.trim())) {
+    return null;
+  }
+
+  const score = Number(raw);
+
+  return Number.isFinite(score) ? { score: Math.max(0, Math.min(1, score)) } : null;
 }

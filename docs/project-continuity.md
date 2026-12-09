@@ -1,5 +1,19 @@
 # Project continuity
 
+## Reading a long session
+
+Browse fetches the newest 50 transcript events first. **Load older events** keeps the current
+reading position and requests up to 250 older events per page. The timeline and conversation
+outline render a window of a long session. Focus the outline and use the arrow keys, Home, or End
+to select a turn, then press Enter to read it. Clearing a transcript search restores the loaded
+history for that session.
+
+Run `npm --prefix frontend run e2e -- large-session.spec.ts` to measure the packaged reader in
+Chromium. The fixture creates 16,000 events in the test database, loads every cursor page and
+checks a 3,000 connected-node and 80 MiB JavaScript heap budget at desktop and phone widths.
+
+## Project recall
+
 Use `project` to select an exact logical project and `query` to ask a separate question. The same
 fields work with `GET /api/recall` and MCP `recallContext`. Existing `scope` (HTTP) and `repoOrTopic`
 (MCP) inputs remain supported. A nonblank legacy input combined with either new field is invalid.
@@ -67,7 +81,6 @@ in the background; this is response ownership, not transport cancellation. A liv
 refresh also invalidates an older page's success/error if its starting cursor has moved, keeping
 intervening events reachable. See the
 [reader request-state verification](superpowers/plans/2026-10-03-session-reader-request-state.md).
-
 
 ## Record a changed decision
 
@@ -283,7 +296,6 @@ normal tests only read frozen snapshots. The REST contract matrix remains hand-m
 
 Functional verification establishes isolation and preservation of evidence. It does not establish
 improved agent productivity; continuation quality still needs evaluation on representative tasks.
-
 
 ## Saved braids
 

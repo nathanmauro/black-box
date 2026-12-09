@@ -14,6 +14,7 @@ import {
   useContext,
   untrack,
 } from "solid-js";
+import VirtualReaderList, { type ReaderScroll } from "../components/VirtualReaderList";
 import ConversationNavigator, {
   type ConversationNavigatorTurn,
 } from "../components/ConversationNavigator";
@@ -69,6 +70,15 @@ type PromptTurn = {
   events: AgentEvent[];
 };
 
+type ReaderGroup = {
+  id: string;
+  turnId: string;
+  events: AgentEvent[];
+  first: boolean;
+  preamble: boolean;
+  missingResponse: boolean;
+};
+
 type ProjectSessionResult = {
   projectKey: string;
   sessions: AgentSession[];
@@ -89,6 +99,8 @@ type SessionTranscriptState = SessionTranscriptResponse & {
 
 const DUPLICATE_PROMPT_WINDOW_MS = 2 * 60 * 1_000;
 const RECENT_SESSION_LIMIT = 120;
+const VIRTUAL_READER_THRESHOLD = 20;
+const OLDER_PAGE_LIMIT = 250;
 const TRANSCRIPT_PAGE_LIMIT = 50;
 const TRANSCRIPT_SEARCH_DEBOUNCE_MS = 240;
 const EMPTY_TRANSCRIPT: SessionTranscriptState = {
@@ -120,17 +132,14 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
   const readerHumanOnly = () => humanOnly() && !revealLinkedSession();
   const live = useContext(LiveStoreContext);
   let transcriptGeneration = 0;
+  let timelinePane!: HTMLDivElement;
+  const [virtualScroll, setVirtualScroll] = createSignal<ReaderScroll>();
+  const [visibleTurn, setVisibleTurn] = createSignal("");
   const [sessionFilter, setSessionFilter] = createSignal("");
   const [transcriptQuery, setTranscriptQuery] = createSignal("");
   const [debouncedTranscriptQuery, setDebouncedTranscriptQuery] = createSignal("");
   const [activeSearchTurnId, setActiveSearchTurnId] = createSignal("");
-  const [baselineEvents, setBaselineEvents] = createSignal<{
-    sessionId: string;
-    events: AgentEvent[];
-  }>({
-    sessionId: "",
-    events: [],
-  });
+  const [baselineEvents, setBaselineEvents] = createSignal(EMPTY_TRANSCRIPT);
   const [olderEventsLoading, setOlderEventsLoading] = createSignal(false);
   const [olderEventsError, setOlderEventsError] = createSignal("");
   const [showMemoryEvents, setShowMemoryEvents] = createSignal(false);
@@ -338,12 +347,10 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
           }
         : undefined;
     },
-    async ({
-      sessionId,
-      targetEventId,
-      query,
-      humanOnly: human,
-    }): Promise<SessionTranscriptState> => {
+    async (
+      { sessionId, targetEventId, query, humanOnly: human },
+      info,
+    ): Promise<SessionTranscriptState> => {
       try {
         const response = await getSessionTranscript(sessionId, {
           limit: TRANSCRIPT_PAGE_LIMIT,
@@ -355,10 +362,21 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
             ? await mergeExactTarget(response.events, sessionId, targetEventId)
             : response.events
         ).map((event) => withHumanText(event, human));
+        const restoring = !query && Boolean(info.value?.query);
+        const previous = restoring ? untrack(baselineEvents) : (info.value ?? EMPTY_TRANSCRIPT);
+        const preservePages =
+          (info.refetching || restoring) &&
+          previous.sessionId === sessionId &&
+          previous.query === query &&
+          previous.humanOnly === human &&
+          previous.count > TRANSCRIPT_PAGE_LIMIT &&
+          listed.some((event) => event.id === previous.events[0]?.id);
+        const events = preservePages ? mergeSessionEvents(listed, previous.events) : listed;
         return {
           ...response,
-          count: listed.length,
-          events: listed,
+          nextBefore: preservePages ? previous.nextBefore : response.nextBefore,
+          count: events.length,
+          events,
           query,
           humanOnly: human,
           legacyFallback: false,
@@ -399,6 +417,14 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
         transcriptData().query !== debouncedTranscriptQuery()),
   );
   const transcriptLoading = createMemo(() => transcript.loading || searchPending());
+  const readerPending = createMemo(
+    () =>
+      searchPending() ||
+      (transcript.loading &&
+        (transcriptData().sessionId !== selectedId() ||
+          transcriptData().humanOnly !== readerHumanOnly() ||
+          transcriptData().query !== debouncedTranscriptQuery())),
+  );
   const newestEvents = createMemo(() => {
     const data = transcriptData();
     if (!data.query) return data.events;
@@ -436,6 +462,34 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
   });
   const matchingPromptTurns = createMemo(() => (transcriptData().query ? promptTurns() : []));
   const displayedPromptTurns = createMemo(() => promptTurns());
+  const virtualMode = createMemo(() => {
+    const visible = displayedPromptTurns().reduce((count, turn) => count + turn.events.length, 0);
+    return (
+      typeof ResizeObserver !== "undefined" &&
+      visible > VIRTUAL_READER_THRESHOLD &&
+      Math.max(visible, selectedSession()?.eventCount ?? 0) > 64
+    );
+  });
+  const readerRows = createMemo<ReaderGroup[]>(() =>
+    displayedPromptTurns().flatMap((turn) => {
+      const missingResponse =
+        Boolean(turn.prompt) &&
+        !readerHumanOnly() &&
+        !turn.events.some((event) => conversationRole(event) === "assistant");
+      const base = { turnId: turn.id, preamble: !turn.prompt };
+      if (!virtualMode())
+        return [
+          { ...base, id: turn.events[0].id, events: turn.events, first: true, missingResponse },
+        ];
+      return turn.events.map((event, index) => ({
+        ...base,
+        id: event.id,
+        events: [event],
+        first: index === 0,
+        missingResponse: missingResponse && index === turn.events.length - 1,
+      }));
+    }),
+  );
   const memoryEventCount = createMemo(() => timelineEvents().filter(isMemoryEvent).length);
   const transcriptStatusNote = createMemo(() => {
     if (transcript.error) return "Session events could not be loaded.";
@@ -481,7 +535,7 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
       data.sessionId === selectedId() &&
       !data.query
     ) {
-      setBaselineEvents({ sessionId: data.sessionId, events: data.events });
+      setBaselineEvents(data);
     }
   });
 
@@ -541,7 +595,7 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
     const stopReset = live.onReset?.(() => {
       transcriptGeneration++;
       batch(() => {
-        setBaselineEvents({ sessionId: "", events: [] });
+        setBaselineEvents(EMPTY_TRANSCRIPT);
         mutateTranscript({ ...EMPTY_TRANSCRIPT });
         setOlderEventsLoading(false);
         setOlderEventsError("");
@@ -571,9 +625,13 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
     if (!targetId) focusedExactTarget = "";
     if (!targetId || transcript.loading || (compactReader() && (chooserVisible() || detailsOpen())))
       return;
-    const exists = timelineEvents().some((event) => event.id === targetId);
+    const scroll = virtualScroll();
+    const index = readerRows().findIndex((row) =>
+      row.events.some((event) => event.id === targetId),
+    );
+    const exists = index >= 0;
     if (!exists) return;
-    queueMicrotask(() => {
+    const focusTarget = () => {
       const element = document.getElementById(`event-${targetId}`);
       if (compactReader() && element) {
         // Scroll the reader itself; scrolling every ancestor can hide the mobile app controls.
@@ -587,8 +645,24 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
         if (focusedExactTarget !== targetId) element.focus({ preventScroll: true });
         focusedExactTarget = targetId;
       } else element?.scrollIntoView?.({ block: "center" });
-    });
+    };
+    if (scroll) {
+      scroll(index, "center");
+      requestAnimationFrame(focusTarget);
+    } else queueMicrotask(focusTarget);
   });
+
+  function scrollToTurn(id: string, align: "start" | "center") {
+    const scroll = virtualScroll();
+    if (scroll) {
+      const index = readerRows().findIndex((row) => row.turnId === id);
+      if (index >= 0) scroll(index, align);
+    } else
+      document.getElementById(id)?.scrollIntoView?.({
+        block: align,
+        behavior: prefersReducedMotion() ? "auto" : "smooth",
+      });
+  }
 
   function selectSession(id: string) {
     if (compactReader()) {
@@ -621,12 +695,28 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
         : (current + direction + turns.length) % turns.length;
     const turn = turns[next];
     setActiveSearchTurnId(turn.id);
-    queueMicrotask(() => {
-      document.getElementById(turn.id)?.scrollIntoView?.({
-        block: "center",
-        behavior: prefersReducedMotion() ? "auto" : "smooth",
-      });
-    });
+    queueMicrotask(() => scrollToTurn(turn.id, "center"));
+  }
+
+  async function restoreReaderAnchor(anchor: { id: string; top: number }, active: () => boolean) {
+    // Measured rows may have very different heights from their estimates. Retain the exact
+    // reading line after the virtualizer lays out a prepended page and measures its neighbors.
+    for (let frame = 0; frame < 4 && active(); frame++) {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      if (!active()) return;
+      const element = document.getElementById(anchor.id);
+      if (!element) {
+        const index = readerRows().findIndex((row) => `event-${row.id}` === anchor.id);
+        if (index >= 0) virtualScroll()?.(index, "start");
+      } else {
+        const delta =
+          element.getBoundingClientRect().top -
+          timelinePane.getBoundingClientRect().top -
+          anchor.top;
+        if (Math.abs(delta) < 1) return;
+        timelinePane.scrollBy({ top: delta, behavior: "instant" });
+      }
+    }
   }
 
   async function loadOlderTranscriptEvents() {
@@ -642,7 +732,8 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
     setOlderEventsError("");
     try {
       const response = await getSessionTranscript(sessionId, {
-        limit: TRANSCRIPT_PAGE_LIMIT,
+        limit:
+          current.count >= TRANSCRIPT_PAGE_LIMIT * 2 ? OLDER_PAGE_LIMIT : TRANSCRIPT_PAGE_LIMIT,
         before,
         q: query || undefined,
         humanOnly: human || undefined,
@@ -654,6 +745,7 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
       )
         return;
       const olderEvents = response.events.map((event) => withHumanText(event, human));
+      const anchor = virtualScroll() && captureReaderAnchor(timelinePane);
       mutateTranscript((latest) => {
         if (
           latest.sessionId !== sessionId ||
@@ -674,6 +766,11 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
           nextBefore: response.nextBefore,
         };
       });
+      if (anchor) {
+        const stillCurrent = () =>
+          generation === transcriptGeneration && selectedId() === sessionId;
+        await restoreReaderAnchor(anchor, stillCurrent);
+      }
     } catch {
       if (
         generation === transcriptGeneration &&
@@ -686,6 +783,34 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
     } finally {
       if (generation === transcriptGeneration) setOlderEventsLoading(false);
     }
+  }
+
+  function renderGroup(row: ReaderGroup) {
+    return (
+      <section
+        id={row.first ? row.turnId : undefined}
+        classList={{
+          "prompt-turn": true,
+          "conversation-turn": true,
+          "prompt-turn--start": row.first,
+          "prompt-turn--preamble": row.preamble,
+          "prompt-turn--search-active": activeSearchTurnId() === row.turnId,
+        }}
+      >
+        <For each={row.events}>
+          {(event) => (
+            <ReaderEvent
+              event={event}
+              target={props.targetEventId === event.id}
+              humanOnly={readerHumanOnly()}
+            />
+          )}
+        </For>
+        <Show when={row.missingResponse}>
+          <p class="conversation-response-missing">Agent response not captured for this turn.</p>
+        </Show>
+      </section>
+    );
   }
 
   return (
@@ -1008,16 +1133,13 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                 </Show>
 
                 <div class="detail-body">
-                  <div class="timeline-pane">
-                    <Show when={revealLinkedSession()}>
-                      <p class="session-transcript-status" role="status">
-                        Showing this linked session in full. Saved Browse filters are unchanged.
-                      </p>
-                    </Show>
-                    <Show
-                      when={!transcriptLoading()}
-                      fallback={<p class="empty-state">Loading transcript…</p>}
-                    >
+                  <div
+                    class="timeline-pane"
+                    ref={timelinePane}
+                    tabIndex={0}
+                    aria-label="Session timeline"
+                  >
+                    <Show when={!readerPending()}>
                       <Show
                         when={
                           transcriptData().nextBefore &&
@@ -1046,6 +1168,16 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                           </p>
                         )}
                       </Show>
+                    </Show>
+                    <Show when={revealLinkedSession()}>
+                      <p class="session-transcript-status" role="status">
+                        Showing this linked session in full. Saved Browse filters are unchanged.
+                      </p>
+                    </Show>
+                    <Show
+                      when={!readerPending()}
+                      fallback={<p class="empty-state">Loading transcript…</p>}
+                    >
                       <Show
                         when={displayedPromptTurns().length}
                         fallback={
@@ -1056,62 +1188,27 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                           </p>
                         }
                       >
-                        <For each={displayedPromptTurns()}>
-                          {(turn) => (
-                            <section
-                              id={turn.id}
-                              classList={{
-                                "prompt-turn": true,
-                                "conversation-turn": true,
-                                "prompt-turn--preamble": !turn.prompt,
-                                "prompt-turn--search-active": activeSearchTurnId() === turn.id,
-                              }}
-                            >
-                              <For each={turn.events}>
-                                {(event) => (
-                                  <div
-                                    id={`event-${event.id}`}
-                                    tabIndex={props.targetEventId === event.id ? -1 : undefined}
-                                    classList={{
-                                      "event-flow-row": true,
-                                      "event-flow-row--target": props.targetEventId === event.id,
-                                    }}
-                                  >
-                                    <Show
-                                      when={conversationRole(event)}
-                                      fallback={<EventRenderer event={event} />}
-                                    >
-                                      {(role) => (
-                                        <ConversationMessage
-                                          event={event}
-                                          role={role()}
-                                          humanOnly={readerHumanOnly()}
-                                        />
-                                      )}
-                                    </Show>
-                                  </div>
-                                )}
-                              </For>
-                              <Show
-                                when={
-                                  turn.prompt &&
-                                  !readerHumanOnly() &&
-                                  !turn.events.some(
-                                    (event) => conversationRole(event) === "assistant",
-                                  )
-                                }
-                              >
-                                <p class="conversation-response-missing">
-                                  Agent response not captured for this turn.
-                                </p>
-                              </Show>
-                            </section>
-                          )}
-                        </For>
+                        <Show
+                          when={virtualMode()}
+                          fallback={<For each={readerRows()}>{renderGroup}</For>}
+                        >
+                          <VirtualReaderList
+                            items={readerRows()}
+                            pane={timelinePane}
+                            onReady={(scroll) => setVirtualScroll(() => scroll)}
+                            onVisible={(row) => setVisibleTurn(row.turnId)}
+                          >
+                            {renderGroup}
+                          </VirtualReaderList>
+                        </Show>
                       </Show>
                     </Show>
                   </div>
-                  <ConversationNavigator turns={navigatorTurns()} />
+                  <ConversationNavigator
+                    turns={navigatorTurns()}
+                    virtualActive={virtualScroll() ? visibleTurn() : undefined}
+                    onSelect={(id) => scrollToTurn(id, "start")}
+                  />
                 </div>
               </>
             )}
@@ -1311,9 +1408,36 @@ function ConversationMessage(props: {
   );
 }
 
+function captureReaderAnchor(pane: HTMLElement) {
+  const bounds = pane.getBoundingClientRect();
+  const row = [...pane.querySelectorAll(".event-flow-row")].find(
+    (element) => element.getBoundingClientRect().bottom > bounds.top + 2,
+  );
+  return row ? { id: row.id, top: row.getBoundingClientRect().top - bounds.top } : null;
+}
+
+function ReaderEvent(props: { event: AgentEvent; target: boolean; humanOnly: boolean }) {
+  return (
+    <div
+      id={`event-${props.event.id}`}
+      tabIndex={props.target ? -1 : undefined}
+      classList={{ "event-flow-row": true, "event-flow-row--target": props.target }}
+    >
+      <Show when={conversationRole(props.event)} fallback={<EventRenderer event={props.event} />}>
+        {(role) => (
+          <ConversationMessage event={props.event} role={role()} humanOnly={props.humanOnly} />
+        )}
+      </Show>
+    </div>
+  );
+}
+
 function groupPromptTurns(events: AgentEvent[]): PromptTurn[] {
   const turns: PromptTurn[] = [];
+  const seen = new Set<string>();
   for (const event of events) {
+    if (seen.has(event.id)) continue;
+    seen.add(event.id);
     if (conversationRole(event) === "user") {
       const current = turns[turns.length - 1];
       if (current && isDuplicatePrompt(current, event)) continue;
@@ -1323,7 +1447,7 @@ function groupPromptTurns(events: AgentEvent[]): PromptTurn[] {
 
     const current = turns[turns.length - 1];
     if (current) {
-      appendUniqueEvent(current, event);
+      current.events.push(event);
     } else {
       turns.push({ id: `prompt-preamble-${event.id}`, prompt: null, events: [event] });
     }
@@ -1351,11 +1475,6 @@ function isDuplicatePrompt(turn: PromptTurn, event: AgentEvent): boolean {
     Number.isFinite(eventTime) &&
     Math.abs(eventTime - promptTime) <= DUPLICATE_PROMPT_WINDOW_MS
   );
-}
-
-function appendUniqueEvent(turn: PromptTurn, event: AgentEvent) {
-  if (turn.events.some((candidate) => candidate.id === event.id)) return;
-  turn.events.push(event);
 }
 
 function normalizedConversationText(value: string | null | undefined): string {
