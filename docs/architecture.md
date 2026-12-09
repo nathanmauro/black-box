@@ -142,6 +142,17 @@ The `lineage` module owns `session_links`, hook-derived subagent relationships, 
 the session-only DAG projection. It depends on the public recording API, and is consumed by the
 platform SSE broadcaster. It has no task-board or runner dependency.
 
+Each subagent session retains the first parent supplied by its lifecycle events. The recorder
+uses that committed stamp to repair missing `spawned` links, including when a parent arrives
+late. Every 30 seconds a dedicated worker examines up to 128 stamped sessions and attempts up to
+eight missing links. Its cursor survives restart and wraps to revisit late parents. Repairs
+write directly to `session_links`.
+
+Five failed repair writes suspend automatic attempts for that child. The
+`lineage_recovery_failures` table records its ID, attempt count and last failure time. A
+subsequent successful lifecycle capture restores the link normally. After correcting a write
+failure, an operator can also re-enable recovery by deleting the affected child's failure row.
+
 | Operation           | REST                                          | Contract                                                                                                                |
 | ------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | Create session link | `POST /api/session-links`                     | Parent session, child session, and one of `spawned`, `steered`, or `continued`; each parent/child/type triple is unique |
