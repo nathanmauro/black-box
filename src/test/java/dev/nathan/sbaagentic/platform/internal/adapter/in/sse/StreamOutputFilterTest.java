@@ -8,18 +8,22 @@ import jakarta.servlet.WriteListener;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.ByteArrayOutputStream;
+import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
 class StreamOutputFilterTest {
-    @Test
-    void finishingAnUnwritableResponseCanCompleteWithoutFlushingTheSocketAgain() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void finishingAnUnwritableResponseCanCompleteWithoutFlushingTheSocketAgain(boolean networkError) throws Exception {
         var socket = new Socket();
         var request = new MockHttpServletRequest("GET", "/api/stream");
         var flushes = new AtomicInteger();
@@ -44,9 +48,52 @@ class StreamOutputFilterTest {
         });
         assertThat(socket.listener).isNull();
         transport.get().start();
-        socket.listener.onError(new java.io.IOException("fixture"));
+        socket.ready = true;
+        wrapped.get().getOutputStream().write(2);
         wrapped.get().flushBuffer();
-        assertThat(flushes.get()).isOne();
+        socket.ready = false;
+        if (networkError) socket.listener.onError(new java.io.IOException("fixture"));
+        wrapped.get().flushBuffer();
+        assertThat(flushes.get()).isEqualTo(2);
+    }
+
+    @Test
+    void containerCanFinishAReadinessCallbackWhileRegisteringOrCheckingTheStream() throws Exception {
+        var socket = new Socket() {
+            private void callbackOnAnotherThread() {
+                Thread callback = Thread.ofPlatform().daemon().start(() -> {
+                    try {
+                        listener.onWritePossible();
+                    } catch (java.io.IOException ex) {
+                        throw new AssertionError(ex);
+                    }
+                });
+                try {
+                    assertThat(callback.join(Duration.ofMillis(500)))
+                            .as("container readiness callback completed while the delivery worker called the servlet")
+                            .isTrue();
+                } catch (InterruptedException ex) {
+                    throw new AssertionError(ex);
+                }
+            }
+
+            @Override
+            public void setWriteListener(WriteListener listener) {
+                super.setWriteListener(listener);
+                callbackOnAnotherThread();
+            }
+
+            @Override
+            public boolean isReady() {
+                callbackOnAnotherThread();
+
+                return true;
+            }
+        };
+        var output = new StreamOutputFilter.Output(socket);
+        output.start();
+        output.write(1);
+        assertThat(socket.bytes.toByteArray()).containsExactly(1);
     }
 
     @Test
@@ -108,7 +155,7 @@ class StreamOutputFilterTest {
         assertThatThrownBy(second::awaitReady).isInstanceOf(IllegalStateException.class);
     }
 
-    private static final class Socket extends ServletOutputStream {
+    private static class Socket extends ServletOutputStream {
         final CountDownLatch checked = new CountDownLatch(1);
         final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         volatile boolean ready;

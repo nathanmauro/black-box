@@ -8,6 +8,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpServletResponseWrapper;
 import java.io.IOException;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.springframework.stereotype.Component;
@@ -65,26 +66,31 @@ class StreamOutputFilter extends OncePerRequestFilter {
 
         @Override
         public void flushBuffer() throws IOException {
-            // MVC completes the async request by doing one final flush. A discarded response
-            // has no further useful bytes; let completion release the request promptly.
+            // Each SSE frame is flushed individually. A final empty MVC flush can arrive
+            // after the last successful frame filled the socket.
             if (output != null) {
-                if (output.failed()) return;
+                if (output.skipFlush()) return;
                 output.awaitReady();
             }
             super.flushBuffer();
+            if (output != null) output.dirty = false;
         }
     }
 
     static final class Output extends ServletOutputStream implements WriteListener {
         private final ServletOutputStream socket;
-        private boolean asynchronous;
-        private boolean failed;
+        // A container callback can hold the socket lock. Wake the worker without making a
+        // servlet call under our own monitor, and retain at most one readiness hint.
+        private final ArrayBlockingQueue<Boolean> ready = new ArrayBlockingQueue<>(1);
+        private volatile boolean asynchronous;
+        private volatile boolean failed;
+        private boolean dirty;
 
         Output(ServletOutputStream socket) {
             this.socket = socket;
         }
 
-        synchronized void start() {
+        void start() {
             asynchronous = true;
             try {
                 socket.setWriteListener(this);
@@ -94,11 +100,15 @@ class StreamOutputFilter extends OncePerRequestFilter {
             }
         }
 
-        synchronized boolean failed() {
+        boolean failed() {
             return failed;
         }
 
-        synchronized void awaitReady() {
+        boolean skipFlush() {
+            return failed || (asynchronous && !dirty);
+        }
+
+        void awaitReady() {
             if (!asynchronous) return;
             long remaining = TimeUnit.SECONDS.toNanos(2);
             long deadline = System.nanoTime() + remaining;
@@ -106,7 +116,7 @@ class StreamOutputFilter extends OncePerRequestFilter {
                 if (socket.isReady()) return;
                 if (remaining <= 0) break;
                 try {
-                    TimeUnit.NANOSECONDS.timedWait(this, remaining);
+                    if (ready.poll(remaining, TimeUnit.NANOSECONDS) == null) break;
                 } catch (InterruptedException ex) {
                     Thread.currentThread().interrupt();
                     break;
@@ -120,19 +130,23 @@ class StreamOutputFilter extends OncePerRequestFilter {
         @Override
         public void write(int value) throws IOException {
             awaitReady();
+            dirty = true;
             socket.write(value);
         }
 
         @Override
         public void write(byte[] bytes, int offset, int length) throws IOException {
             awaitReady();
+            dirty = true;
             socket.write(bytes, offset, length);
         }
 
         @Override
         public void flush() throws IOException {
+            if (skipFlush()) return;
             awaitReady();
             socket.flush();
+            dirty = false;
         }
 
         @Override
@@ -146,14 +160,14 @@ class StreamOutputFilter extends OncePerRequestFilter {
         }
 
         @Override
-        public synchronized void onWritePossible() {
-            notifyAll();
+        public void onWritePossible() {
+            ready.offer(true);
         }
 
         @Override
-        public synchronized void onError(Throwable failure) {
+        public void onError(Throwable failure) {
             failed = true;
-            notifyAll();
+            ready.offer(true);
         }
     }
 }
