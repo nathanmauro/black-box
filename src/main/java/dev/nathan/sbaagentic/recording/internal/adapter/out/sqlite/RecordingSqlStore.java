@@ -1312,10 +1312,11 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
 
     @Transactional(readOnly = true)
     public StorageStats stats() {
-        Long sessions = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM agent_sessions", Long.class);
-        Long events = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM agent_events", Long.class);
-
-        return new StorageStats(sessions == null ? 0 : sessions, events == null ? 0 : events);
+        return jdbcTemplate.queryForObject(
+                """
+                SELECT (SELECT COUNT(*) FROM agent_sessions) AS sessions,
+                       (SELECT COUNT(*) FROM agent_events) AS events
+                """, (rs, rowNum) -> new StorageStats(rs.getLong("sessions"), rs.getLong("events")));
     }
 
     @Transactional(readOnly = true)
