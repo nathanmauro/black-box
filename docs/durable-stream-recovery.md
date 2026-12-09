@@ -53,6 +53,16 @@ captures. The coarse seek retains the full boundary second; the payload filter c
 nanoseconds. Old/deleted positions interleaved after that initial candidate still consume bounded
 pages. The default browser stream has no time filter.
 
+On SQLite, a recent initial time filter looks up candidate event IDs in the raw timestamp index,
+then finds their earliest durable position. The first anchor also gives a fast answer when the
+filter includes the entire history. Extended years, ties and later arrivals keep their existing
+cursor semantics. A PostgreSQL server uses its existing seek.
+
+Two isolated recorders opened copies of the same 685,173-event database. The first checkpoint
+for a cutoff beyond its last event took 36.3 s and 4.4 s on the previous build, then 18 ms and
+15 ms with the indexed seek. A cutoff on its last recorded day took 5.07 s and 4.93 s before,
+then 46 ms and 17 ms. Both builds delivered identical starting checkpoints for each cutoff.
+
 ## Migration, deletion and restore
 
 Startup adds `event_stream_state` and `event_stream_positions`, then atomically assigns missing

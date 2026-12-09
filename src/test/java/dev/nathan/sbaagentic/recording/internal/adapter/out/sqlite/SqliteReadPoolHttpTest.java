@@ -7,6 +7,11 @@ import com.zaxxer.hikari.HikariDataSource;
 import dev.nathan.sbaagentic.TemporarySqliteDatabase;
 import dev.nathan.sbaagentic.project.ProjectKey;
 import dev.nathan.sbaagentic.recording.EventFacetCounts;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -29,11 +34,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @ContextConfiguration(initializers = TemporarySqliteDatabase.class)
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {
-            "spring.profiles.active=offline",
-
-            "spring.datasource.hikari.connection-timeout=1000"
-        })
+        properties = {"spring.profiles.active=offline", "spring.datasource.hikari.connection-timeout=1000"})
 class SqliteReadPoolHttpTest {
     @Autowired
     ApplicationContext app;
@@ -46,6 +47,40 @@ class SqliteReadPoolHttpTest {
 
     @Autowired
     PlatformTransactionManager manager;
+
+    @Test
+    void durableReplayCanOpenAndDeliverAnEventWhileTheWriterIsCheckedOut() throws Exception {
+        var captured = http.postForEntity(
+                "/api/events",
+                Map.of(
+                        "source",
+                        "cli",
+                        "clientSessionId",
+                        "replay-reader-fixture",
+                        "eventType",
+                        "Observation",
+                        "text",
+                        "Read while the writer is busy"),
+                String.class);
+        assertThat(captured.getStatusCode()).isEqualTo(HttpStatus.OK);
+        String generation = jdbc.queryForObject("SELECT generation FROM event_stream_state WHERE id=1", String.class);
+        int port = app.getEnvironment().getRequiredProperty("local.server.port", Integer.class);
+        var connection = (HttpURLConnection)
+                URI.create("http://127.0.0.1:" + port + "/api/stream").toURL().openConnection();
+        connection.setReadTimeout(5_000);
+        connection.setRequestProperty("Last-Event-ID", "v2|" + generation + "|0|-");
+        connection.setRequestProperty("Accept", "text/event-stream");
+        try (var held = app.getBean("sqliteWriter", HikariDataSource.class).getConnection()) {
+            assertThat(connection.getResponseCode()).isEqualTo(200);
+            try (var lines =
+                    new BufferedReader(new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
+                assertThat(lines.lines().limit(100).anyMatch("event:event.appended"::equals))
+                        .isTrue();
+            }
+        } finally {
+            connection.disconnect();
+        }
+    }
 
     @Test
     void nestedReadsUseTheWriterAndOuterReadTransactionsRejectWrites() {
