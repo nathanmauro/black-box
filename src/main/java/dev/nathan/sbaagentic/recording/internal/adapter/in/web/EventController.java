@@ -14,7 +14,10 @@ import dev.nathan.sbaagentic.recording.ProjectScopeResolver;
 import dev.nathan.sbaagentic.recording.RecordingCatalog;
 import dev.nathan.sbaagentic.recording.TurnFollowup;
 import jakarta.validation.Valid;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -91,11 +94,26 @@ public class EventController {
         return ResponseEntity.of(repository.findEventById(id));
     }
 
+    @GetMapping("/events/{id}/command-output")
+    public ResponseEntity<byte[]> retainedCommandOutput(@PathVariable String id) {
+        var payload = repository.retainedCommandOutput(id);
+        if (payload.isEmpty()) {
+
+            return ResponseEntity.notFound()
+                    .cacheControl(CacheControl.noStore())
+                    .build();
+        }
+
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(payload.get().getBytes(StandardCharsets.UTF_8));
+    }
+
     /** Human-turns mode expands a turn into what the agent did after it, up to the next turn. */
     @GetMapping("/events/{id}/followup")
     public ResponseEntity<TurnFollowup> followup(
-            @PathVariable String id,
-            @RequestParam(defaultValue = "200") int limit) {
+            @PathVariable String id, @RequestParam(defaultValue = "200") int limit) {
 
         return ResponseEntity.of(repository.turnFollowup(id, Math.max(1, Math.min(limit, 500))));
     }

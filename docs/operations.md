@@ -938,8 +938,12 @@ explicitly restored verified backup. This does not attach artifacts to projects 
 
 Full command JSON can be retained for newly recorded commands with
 `--sba.ingestion.command-retention.full.enabled=true`. The default is disabled.
-The recorder stores the already-redacted JSON alongside the new event in the same transaction.
-An exact event-ID lookup can return that JSON until it expires or is evicted. Replaying a capture
+For a truncated receipt, the recorder stores the already-redacted JSON alongside its event in
+the same transaction and sets `metadata.commandReceipt.fullAtCapture` to true. Small, complete
+outputs are already part of the event. Fetch `GET /api/events/{id}/command-output` to read an
+archived payload. The response uses `application/json` and `Cache-Control: no-store`. Missing,
+expired and evicted entries return HTTP 404. The event continues to expose its original receipt
+and tail. Replaying a capture
 preserves its original expiry.
 
 | Setting | Default and maximum | What it controls |

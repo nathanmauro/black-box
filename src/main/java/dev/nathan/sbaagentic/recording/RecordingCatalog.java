@@ -16,6 +16,9 @@ public interface RecordingCatalog {
 
     Optional<AgentEvent> findEventById(String id);
 
+    /** The exact redacted JSON of an explicitly retained command while its archive entry is live. */
+    Optional<String> retainedCommandOutput(String eventId);
+
     List<AgentSession> recentSessions(int limit);
 
     /** Flat listing that also includes subagent children; {@link #recentSessions(int)} hides them. */

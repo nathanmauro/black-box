@@ -85,6 +85,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     private final ObjectReader exactLegacyHookReader;
     private final Clock clock;
     private final EventFtsIndex ftsIndex;
+    private final CommandPayloadStore commandPayloads;
     private final boolean postgres;
     private final SqlInstant observedTime;
 
@@ -93,13 +94,19 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
         this(jdbcTemplate, objectMapper, clock, ftsIndex, "sqlite");
     }
 
+    public RecordingSqlStore(JdbcTemplate jdbc, ObjectMapper mapper, Clock clock, EventFtsIndex fts, String backend) {
+        this(jdbc, mapper, clock, fts, backend, null);
+    }
+
     @Autowired
     public RecordingSqlStore(
             JdbcTemplate jdbcTemplate,
             ObjectMapper objectMapper,
             Clock clock,
             EventFtsIndex ftsIndex,
-            @Value("${sba.storage.backend:sqlite}") String backend) {
+            @Value("${sba.storage.backend:sqlite}") String backend,
+            CommandPayloadStore commandPayloads) {
+        this.commandPayloads = commandPayloads;
         this.postgres = "postgres".equals(backend);
         this.observedTime = SqlInstant.column("e.observed_at", postgres);
         this.jdbcTemplate = jdbcTemplate;
@@ -202,8 +209,10 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     public RecordingStore.Persisted persistEvent(
             EventIngestRequest request, Instant observedAt, String title, int titleRank) {
         CommandOutputReceipt receipt = CommandOutputReceipt.from(request, this::toJson);
+        CommandPayloadStore.Prepared archive = null;
         if (receipt != null) {
-            request = receipt.event();
+            archive = commandPayloads == null ? null : commandPayloads.prepare(receipt.archiveCandidate());
+            request = receipt.eventForInsert(archive != null);
             if (titleRank == TitleRank.TEXT) {
                 title = Titles.sanitize(request.toolName() + " via " + request.eventType());
                 titleRank = TitleRank.TOOL;
@@ -211,9 +220,18 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
         }
         AgentSession session = findOrCreateSession(request, observedAt, title, titleRank);
         AgentEvent event = saveEvent(request, session, observedAt);
+        if (archive != null && !commandPayloads.retainPrepared(event.id(), archive)) {
+            throw new IllegalStateException("New event could not retain its prepared command output");
+        }
         AgentSession updated = findSessionById(session.id()).orElse(session);
 
         return new RecordingStore.Persisted(updated, event);
+    }
+
+    @Override
+    public Optional<String> retainedCommandOutput(String eventId) {
+
+        return commandPayloads == null ? Optional.empty() : commandPayloads.read(eventId);
     }
 
     @Transactional

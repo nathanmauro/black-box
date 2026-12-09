@@ -12,7 +12,32 @@ import java.util.function.Function;
 import java.util.regex.Pattern;
 
 /** Reduces a newly captured, already-redacted shell result before any durable projection sees it. */
-public record CommandOutputReceipt(EventIngestRequest event, String fullOutputJson) {
+public final class CommandOutputReceipt {
+    private final EventIngestRequest event;
+    private final Map<String, Object> fields;
+    private final String archiveCandidate;
+
+    private CommandOutputReceipt(EventIngestRequest event, Map<String, Object> fields, String archiveCandidate) {
+        this.event = event;
+        this.fields = fields;
+        this.archiveCandidate = archiveCandidate;
+    }
+
+    /** Exact small outputs already live in the canonical event. */
+    public String archiveCandidate() {
+
+        return archiveCandidate;
+    }
+
+    /** Set the capture-time fact before the single canonical INSERT. */
+    public EventIngestRequest eventForInsert(boolean archived) {
+        if (archived) {
+            fields.put("fullAtCapture", true);
+        }
+
+        return event;
+    }
+
     public static final int MAX_TAIL_BYTES = 2048;
     private static final Pattern SHELL_HEADER =
             Pattern.compile("\\AExit code: *(-?[0-9]{1,10})\\r?\\nWall time: [^\\r\\n]{1,80}\\r?\\nOutput:");
@@ -81,7 +106,7 @@ public record CommandOutputReceipt(EventIngestRequest event, String fullOutputJs
                 kept,
                 request.observedAt());
 
-        return new CommandOutputReceipt(next, json);
+        return new CommandOutputReceipt(next, fields, truncated ? json : null);
     }
 
     private static boolean duplicate(String status, String output) {
