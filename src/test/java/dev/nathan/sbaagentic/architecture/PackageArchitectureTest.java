@@ -129,10 +129,7 @@ class PackageArchitectureTest {
                 .allowEmptyShould(true));
         rules.add(noClasses()
                 .that()
-                .resideInAnyPackage(
-                        root + ".internal.adapter.in.web..",
-                        root + ".internal.adapter.in.mcp..",
-                        root + ".internal.adapter.in.cli..")
+                .resideInAPackage(root + ".internal.adapter.in..")
                 .should()
                 .dependOnClassesThat()
                 .areAnnotatedWith(Repository.class)
