@@ -54,23 +54,21 @@ public class DoctorHealthService {
         checks.put("backupAge", backupAge(now));
         checks.put("linkSilence", linkSilence(now));
         checks.put("http5xxRate", traffic.snapshot(now, errorLimit));
-        checks.put("databaseGrowth", growth(now));
+        checks.put("databaseGrowth", growth());
         var states = checks.values().stream().map(Check::status).toList();
         String status = states.contains("alert") ? "alert" : states.contains("unknown") ? "unknown" : "ok";
 
-        return new DoctorHealth(now, status, checks);
+        return new DoctorHealth(clock.instant(), status, checks);
     }
 
     private Check backupAge(Instant now) {
         if (!"sqlite".equals(backend)) {
-
             return Check.unknown(
                     BACKUP_HOURS, "hours", 0, "Check the PostgreSQL backup system for its latest verified backup.");
         }
         try {
             var result = backups.inspectLabel(label);
             if (result.manifests().isEmpty()) {
-
                 return Check.unknown(
                         BACKUP_HOURS,
                         "hours",
@@ -79,7 +77,6 @@ public class DoctorHealthService {
             }
             var newest = result.manifests().getFirst();
             if (!"ok".equals(newest.status())) {
-
                 return new Check(
                         "alert",
                         null,
@@ -98,7 +95,6 @@ public class DoctorHealthService {
                     "Inspect the nightly backup job and run an offline restore test.",
                     "Latest local backup passed structural checks.");
         } catch (RuntimeException e) {
-
             return Check.unknown(BACKUP_HOURS, "hours", 0, "Check backup manifest access and timestamps.");
         }
     }
@@ -107,7 +103,6 @@ public class DoctorHealthService {
         try {
             String latest = storage.latestLinkCreatedAt();
             if (latest != null) {
-
                 return age(
                         now,
                         latest,
@@ -120,7 +115,6 @@ public class DoctorHealthService {
             return Check.unknown(
                     LINK_DAYS, "days", 0, "No session links recorded. Check whether this workload produces links.");
         } catch (RuntimeException e) {
-
             return Check.unknown(LINK_DAYS, "days", 0, "Check access to session links and their timestamps.");
         }
     }
@@ -129,7 +123,6 @@ public class DoctorHealthService {
         Instant at = Instant.parse(latest);
         String name = unit == ChronoUnit.HOURS ? "hours" : "days";
         if (at.isAfter(now)) {
-
             return Check.unknown(
                     limit, name, 1, "Latest timestamp is in the future. Check the recorder and producer clocks.");
         }
@@ -139,19 +132,18 @@ public class DoctorHealthService {
         return Check.measured(seconds / unit.getDuration().toSeconds(), limit, name, 1, at, alert, ok);
     }
 
-    private Check growth(Instant now) {
+    private Check growth() {
         try {
-
-            return compareSize(now, storage.databaseBytes());
+            return compareSize(storage.databaseBytes());
         } catch (RuntimeException e) {
-
             return Check.unknown(growthLimit, "bytes/day", 0, "Check database size and read permissions.");
         }
     }
 
-    private synchronized Check compareSize(Instant now, long bytes) {
+    private synchronized Check compareSize(long bytes) {
+        // Timestamp completed measurements in order, even when overlapping probes finish out of order.
+        Instant now = clock.instant();
         if (bytes < 0) {
-
             return Check.unknown(growthLimit, "bytes/day", 0, "Database size is unavailable.");
         }
         if (!sizes.isEmpty() && sizes.getLast().at().isAfter(now)) {
@@ -169,7 +161,6 @@ public class DoctorHealthService {
         var oldest = sizes.getFirst();
         Duration interval = Duration.between(oldest.at(), now);
         if (interval.compareTo(Duration.ofHours(1)) < 0) {
-
             return Check.unknown(
                     growthLimit,
                     "bytes/day",

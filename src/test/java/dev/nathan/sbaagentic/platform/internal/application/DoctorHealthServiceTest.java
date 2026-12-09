@@ -11,6 +11,11 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -34,7 +39,6 @@ class DoctorHealthServiceTest {
     }
 
     private DoctorHealthService service(String backend) {
-
         return new DoctorHealthService(
                 new BackupManifestDirectory(directory.toString(), 36, clock),
                 storage,
@@ -105,6 +109,42 @@ class DoctorHealthServiceTest {
         assertThat(high.measuredFrom()).isEqualTo(NOW);
         when(clock.instant()).thenReturn(NOW.plus(50, ChronoUnit.HOURS));
         assertThat(doctor.snapshot().checks().get("databaseGrowth").status()).isEqualTo("unknown");
+    }
+
+    @Test
+    void overlappingSizeReadsKeepTheBaselineAcrossAnHourBoundary() throws Exception {
+        var now = new AtomicReference<>(NOW);
+        when(clock.instant()).thenAnswer(call -> now.get());
+        var sampled = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var reads = new AtomicInteger();
+        when(storage.databaseBytes()).thenAnswer(call -> {
+            int n = reads.getAndIncrement();
+            if (n == 1) {
+                sampled.countDown();
+                assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
+            }
+
+            return n == 0 ? 1000L : 1200L;
+        });
+        var growth = "databaseGrowth";
+        assertThat(doctor.snapshot().checks().get(growth).status()).isEqualTo("unknown");
+        now.set(NOW.plusSeconds(3599));
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var delayed = executor.submit(doctor::snapshot);
+            try {
+                assertThat(sampled.await(10, TimeUnit.SECONDS)).isTrue();
+                now.set(NOW.plusSeconds(3600));
+                assertThat(doctor.snapshot().checks().get(growth).status()).isEqualTo("alert");
+            } finally {
+                release.countDown();
+            }
+            delayed.get(10, TimeUnit.SECONDS);
+        }
+        now.set(NOW.plusSeconds(3601));
+        var following = doctor.snapshot().checks().get(growth);
+        assertThat(following.status()).isEqualTo("alert");
+        assertThat(following.measuredFrom()).isEqualTo(NOW);
     }
 
     @Test
