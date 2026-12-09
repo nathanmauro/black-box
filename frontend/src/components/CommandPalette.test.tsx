@@ -55,6 +55,22 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("CommandPalette", () => {
+  it.each([
+    ["Broadcasts", "/broadcasts"],
+    ["Graph", "/graph"],
+    ["Browse", "/?view=browse"],
+    ["Ask", "/?view=ask"],
+  ])("opens %s on Enter after filtering an existing selection", (label, path) => {
+    const close = vi.fn();
+    render(() => <CommandPalette open onClose={close} />);
+    const input = screen.getByRole("textbox");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.input(input, { target: { value: label } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(navigate).toHaveBeenCalledWith(path);
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   it("searches remotely once after rapid typing while local commands update immediately", async () => {
     vi.useFakeTimers();
     render(() => <CommandPalette open onClose={vi.fn()} />);

@@ -111,6 +111,32 @@ test("session detail renders a structured decision card", async ({ page }) => {
   await page.screenshot({ path: `${SHOT_DIR}/session-detail.png`, fullPage: true });
 });
 
+test("keyboard palette opens the named destination from a previous selection", async ({ page }) => {
+  await page.goto("/board");
+  for (const [label, route] of [
+    ["Broadcasts", "/broadcasts"],
+    ["Graph", "/graph"],
+    ["Browse", "/?view=browse"],
+    ["Ask", "/?view=ask"],
+  ]) {
+    await page.keyboard.press("Meta+k");
+    const palette = page.getByRole("dialog", { name: "Command palette" });
+    const input = palette.getByRole("textbox");
+    await input.press("ArrowDown");
+    await input.fill(label);
+    await input.press("Enter");
+    await expect(palette).toBeHidden();
+    await expect(page).toHaveURL((url) => url.pathname + url.search === route);
+    if (route.startsWith("/?")) {
+      const mode = page.getByRole("tablist", { name: "Activity mode" });
+      await expect(mode.getByRole("tab", { name: label })).toHaveAttribute("aria-selected", "true");
+    } else {
+      const title = label === "Graph" ? "Map recalled intent by project" : "Broadcasts";
+      await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    }
+  }
+});
+
 test("command palette jumps to a session", async ({ page }) => {
   await page.goto("/");
   await page.keyboard.press("Meta+k");
