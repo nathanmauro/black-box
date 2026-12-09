@@ -50,6 +50,7 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
     private final RecordingCaptureOperations captureOperations;
     private final EvidenceService evidence;
     private final BroadcastService broadcasts;
+    private final ReadReceipts readReceipts = new ReadReceipts();
 
     public MemoryMcpTools(
             RecordingCatalog recordingCatalog,
@@ -277,6 +278,11 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
                                     "Fetch one to five exact event IDs in request order. Use without ranking filters."
                                             + " Returns canonical text within 6000 serialized bytes.")
                     List<String> ids,
+            @ToolParam(
+                            required = false,
+                            description = "Receipt from your previous index or exact fetch. "
+                                    + "Within 60 seconds, an identical query and reply return mode=unchanged.")
+                    String ifUnchanged,
             ToolContext toolContext) {
         if (ids != null) {
             if (java.util.stream.Stream.of(
@@ -285,9 +291,12 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
                 throw new IllegalArgumentException("Use ids without ranking filters, detail or maxChars.");
             }
 
-            return RecallFetch.load(recordingCatalog, ids);
+            return readReceipts.reply(List.of("fetch", ids), RecallFetch.load(recordingCatalog, ids), ifUnchanged);
         }
         boolean full = fullDetail(detail) || detail == null && (maxChars != null || isEventId(repoOrTopic));
+        if (full && ifUnchanged != null) {
+            throw new IllegalArgumentException("ifUnchanged applies to indexes and exact fetches.");
+        }
         if (!full && maxChars != null) {
             throw new IllegalArgumentException("maxChars applies to full detail.");
         }
@@ -305,7 +314,15 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
                 includeSuperseded,
                 toolContext);
 
-        return full ? RecallResultClamp.clamp(result, clampMaxChars(maxChars)) : RecallIndex.of(result);
+        if (full) {
+
+            return RecallResultClamp.clamp(result, clampMaxChars(maxChars));
+        }
+        // Include ranking inputs even when two different prompts happen to produce identical hits.
+        var selector =
+                Arrays.asList("index", repoOrTopic, withinHours, kinds, requested, project, query, includeSuperseded);
+
+        return readReceipts.reply(selector, RecallIndex.of(result), ifUnchanged);
     }
 
     private static boolean isEventId(String scope) {

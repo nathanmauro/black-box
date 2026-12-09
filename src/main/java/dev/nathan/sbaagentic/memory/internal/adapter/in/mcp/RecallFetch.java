@@ -29,8 +29,9 @@ record RecallFetch(String mode, int count, List<Entry> items, List<String> missi
             }
         }
         // Reserve every ID and provenance field first, including explicit unknown IDs.
-        int available =
-                MAX_BYTES - RecallIndex.wireBytes(new RecallFetch("fetch", entries.size(), entries, missing, false));
+        int available = MAX_BYTES
+                - ReadReceipts.WIRE_RESERVE
+                - RecallIndex.wireBytes(new RecallFetch("fetch", entries.size(), entries, missing, false));
         if (available < 0) {
             throw new IllegalArgumentException(
                     "The requested identifiers exceed the response budget. Fetch fewer at once.");

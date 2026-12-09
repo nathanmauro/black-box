@@ -109,6 +109,15 @@ class StructuredCaptureHttpTest {
                 .startsWith("Long source")
                 .endsWith("…");
         assertThat(fetched.path("truncated").asBoolean()).isTrue();
+        var repeat = textJson(call(
+                "recallContext",
+                Map.of(
+                        "ids",
+                        List.of(shortId, "missing", longId, shortId),
+                        "ifUnchanged",
+                        fetched.path("receipt").asText())));
+        assertThat(repeat.path("mode").asText()).isEqualTo("unchanged");
+        assertThat(repeat.has("items")).isFalse();
         assertThat(call("recallContext", Map.of("ids", List.of(shortId), "project", "/elsewhere"))
                         .path("isError")
                         .asBoolean())
