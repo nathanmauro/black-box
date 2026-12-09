@@ -86,6 +86,48 @@ class StructuredCaptureHttpTest {
     }
 
     @Test
+    void fetchIndexedIdsInRequestOrderWithOneBoundForBothBodies() throws Exception {
+        initialize();
+        var shortArgs = validArguments("captureObservation");
+        shortArgs.put("text", "First short source");
+        String shortId =
+                textJson(call("captureObservation", shortArgs)).path("eventId").asText();
+        var longArgs = validArguments("captureObservation");
+        longArgs.put("text", "Long source\n" + "🧪\n\"".repeat(2000));
+        String longId =
+                textJson(call("captureObservation", longArgs)).path("eventId").asText();
+        var fetchedResult = call("recallContext", Map.of("ids", List.of(shortId, "missing", longId, shortId)));
+        String text = fetchedResult.path("content").get(0).path("text").asText();
+        assertThat(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)).hasSizeLessThanOrEqualTo(6000);
+        var fetched = textJson(fetchedResult);
+        assertThat(fetched.path("mode").asText()).isEqualTo("fetch");
+        assertThat(fetched.path("items")).hasSize(2);
+        assertThat(fetched.path("missingIds").get(0).asText()).isEqualTo("missing");
+        assertThat(fetched.path("items").get(0).path("text").asText()).isEqualTo("First short source");
+        assertThat(fetched.path("items").get(1).path("eventId").asText()).isEqualTo(longId);
+        assertThat(fetched.path("items").get(1).path("text").asText())
+                .startsWith("Long source")
+                .endsWith("…");
+        assertThat(fetched.path("truncated").asBoolean()).isTrue();
+        assertThat(call("recallContext", Map.of("ids", List.of(shortId), "project", "/elsewhere"))
+                        .path("isError")
+                        .asBoolean())
+                .isTrue();
+    }
+
+    @Test
+    void sqliteExactFetchIncludesCanonicalTextAfterAnEmbeddedNul() throws Exception {
+        initialize();
+        var args = validArguments("captureObservation");
+        args.put("text", "first\u0000second🧪");
+        String id = textJson(call("captureObservation", args)).path("eventId").asText();
+        String canonical = get("/api/events/" + id).path("text").asText();
+        assertThat(canonical).contains("second");
+        var fetched = textJson(call("recallContext", Map.of("ids", List.of(id))));
+        assertThat(fetched.path("items").get(0).path("text").asText()).isEqualTo(canonical);
+    }
+
+    @Test
     void validHandoffRetainsStructuredFieldsAcrossMcpAndHttpRecall() throws Exception {
         initialize();
         long before = eventCount();

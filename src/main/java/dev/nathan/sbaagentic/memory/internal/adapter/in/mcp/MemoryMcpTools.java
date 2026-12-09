@@ -124,25 +124,70 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
     }
 
     @Tool(
-            description = "List recent local agent sessions captured from Claude Code, Codex, or manual CLI input. "
-                    + "Each session carries firstHumanTurn: the first thing the human actually said "
-                    + "(harness boilerplate removed; null when the session has no classified human turn). "
-                    + "Classification is heuristic.")
-    public List<AgentSession> recentSessions(
-            @ToolParam(required = false, description = "Maximum number of sessions to return. Omit for 10.")
+            description = "List recent session IDs with short title and first human turn excerpts. "
+                    + "Pass a returned id to read that session, or detail=full for the full session list.")
+    public List<?> recentSessions(
+            @ToolParam(required = false, description = "Maximum sessions to return, default 3, maximum 50.")
                     Integer limit,
             @ToolParam(
                             required = false,
                             description =
-                                    "true = only sessions that contain a human turn (firstHumanTurn is set). Omit or false for all sessions.")
-                    Boolean humanOnly) {
+                                    "true = only sessions that contain a human turn (firstHumanTurn is set). Omit or"
+                                            + " false for all sessions.")
+                    Boolean humanOnly,
+            @ToolParam(required = false, description = "index (default) or full session records.") String detail,
+            @ToolParam(required = false, description = "Exact internal session id for a single full record.")
+                    String id) {
+        boolean full = fullDetail(detail);
+        if (id != null) {
+            if (limit != null || humanOnly != null) {
+                throw new IllegalArgumentException("Use id by itself to fetch a session.");
+            }
 
-        return recordingCatalog.recentSessions(clampLimit(limit), false, Boolean.TRUE.equals(humanOnly));
+            return recordingCatalog.findSessionById(id).stream().toList();
+        }
+        List<AgentSession> sessions = recordingCatalog.recentSessions(
+                limit == null ? 3 : clampLimit(limit), false, Boolean.TRUE.equals(humanOnly));
+
+        return full ? sessions : sessions.stream().map(SessionIndexEntry::of).toList();
+    }
+
+    private static boolean fullDetail(String detail) {
+        if (detail == null || "index".equals(detail)) {
+
+            return false;
+        }
+        if ("full".equals(detail)) {
+
+            return true;
+        }
+
+        throw new IllegalArgumentException("detail must be index or full.");
+    }
+
+    private record SessionIndexEntry(
+            String id,
+            String source,
+            String title,
+            String firstHumanTurn,
+            java.time.Instant lastSeenAt,
+            long eventCount) {
+        static SessionIndexEntry of(AgentSession session) {
+
+            return new SessionIndexEntry(
+                    session.id(),
+                    ContextIndexText.clip(session.source(), 32),
+                    ContextIndexText.clip(session.title(), 120),
+                    ContextIndexText.clip(session.firstHumanTurn(), 220),
+                    session.lastSeenAt(),
+                    session.eventCount());
+        }
     }
 
     @Tool(
-            description =
-                    "Raw diagnostic search of captured events. Results include full tool/metadata payloads; limit bounds rows only. Prefer searchContext for bounded discovery, recallContext for structured intent. Events carry humanText: the human's words for classified human turns, else null.")
+            description = "Raw diagnostic search of captured events. Results include full tool/metadata payloads; limit"
+                    + " bounds rows only. Prefer searchContext for bounded discovery, recallContext for structured"
+                    + " intent. Events carry humanText: the human's words for classified human turns, else null.")
     public SearchResponse searchSessions(
             @ToolParam(description = "Search query text.") String query,
             @ToolParam(required = false, description = "Maximum number of results to return. Omit for 10.")
@@ -150,29 +195,26 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
             @ToolParam(
                             required = false,
                             description =
-                                    "true = match only the human's own turns, with harness boilerplate removed (local index only, no Elasticsearch). Omit or false to search everything.")
+                                    "true = match only the human's own turns, with harness boilerplate removed (local"
+                                            + " index only, no Elasticsearch). Omit or false to search everything.")
                     Boolean humanOnly) {
 
         return memorySearch.search(query, clampLimit(limit), Boolean.TRUE.equals(humanOnly));
     }
 
     @Tool(
-            description = "Recall structured prior intent — decisions, handoffs, observations, projections, "
-                    + "and ideas "
-                    + "that earlier agents "
-                    + "(or an earlier you) committed — before starting work, so you do not re-decide what was "
-                    + "already settled. Returns structured fields and the full captured text, not raw search hits. "
-                    + "When the recall resolves to a project (project, or a repo path in repoOrTopic), it also "
-                    + "returns that project's live broadcasts: hazards, then tentacles, then invariants, at most "
-                    + "8 items and 1,500 characters; broadcastsOmitted counts the rest.")
-    public RecallResult recallContext(
+            description =
+                    "Recall ranked structured intent as short headlines with event IDs and live broadcasts. Pass ids"
+                            + " from recall or search to fetch exact canonical text. Use detail=full for ranked structured"
+                            + " fields.")
+    public Object recallContext(
             @ToolParam(
                             required = false,
-                            description =
-                                    "Legacy repo path, repo name, event id, or topic. Do not combine with project/query. Matching ids, "
-                                            + "working directories, repo metadata, or captured text anchor both lexical "
-                                            + "and semantic candidates; otherwise this is a semantic topic query. Leave "
-                                            + "blank for the most recent intent across all repos.")
+                            description = "Legacy repo path, repo name, event id, or topic. Do not combine with"
+                                    + " project/query. Matching ids, working directories, repo metadata, or"
+                                    + " captured text anchor both lexical and semantic candidates; otherwise this"
+                                    + " is a semantic topic query. Leave blank for the most recent intent across"
+                                    + " all repos.")
                     String repoOrTopic,
             @ToolParam(
                             required = false,
@@ -182,20 +224,19 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
             @ToolParam(
                             required = false,
                             description =
-                                    "Which kinds of intent to recall: any of 'decision', 'handoff', "
-                                            + "'observation', 'projection', 'idea', or 'evidence'. Omit to recall decisions and handoffs.")
+                                    "Which kinds of intent to recall: any of 'decision', 'handoff', 'observation',"
+                                            + " 'projection', 'idea', or 'evidence'. Omit to recall decisions and"
+                                            + " handoffs.")
                     List<String> kinds,
             @ToolParam(
                             required = false,
-                            description = "Maximum number of items to return. Omit for 10, max 50. Recalled "
-                                    + "items carry full captured text, so raise this deliberately.")
+                            description = "Result limit. Defaults to 3 in the index or 10 for full detail. Maximum 50.")
                     Integer limit,
             @ToolParam(
                             required = false,
-                            description = "Upper bound on the total characters of the returned items' text fields. "
-                                    + "Omit for 24000 (minimum 500). When the result overflows, the first overflowing "
-                                    + "item's Observation/Projection/Evidence body, then rationale, then headline, is cut with a visible '… (+N chars)' suffix and "
-                                    + "every later item is dropped; `truncated` reports whether anything was cut.")
+                            description =
+                                    "Explicit full-detail text budget, minimum 500 characters. Full detail defaults to"
+                                            + " 24000 characters. The index fits 2400 serialized UTF-8 bytes.")
                     Integer maxChars,
             @ToolParam(
                             required = false,
@@ -215,22 +256,88 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
             @ToolParam(
                             required = false,
                             description =
-                                    "Exact canonical project path (registered aliases included). Use with query; omit repoOrTopic.")
+                                    "Exact canonical project path (registered aliases included). Use with query; omit"
+                                            + " repoOrTopic.")
                     String project,
             @ToolParam(
                             required = false,
                             description =
-                                    "Question or topic to recall. Only this text is embedded; blank returns recent intent within project.")
+                                    "Question or topic to recall. Only this text is embedded; blank returns recent"
+                                            + " intent within project.")
                     String query,
             @ToolParam(
                             required = false,
-                            description =
-                                    "Include explicitly replaced Decisions for historical inspection. Defaults to false.")
+                            description = "Include explicitly replaced Decisions for historical inspection. Defaults to"
+                                    + " false.")
                     Boolean includeSuperseded,
+            @ToolParam(required = false, description = "index (default) or full structured items.") String detail,
+            @ToolParam(
+                            required = false,
+                            description =
+                                    "Fetch one to five exact event IDs in request order. Use without ranking filters."
+                                            + " Returns canonical text within 6000 serialized bytes.")
+                    List<String> ids,
+            ToolContext toolContext) {
+        if (ids != null) {
+            if (java.util.stream.Stream.of(
+                            repoOrTopic, withinHours, kinds, limit, maxChars, project, query, includeSuperseded, detail)
+                    .anyMatch(java.util.Objects::nonNull)) {
+                throw new IllegalArgumentException("Use ids without ranking filters, detail or maxChars.");
+            }
+
+            return RecallFetch.load(recordingCatalog, ids);
+        }
+        boolean full = fullDetail(detail) || detail == null && (maxChars != null || isEventId(repoOrTopic));
+        if (!full && maxChars != null) {
+            throw new IllegalArgumentException("maxChars applies to full detail.");
+        }
+        Integer requested = limit == null && !full ? Integer.valueOf(3) : limit;
+        RecallResult result = rankedRecall(
+                repoOrTopic,
+                withinHours,
+                kinds,
+                requested,
+                telemetryClient,
+                telemetryPurpose,
+                telemetryProject,
+                project,
+                query,
+                includeSuperseded,
+                toolContext);
+
+        return full ? RecallResultClamp.clamp(result, clampMaxChars(maxChars)) : RecallIndex.of(result);
+    }
+
+    private static boolean isEventId(String scope) {
+        if (scope == null || scope.length() != 36) {
+
+            return false;
+        }
+        try {
+
+            return java.util.UUID.fromString(scope).toString().equalsIgnoreCase(scope);
+        } catch (IllegalArgumentException ignored) {
+
+            return false;
+        }
+    }
+
+    private RecallResult rankedRecall(
+            String repoOrTopic,
+            Integer withinHours,
+            List<String> kinds,
+            Integer limit,
+            String telemetryClient,
+            String telemetryPurpose,
+            String telemetryProject,
+            String project,
+            String query,
+            Boolean includeSuperseded,
             ToolContext toolContext) {
         try (var ignored = RecallRequestContext.open(
                 "mcp", recallClient(toolContext, telemetryClient), telemetryPurpose, telemetryProject)) {
-            RecallResult result = project == null && query == null && !Boolean.TRUE.equals(includeSuperseded)
+
+            return project == null && query == null && !Boolean.TRUE.equals(includeSuperseded)
                     ? memoryRecall.recall(repoOrTopic, withinHours == null ? 0 : withinHours, kinds, limit)
                     : memoryRecall.recall(
                             repoOrTopic,
@@ -240,8 +347,6 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
                             kinds,
                             limit,
                             Boolean.TRUE.equals(includeSuperseded));
-
-            return RecallResultClamp.clamp(result, clampMaxChars(maxChars));
         }
     }
 
@@ -256,12 +361,11 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
             String telemetryProject,
             ToolContext toolContext) {
 
-        return recallContext(
+        RecallResult result = rankedRecall(
                 repoOrTopic,
                 withinHours,
                 kinds,
                 limit,
-                maxChars,
                 telemetryClient,
                 telemetryPurpose,
                 telemetryProject,
@@ -269,6 +373,8 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
                 null,
                 null,
                 toolContext);
+
+        return RecallResultClamp.clamp(result, clampMaxChars(maxChars));
     }
 
     public RecallResult recallContext(
@@ -320,8 +426,8 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
                     List<String> openLoops,
             @ToolParam(
                             required = false,
-                            description =
-                                    "Event ID of one current Decision this replaces in the same logical project. Requires a nonblank rationale; preserves original evidence.")
+                            description = "Event ID of one current Decision this replaces in the same logical project."
+                                    + " Requires a nonblank rationale; preserves original evidence.")
                     String supersedes) {
 
         return captureOperations.captureDecision(new CaptureDecisionRequest(
@@ -446,8 +552,8 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
     }
 
     @Tool(
-            description =
-                    "Capture a verifiable fact with provenance, especially one that supports or refutes an idea, decision, or handoff.")
+            description = "Capture a verifiable fact with provenance, especially one that supports or refutes an idea,"
+                    + " decision, or handoff.")
     public IngestResponse captureEvidence(
             @ToolParam(description = "Source client: claude, codex, or manual.") String source,
             @ToolParam(description = "Client session id or stable grouping key.") String clientSessionId,

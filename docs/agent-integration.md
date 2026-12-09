@@ -245,7 +245,10 @@ The result is stored beside the event, never in place of it:
   `/api/sessions` (only sessions with a human turn), `/api/sessions/{id}/events`,
   `/api/sessions/{id}/transcript` (recorded human turns only; transcript-file messages are not
   classified) and `/api/search` (local index only; Elasticsearch is skipped). MCP
-  `recentSessions` and `searchSessions` take the same `humanOnly` argument.
+  `recentSessions` and `searchSessions` take the same `humanOnly` argument. By default
+  `recentSessions` returns three IDs with title and first-human-turn excerpts. Pass
+  `{"id":"<session-id>"}` to fetch one complete record or `{"detail":"full","limit":5}`
+  for complete records from the listing.
 - Classification is heuristic: an unrecognized automation prompt, or a short agent-written brief
   sent to a headless session, can still classify as human. Bumping `HumanTurns.VERSION`
   reclassifies stored rows on the next start (`human_turn_state` records the applied version).
@@ -285,8 +288,9 @@ surfaces return the same JSON shape; they leave existing raw search, event reads
 { "query": "backend kind:Handoff until:2026-08-18", "limit": 10, "maxBytes": 24000 }
 ```
 
-The global result limit defaults to 10 and clamps to 1–50. `maxBytes` defaults to 24,000 and must
-be 2,048–64,000. It bounds the complete serialized application JSON in UTF-8, including escaped
+MCP defaults to three hits and 2,400 bytes. HTTP defaults to ten hits and 24,000 bytes.
+Both accept a limit of 1–50 and a `maxBytes` budget of 2,048–64,000. The budget
+bounds the complete serialized application JSON in UTF-8, including escaped
 strings and metadata; HTTP headers and MCP framing add bytes. This differs from recall's text-field
 `maxChars`. A response can contain fewer hits to fit the budget; the first excerpt is shortened
 before its source reference is dropped. Invalid requests return compact diagnostics (HTTP 400;
@@ -517,9 +521,18 @@ use a result's Browse link to open its exact source event.
 | Layer                                     | Defaults and bounds                                                                                                                                 |
 | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Optional SessionStart hook                | 720 hours (30 days), 3 Decisions/Handoffs, 4,000-character context block                                                                            |
-| MCP `recallContext`                       | 168 hours, Decisions/Handoffs, 10 items (maximum 50); `maxChars` defaults to 24,000, minimum 500                                                    |
+| MCP `recallContext`                       | 168 hours, Decisions/Handoffs, 3 indexed hits within 2,400 serialized bytes. Full detail defaults to 10 items and 24,000 text characters.           |
 | REST `GET /api/continuations`             | 8,760 hours (range 1–8,760), up to 3 prompts (range 1–3) from the newest 50 Handoffs and 50 current Decisions; each prompt at most 6,000 characters |
 | REST `POST /api/continuations/synthesize` | Off by default; at most one loopback local-model call per request, 512 output tokens, 4,000-character reply, validated citations                    |
+
+The default MCP index retains rank, event and session IDs, decision lineage and live broadcasts.
+Pass `{"ids":["<event-id>","<other-id>"]}` to the same tool for the canonical recorded text.
+Fetch accepts up to five IDs from recall or search and returns up to 6,000 serialized UTF-8 bytes.
+It preserves first-requested order, lists missing IDs, and marks clipped text. An exact fetch
+also works for an older event outside the ranking window.
+Use `detail=full` to return the structured fields. Requests supplying the legacy `maxChars` or
+an exact UUID in `repoOrTopic` retain the detailed view. An explicit `detail=index` selects the
+index for an ID query. The REST recall response keeps its existing shape.
 
 `GET /api/continuations` builds deterministic starting prompts from one project's record; see
 [Prompts from the record](project-continuity.md#prompts-from-the-record). It is not an MCP tool.

@@ -215,6 +215,29 @@ class PostgresBackendContractTest {
     }
 
     @Test
+    void exactEventExcerptSelectsOnlyTheRequestedUnicodePrefix() {
+        var capture = post(
+                "/api/events",
+                Map.of(
+                        "source",
+                        "cli",
+                        "clientSessionId",
+                        "excerpt-pg",
+                        "eventType",
+                        "Observation",
+                        "text",
+                        "a🧪bc",
+                        "metadata",
+                        Map.of("debug", "excluded")));
+        String id = capture.path("eventId").asText();
+        var excerpts = app.getBean(RecordingCatalog.class).eventTextExcerpts(List.of(id, "missing"), 2);
+        assertThat(excerpts).containsOnlyKeys(id);
+        assertThat(excerpts.get(id).text()).isEqualTo("a🧪");
+        assertThat(excerpts.get(id).sessionId())
+                .isEqualTo(capture.path("sessionId").asText());
+    }
+
+    @Test
     void preciseWindowsAndLegacySearchUseCanonicalChronology() {
         new CanonicalTimeHttpContract(http, base)
                 .exactWindowsAndOrdering(app.getBean(Clock.class).getZone());
