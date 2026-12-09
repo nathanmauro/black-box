@@ -5,9 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Random;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -16,12 +18,17 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.autoconfigure.web.ServerProperties;
+import org.springframework.http.HttpHeaders;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.util.unit.DataSize;
+import org.springframework.web.context.request.ServletWebRequest;
 
 class SnapshotCacheTest {
 
     private final AtomicLong epoch = new AtomicLong();
     private final SnapshotCache cache =
-            new SnapshotCache(new ObjectMapper(), Optional.of(() -> OptionalLong.of(epoch.get())));
+            new SnapshotCache(new ObjectMapper(), Optional.of(() -> OptionalLong.of(epoch.get())), Optional.empty());
 
     @Test
     void commitsDuringLoadAndFailuresNeverCacheThePreviousResult() {
@@ -74,8 +81,67 @@ class SnapshotCacheTest {
     }
 
     @Test
+    void compressedBytesShareTheCacheBudgetAndAreReusedByReference() {
+        var server = new ServerProperties();
+        server.getCompression().setEnabled(true);
+        var cache = new SnapshotCache(new ObjectMapper(), Optional.of(() -> OptionalLong.of(1)), Optional.of(server));
+        var raw = new MockHttpServletRequest();
+        raw.addHeader(HttpHeaders.ACCEPT_ENCODING, "gzip");
+        var request = new ServletWebRequest(raw);
+        byte[] noise = new byte[256 * 1024];
+        new Random(19).nextBytes(noise);
+        String body = Base64.getEncoder().encodeToString(noise);
+        var first = cache.json(0, request, () -> body);
+        var repeat = cache.json(0, request, () -> {
+            throw new AssertionError("unexpected reload");
+        });
+        assertThat(first.getHeaders().getFirst(HttpHeaders.CONTENT_ENCODING)).isEqualTo("gzip");
+        assertThat(repeat.getBody()).isSameAs(first.getBody());
+        var reads = new AtomicInteger();
+        for (int i = 1; i <= 32; i++) {
+            cache.json(i, request, () -> body);
+        }
+        // Identity bytes alone fit; including compressed variants must evict the oldest key.
+        cache.json(0, request, () -> {
+            reads.incrementAndGet();
+
+            return body;
+        });
+        assertThat(reads).hasValue(1);
+    }
+
+    @Test
+    void customConnectorPoliciesSmallResponsesAndLargeSnapshotsKeepStreamingCompression() {
+        var server = new ServerProperties();
+        var raw = new MockHttpServletRequest();
+        raw.addHeader(HttpHeaders.ACCEPT_ENCODING, "gzip");
+        var request = new ServletWebRequest(raw);
+        var enabled = server.getCompression();
+        String text = "data".repeat(1000);
+        java.util.function.Consumer<String> delegated = value -> {
+            var cache =
+                    new SnapshotCache(new ObjectMapper(), Optional.of(() -> OptionalLong.of(1)), Optional.of(server));
+            assertThat(cache.json(value.length(), request, () -> value)
+                            .getHeaders()
+                            .getFirst(HttpHeaders.CONTENT_ENCODING))
+                    .isNull();
+        };
+        delegated.accept(text);
+        enabled.setEnabled(true);
+        enabled.setMinResponseSize(DataSize.ofKilobytes(5));
+        delegated.accept(text);
+        enabled.setMinResponseSize(DataSize.ofBytes(1));
+        delegated.accept("x".repeat(8 * 1024 * 1024));
+        enabled.setExcludedUserAgents(new String[] {"fixture"});
+        delegated.accept(text);
+        enabled.setExcludedUserAgents(null);
+        enabled.setMimeTypes(new String[] {"text/plain"});
+        delegated.accept(text);
+    }
+
+    @Test
     void neverReusesUnverifiableEpochsAndBoundsDistinctKeys() {
-        var absent = new SnapshotCache(new ObjectMapper(), Optional.of(OptionalLong::empty));
+        var absent = new SnapshotCache(new ObjectMapper(), Optional.of(OptionalLong::empty), Optional.empty());
         var calls = new AtomicInteger();
         for (int i = 0; i < 3; i++) {
             absent.json("same", calls::incrementAndGet);
