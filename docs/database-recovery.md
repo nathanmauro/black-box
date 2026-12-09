@@ -439,3 +439,32 @@ quarantines. Synthetic fixtures cover ambiguous data, missing or swapped compone
 outer fields, Antigravity `result` and `error`, and Claude `duration_ms` and `prompt_id`. This
 schema is a scratch proof. A production projection needs its own persisted adapter, full-corpus
 comparison, final delta, and cutover rehearsal.
+
+### Rehearse the final delta
+
+```bash
+python3 -B scripts/storage/rehearse_copy_delta.py
+```
+
+This command accepts no database paths. It creates a synthetic WAL source and copies it while
+a second connection commits between backup pages. The read transaction pins the initial checkpoint.
+A source transaction rolls back its allocated position. Three later anchors commit, including one
+late-timestamp event and one event deleted after capture. A simulated interruption tests atomic
+rollback of the candidate's event, index, session and checkpoint state. Retry restores the three
+anchors, and a second replay applies zero. The independent closed-copy verifier checks the result.
+
+Additional writes change an existing broadcast and a historical prompt's inferred human text.
+All nine ledger checks still pass, while direct comparisons of those mutable fields fail.
+An edit to a session without new events and deletion of an older event then make replay diverge.
+The stream generation and high-water still match and the position delta discovers zero anchors.
+A fresh closed reference copy passes each check. The command exits successfully when it observes
+this entire sequence, including the expected mismatches.
+
+A separate packaged-recorder rehearsal cleared a broadcast through its ordinary HTTP endpoint
+while a native SQLite backup was copying pages. The source and backup both finished at stream
+position one. The source held one cleared broadcast and the backup held zero.
+
+A final cutover therefore needs a consistent final read of each mutable relation, or a complete
+transactional change log that covers updates and deletes as well as inserts. This includes changes
+to older event payloads and to session state, even when no recent event references the session.
+The fixture establishes this correctness requirement. It supplies no production cutover timing.
