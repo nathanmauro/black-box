@@ -8,6 +8,7 @@ import dev.nathan.sbaagentic.memory.internal.application.port.BroadcastStore.Vis
 import dev.nathan.sbaagentic.memory.internal.domain.BroadcastDigest;
 import dev.nathan.sbaagentic.memory.internal.domain.BroadcastKind;
 import dev.nathan.sbaagentic.memory.internal.domain.BroadcastSeverity;
+import dev.nathan.sbaagentic.memory.internal.domain.ContinuationText;
 import dev.nathan.sbaagentic.memory.internal.domain.SessionStartState;
 import dev.nathan.sbaagentic.project.ProjectKey;
 import dev.nathan.sbaagentic.recording.BranchHandoffs;
@@ -94,7 +95,7 @@ public class BroadcastService implements RecallBroadcastSource {
                 store.scopeForKey(scopes, ProjectKey.of(command.repo()).value(), key),
                 key,
                 kind.wireName(),
-                message(command.message()),
+                storedText(message(command.message()), MAX_MESSAGE_CHARS),
                 severity.wireName(),
                 opener.displaySource(),
                 opener.clientSessionId(),
@@ -123,7 +124,7 @@ public class BroadcastService implements RecallBroadcastSource {
         String key = key(command.key());
         String scope = store.scopeForKey(scopes, ProjectKey.of(command.repo()).value(), key);
         var actor = ReportedBroadcastActor.read(command.source(), command.clientSessionId(), redactor);
-        String reason = bounded(command.reason(), MAX_REASON_CHARS, "reason");
+        String reason = storedText(bounded(command.reason(), MAX_REASON_CHARS, "reason"), MAX_REASON_CHARS);
 
         var closed = store.clear(scope, key, now, actor, reason);
         if (closed.isPresent()) {
@@ -370,6 +371,11 @@ public class BroadcastService implements RecallBroadcastSource {
         }
 
         return normalized;
+    }
+
+    private String storedText(String value, int limit) {
+        // A redaction marker can expand a short credential. Bound the result after masking.
+        return value == null ? null : ContinuationText.clip(redactor.redact(value), limit);
     }
 
     private static String message(String value) {

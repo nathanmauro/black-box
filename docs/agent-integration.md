@@ -521,6 +521,11 @@ results. All three reload on the `broadcast.changed` stream event, so a set or c
 without a page refresh. On the Broadcasts page, use a row’s buttons or focus one and press D to
 resolve, R to renew, or A to abandon. Include cleared to see the outcome.
 
+Newly accepted broadcast messages and clear reasons pass through ingestion redaction before
+storage. Lists, recall, session-start notices and backups use that stored text. The storage
+diagnostics counter counts redacted inputs without recording their values. Older broadcasts and
+backups retain the content they held before this protection.
+
 ## Recall scope and limits
 
 Core lexical recall needs no model or Elasticsearch. Semantic recall covers Decisions, Handoffs,

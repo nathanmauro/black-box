@@ -36,6 +36,7 @@ import org.springframework.test.web.servlet.RequestBuilder;
             "sba.local-ai.enabled=false",
             "sba.elasticsearch.enabled=false",
             "sba.judge.api-key=fixtureBroadcastActorCanary",
+            "fixture.audit-secret=growKey7",
             "sba.memory.embedding.enabled=false"
         })
 @AutoConfigureMockMvc
@@ -112,6 +113,62 @@ class BroadcastApiTest {
                 .andExpect(jsonPath("$.items").value(0))
                 .andExpect(jsonPath("$.context").value(""));
         mockMvc.perform(get("/api/broadcasts/session-start")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void mcpSetAndHttpClearStoreOnlyMaskedTextAndCountThePasses(
+            @Autowired JdbcTemplate jdbc, @Autowired dev.nathan.sbaagentic.recording.RecordingDiagnostics diagnostics)
+            throws Exception {
+        String repo = uniqueRepo();
+        String secret = "fixtureBroadcastActorCanary";
+        long before = diagnostics.redaction().ingest().redacted();
+        String ordinary = "Review the café build → v2 [CI].";
+        JsonNode row = json(callback("setBroadcast")
+                .call(objectMapper.writeValueAsString(
+                        Map.of("repo", repo, "key", "gate", "kind", "hazard", "message", ordinary + " " + secret))));
+        assertThat(row.path("message").asText()).isEqualTo(ordinary + " [REDACTED]");
+        String context = mockMvc.perform(get("/api/broadcasts/session-start").param("project", repo))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        assertThat(context).contains("[REDACTED]").doesNotContain(secret);
+        var cleared = json(mockMvc.perform(delete("/api/broadcasts")
+                        .param("repo", repo)
+                        .param("key", "gate")
+                        .param("reason", "Build passed " + secret))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString());
+        assertThat(cleared.path("broadcast").path("clearReason").asText()).isEqualTo("Build passed [REDACTED]");
+        assertThat(jdbc.queryForMap(
+                        "SELECT message,clear_reason FROM project_broadcasts WHERE id=?",
+                        row.path("id").asText()))
+                .containsEntry("message", ordinary + " [REDACTED]")
+                .containsEntry("clear_reason", "Build passed [REDACTED]");
+        assertThat(diagnostics.redaction().ingest().redacted() - before).isEqualTo(2);
+
+        set(repo, "plain", "invariant", ordinary);
+        var unchanged = json(callback("clearBroadcast")
+                .call(objectMapper.writeValueAsString(Map.of("repo", repo, "key", "plain", "reason", ordinary))));
+        assertThat(unchanged.path("broadcast").path("message").asText()).isEqualTo(ordinary);
+        assertThat(unchanged.path("broadcast").path("clearReason").asText()).isEqualTo(ordinary);
+    }
+
+    @Test
+    void maskingNearTheMessageAndReasonLimitsPreservesUnicodeBoundaries() throws Exception {
+        String repo = uniqueRepo();
+        String shortSecret = "growKey7";
+        String boundary = "x".repeat(268) + shortSecret + "a🧭b";
+        var row = json(callback("setBroadcast")
+                .call(objectMapper.writeValueAsString(
+                        Map.of("repo", repo, "key", "size", "kind", "hazard", "message", boundary))));
+        assertThat(row.path("message").asText()).isEqualTo("x".repeat(268) + "[REDACTED]a");
+        String reason = "x".repeat(488) + shortSecret + "a🧭b";
+        var closed = json(callback("clearBroadcast")
+                .call(objectMapper.writeValueAsString(Map.of("repo", repo, "key", "size", "reason", reason))));
+        assertThat(closed.path("broadcast").path("clearReason").asText()).isEqualTo("x".repeat(488) + "[REDACTED]a");
     }
 
     @Autowired

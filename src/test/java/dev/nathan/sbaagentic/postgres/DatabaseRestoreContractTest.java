@@ -491,7 +491,7 @@ class DatabaseRestoreContractTest {
                         "kind",
                         "tentacle",
                         "message",
-                        "Fixture",
+                        "Restore message " + CANARY,
                         "source",
                         "fixture",
                         "clientSessionId",
@@ -506,7 +506,9 @@ class DatabaseRestoreContractTest {
                         "source",
                         "fixture",
                         "clientSessionId",
-                        "closing-session"));
+                        "closing-session",
+                        "reason",
+                        "Restore reason " + CANARY));
         assertThat(
                         sql.queryForMap(
                                 "SELECT opening_source,opening_client_session_id,clearing_source,"
@@ -638,6 +640,11 @@ class DatabaseRestoreContractTest {
                                 .asText())
                         .contains("next Verify the restored ledger.");
                 assertThat(app.get("/api/events/" + fixture.eventId())).isEqualTo(fixture.fullEvent());
+                var broadcastHistory =
+                        app.get("/api/broadcasts?project=" + encode(fixture.repo()) + "&includeCleared=true");
+                assertThat(broadcastHistory.path("broadcasts").toString())
+                        .contains("Restore message [REDACTED]", "Restore reason [REDACTED]")
+                        .doesNotContain(CANARY);
                 var canarySearch = app.call("searchContext", Map.of("query", CANARY));
                 assertThat(canarySearch.path("status").asText()).isEqualTo("ok");
                 assertThat(canarySearch.required("items").size()).isZero();
