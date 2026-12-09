@@ -253,12 +253,14 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
                 titleRank = TitleRank.TOOL;
             }
         }
-        AgentSession session = findOrCreateSession(request, observedAt, title, titleRank);
-        AgentEvent event = saveEvent(request, session, observedAt);
+        String humanText = HumanTurns.extract(request.eventType(), blankToNull(request.text()))
+                .orElse(null);
+        SessionForAppend session = findOrCreateSession(request, observedAt, title, titleRank, humanText);
+        AgentEvent event = saveEvent(request, session.id(), observedAt, humanText);
+        AgentSession updated = advanceSession(session, observedAt);
         if (archive != null && !commandPayloads.retainPrepared(event.id(), archive)) {
             throw new IllegalStateException("New event could not retain its prepared command output");
         }
-        AgentSession updated = findSessionById(session.id()).orElse(session);
 
         return new RecordingStore.Persisted(updated, event);
     }
@@ -391,8 +393,10 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
         return persisted;
     }
 
-    public AgentSession findOrCreateSession(
-            EventIngestRequest request, Instant observedAt, String title, int titleRank) {
+    private record SessionForAppend(String id, Instant lastSeenAt) {}
+
+    private SessionForAppend findOrCreateSession(
+            EventIngestRequest request, Instant observedAt, String title, int titleRank, String humanText) {
         // One atomic upsert: insert a fresh session, or — when (source, client_session_id) already
         // exists — acquire its write lock and upgrade the title only if this event carries a strictly
         // higher-ranked one. ON CONFLICT makes find-or-create race-free: two concurrent first events
@@ -402,7 +406,8 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
         // its parent, later events (which carry no parent ref) can never clear or overwrite it.
         String id = UUID.randomUUID().toString();
         String spawnedBy = spawnedByFrom(request);
-        jdbcTemplate.update(
+
+        return jdbcTemplate.queryForObject(
                 """
                 INSERT INTO agent_sessions (
                     id, source, client_session_id, title, title_rank, cwd, spawned_by, started_at, last_seen_at, event_count,
@@ -417,7 +422,10 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
                                  THEN excluded.title ELSE agent_sessions.title END,
                     title_rank = CASE WHEN excluded.title_rank > agent_sessions.title_rank
                                       THEN excluded.title_rank ELSE agent_sessions.title_rank END
+                RETURNING id, last_seen_at
                 """,
+                (row, rowNum) ->
+                        new SessionForAppend(row.getString("id"), Instant.parse(row.getString("last_seen_at"))),
                 id,
                 request.source(),
                 request.clientSessionId(),
@@ -427,10 +435,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
                 spawnedBy,
                 observedAt.toString(),
                 observedAt.toString(),
-                HumanTurns.extract(request.eventType(), blankToNull(request.text()))
-                        .orElse(null));
-
-        return findSession(request.source(), request.clientSessionId()).orElseThrow();
+                humanText);
     }
 
     /**
@@ -451,11 +456,11 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
         return null;
     }
 
-    public AgentEvent saveEvent(EventIngestRequest request, AgentSession session, Instant observedAt) {
+    private AgentEvent saveEvent(EventIngestRequest request, String sessionId, Instant observedAt, String humanText) {
         long position = StreamPositionStore.allocate(jdbcTemplate);
         AgentEvent event = new AgentEvent(
                 UUID.randomUUID().toString(),
-                session.id(),
+                sessionId,
                 request.source(),
                 request.clientSessionId(),
                 blankToNull(request.turnId()),
@@ -467,8 +472,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
                 toJson(request.toolOutput()),
                 request.metadata() == null ? Map.of() : request.metadata(),
                 observedAt,
-                HumanTurns.extract(request.eventType(), blankToNull(request.text()))
-                        .orElse(null));
+                humanText);
 
         jdbcTemplate.update(
                 """
@@ -509,18 +513,23 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
                 """, event.id(), request.cwd().trim(), branch, SqlInstant.key(observedAt), position);
         }
 
+        return event;
+    }
+
+    private AgentSession advanceSession(SessionForAppend session, Instant observedAt) {
         // The session upsert above holds the SQLite writer/PostgreSQL row lock until this
         // transaction commits. Compare parsed instants: variable-precision ISO timestamps do
         // not sort chronologically as strings, and database date functions can lose nanos.
         Instant lastSeenAt = session.lastSeenAt().isAfter(observedAt) ? session.lastSeenAt() : observedAt;
-        jdbcTemplate.update("""
+
+        return jdbcTemplate.queryForObject("""
             UPDATE agent_sessions
                SET event_count = event_count + 1,
                    last_seen_at = ?
              WHERE id = ?
-            """, lastSeenAt.toString(), session.id());
-
-        return event;
+            RETURNING id, source, client_session_id, title, cwd, summary, started_at, last_seen_at,
+                      event_count, spawned_by, first_human_turn
+            """, this::mapSession, lastSeenAt.toString(), session.id());
     }
 
     public Optional<AgentSession> findSession(String source, String clientSessionId) {

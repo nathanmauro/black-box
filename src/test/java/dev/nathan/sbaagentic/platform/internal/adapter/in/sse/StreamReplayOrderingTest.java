@@ -32,6 +32,24 @@ class StreamReplayOrderingTest {
     Path directory;
 
     @Test
+    void missingAndExhaustedCountersRollBackTheEntireCapture() {
+        var f = fixture();
+        f.jdbc.update("UPDATE event_stream_state SET last_position = ? WHERE id = 1", Long.MAX_VALUE);
+        for (int attempt = 0; attempt < 2; attempt++) {
+            assertThatThrownBy(() -> f.capture("no-position", "2026-12-02T12:00:00Z"))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("missing or exhausted");
+            assertThat(f.jdbc.queryForObject("SELECT COUNT(*) FROM agent_sessions", Long.class))
+                    .isZero();
+            assertThat(f.jdbc.queryForObject("SELECT COUNT(*) FROM agent_events", Long.class))
+                    .isZero();
+            assertThat(f.jdbc.queryForObject("SELECT COUNT(*) FROM event_stream_positions", Long.class))
+                    .isZero();
+            f.jdbc.update("DELETE FROM event_stream_state WHERE id = 1");
+        }
+    }
+
+    @Test
     void lateAndTiedCapturesReplayInCommitOrderWithoutChangingObservedTime() {
         var f = fixture();
         var first = f.capture("first", "2026-10-02T12:00:00Z");
@@ -275,7 +293,6 @@ class StreamReplayOrderingTest {
     }
 
     static EventIngestRequest request(String session, String time) {
-
         return new EventIngestRequest(
                 "codex",
                 session,
@@ -303,7 +320,6 @@ class StreamReplayOrderingTest {
     }
 
     private static StreamEvents.EventAppended payload(String id) {
-
         return new StreamEvents.EventAppended(
                 "s",
                 "codex",
