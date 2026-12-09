@@ -1,6 +1,7 @@
 package dev.nathan.sbaagentic.memory.internal.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import dev.nathan.sbaagentic.memory.MemoryEventReader;
 import dev.nathan.sbaagentic.memory.MemoryEventReader.RecallCandidate;
@@ -42,7 +43,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
             "sba.summary.backend=local",
             "sba.elasticsearch.enabled=false",
             "sba.ask.embedding-enabled=false",
-            "sba.memory.embedding.enabled=false"
+            "sba.memory.embedding.enabled=true"
         })
 @DisplayName("Recall decisions by topic while preserving exact scope and relevance")
 class ContextServiceHybridRecallTest {
@@ -74,7 +75,7 @@ class ContextServiceHybridRecallTest {
 
     @Test
     void semanticRecallFindsParaphrasedDecisionThatLexicalOnlyMisses() {
-        IngestResponse captured = captureOperations.captureDecision(new CaptureDecisionRequest(
+        IngestResponse captured = captureIndexedDecision(new CaptureDecisionRequest(
                 "codex",
                 "hybrid-money",
                 REPO,
@@ -103,7 +104,7 @@ class ContextServiceHybridRecallTest {
 
     @Test
     void embedderUnavailableReturnsLexicalModeWithLexicalResults() {
-        IngestResponse captured = captureOperations.captureDecision(new CaptureDecisionRequest(
+        IngestResponse captured = captureIndexedDecision(new CaptureDecisionRequest(
                 "codex",
                 "hybrid-degraded",
                 REPO,
@@ -315,7 +316,7 @@ class ContextServiceHybridRecallTest {
 
     @Test
     void exactTokenAndEventIdLookupsStillWork() {
-        IngestResponse captured = captureOperations.captureDecision(new CaptureDecisionRequest(
+        IngestResponse captured = captureIndexedDecision(new CaptureDecisionRequest(
                 "codex",
                 "hybrid-exact",
                 REPO,
@@ -343,7 +344,7 @@ class ContextServiceHybridRecallTest {
 
     @Test
     void repoPathScopeStaysLexicalSoRecencyOrderingIsNotPerturbed() {
-        IngestResponse captured = captureOperations.captureDecision(new CaptureDecisionRequest(
+        IngestResponse captured = captureIndexedDecision(new CaptureDecisionRequest(
                 "codex",
                 "hybrid-path-scope",
                 REPO,
@@ -365,7 +366,7 @@ class ContextServiceHybridRecallTest {
 
     @Test
     void blankScopeStaysLexicalWithNullScores() {
-        IngestResponse captured = captureOperations.captureDecision(new CaptureDecisionRequest(
+        IngestResponse captured = captureIndexedDecision(new CaptureDecisionRequest(
                 "codex",
                 "hybrid-blank-scope",
                 REPO,
@@ -386,7 +387,7 @@ class ContextServiceHybridRecallTest {
 
     @Test
     void semanticCandidatesHonorKindsScopeAndWithinHoursFilters() {
-        IngestResponse inScope = captureOperations.captureDecision(new CaptureDecisionRequest(
+        IngestResponse inScope = captureIndexedDecision(new CaptureDecisionRequest(
                 "codex",
                 "hybrid-scope-a",
                 "/tmp/hybrid-scope-a",
@@ -395,7 +396,7 @@ class ContextServiceHybridRecallTest {
                 List.of(),
                 0.9,
                 List.of()));
-        IngestResponse outOfScope = captureOperations.captureDecision(new CaptureDecisionRequest(
+        IngestResponse outOfScope = captureIndexedDecision(new CaptureDecisionRequest(
                 "codex",
                 "hybrid-scope-b",
                 "/tmp/hybrid-scope-b",
@@ -422,6 +423,7 @@ class ContextServiceHybridRecallTest {
                         "rationale", "Shared-cache SQLite locking can surface SQLITE_LOCKED."),
                 Instant.now().minus(10, ChronoUnit.DAYS)));
 
+        awaitVector(old);
         RecallResult wrongKind = recallOperations.recall("why do the tests deadlock", 168, List.of("handoff"));
         RecallResult scoped = recallOperations.recall("/tmp/hybrid-scope-a", 168, List.of("decision"));
         RecallResult recent = recallOperations.recall("why do the tests deadlock", 1, List.of("decision"));
@@ -436,7 +438,7 @@ class ContextServiceHybridRecallTest {
 
     @Test
     void bareRepoNameScopesSemanticCandidates() {
-        IngestResponse inScope = captureOperations.captureDecision(new CaptureDecisionRequest(
+        IngestResponse inScope = captureIndexedDecision(new CaptureDecisionRequest(
                 "codex",
                 "hybrid-bare-scope-a",
                 "/repos/sba-agentic",
@@ -445,7 +447,7 @@ class ContextServiceHybridRecallTest {
                 List.of(),
                 0.9,
                 List.of()));
-        IngestResponse outOfScope = captureOperations.captureDecision(new CaptureDecisionRequest(
+        IngestResponse outOfScope = captureIndexedDecision(new CaptureDecisionRequest(
                 "codex",
                 "hybrid-bare-scope-b",
                 "/repos/catalog",
@@ -460,6 +462,22 @@ class ContextServiceHybridRecallTest {
         assertThat(recalled.mode()).isEqualTo("hybrid");
         assertThat(eventIds(recalled)).contains(inScope.eventId());
         assertThat(eventIds(recalled)).doesNotContain(outOfScope.eventId());
+    }
+
+    private IngestResponse captureIndexedDecision(CaptureDecisionRequest request) {
+        IngestResponse response = captureOperations.captureDecision(request);
+        awaitVector(response);
+
+        return response;
+    }
+
+    private void awaitVector(IngestResponse response) {
+        await().atMost(java.time.Duration.ofSeconds(5))
+                .until(() -> jdbcTemplate.queryForObject(
+                                "SELECT count(*) FROM memory_embeddings WHERE target_kind='event' AND target_id=?",
+                                Integer.class,
+                                response.eventId())
+                        == 1);
     }
 
     private static List<String> eventIds(RecallResult result) {

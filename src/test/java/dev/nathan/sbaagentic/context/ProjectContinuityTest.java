@@ -35,7 +35,7 @@ import org.springframework.test.web.servlet.MockMvc;
             "sba.summary.backend=local",
             "sba.elasticsearch.enabled=false",
             "sba.ask.embedding-enabled=false",
-            "sba.memory.embedding.enabled=false"
+            "sba.memory.embedding.enabled=true"
         })
 @AutoConfigureMockMvc
 class ProjectContinuityTest {
@@ -287,7 +287,19 @@ class ProjectContinuityTest {
 
     private IngestResponse decision(String repo, String text, String supersedes) {
 
-        return captures.captureDecision(request(UUID.randomUUID().toString(), repo, text, supersedes));
+        var result = captures.captureDecision(request(UUID.randomUUID().toString(), repo, text, supersedes));
+        if (embedder.available) {
+            org.awaitility.Awaitility.await()
+                    .pollInterval(java.time.Duration.ofMillis(10))
+                    .atMost(java.time.Duration.ofSeconds(5))
+                    .until(() -> jdbc.queryForObject(
+                                    "SELECT count(*) FROM memory_embeddings WHERE target_kind='event' AND target_id=?",
+                                    Integer.class,
+                                    result.eventId())
+                            == 1);
+        }
+
+        return result;
     }
 
     private CaptureDecisionRequest request(String session, String repo, String text, String supersedes) {

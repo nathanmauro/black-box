@@ -134,7 +134,7 @@ public class EmbeddingBackfillService implements MemoryEmbeddingOperations {
         IndexOutcome outcome = indexer.index(source.targetKind(), source.targetId(), text);
         switch (outcome) {
             case EMBEDDED -> counts.embedded++;
-            case SKIPPED -> counts.skipped++;
+            case SKIPPED, DEFERRED -> counts.skipped++;
             case FAILED -> counts.failed++;
         }
     }

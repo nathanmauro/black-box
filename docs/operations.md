@@ -759,6 +759,49 @@ summary vectors are stored but not returned by recall, and the full event corpus
 semantically indexed. Elasticsearch is independent of memory embeddings. The floor is a dated
 measurement, not a universal relevance guarantee; remeasure when the model or corpus changes.
 
+#### Automatic event embeddings
+
+With memory embeddings enabled, a single worker reads new committed positions on SQLite and
+PostgreSQL. It sends eligible structured event text to the configured embedding URL. The default
+URL uses loopback. The offline profile disables memory embeddings. The first enabled startup sets
+its starting position at the current database tip. Explicit backfill remains available for older
+records. A subsequent enabled startup resumes its existing interval. Disabling the setting closes
+the interval, so events captured during that disabled period stay outside automatic indexing.
+Pending work from an earlier enabled interval can resume when the operator re-enables embeddings.
+
+HTTP capture and SSE can complete while the worker waits for the provider. An ingest response's
+`indexed` flag continues to report Elasticsearch indexing. The worker acknowledges a canonical
+vector after checking the content hash, configured model, dimensions and stored BLOB length.
+The SQLite acceleration index has a separate availability signal. Summary embedding and explicit
+backfill retain their existing entry points. CLI reads do not drive the recorder's projection.
+A direct CLI ingest keeps synchronous optional embedding for its own newly captured event.
+
+Recovery examines up to 64 committed positions and four due retries per page. An unavailable
+provider pauses the worker for 30 seconds, with the retry time saved across restarts. A source
+or storage failure retains its commit position for retry, allowing other eligible events to
+proceed. After five failed attempts the row remains available for operator inspection. Each
+generation holds at most 256 retry rows, including exhausted jobs. At capacity, discovery pauses
+and later events retain their original positions until a failure is resolved. The
+following read-only query reports both pending retries and exhausted attempts. A successful
+explicit embedding backfill can repair a previously failed canonical vector.
+
+```sql
+SELECT attempts, count(*) AS events
+FROM memory_embedding_retries
+GROUP BY attempts
+ORDER BY attempts;
+```
+
+To recheck one exhausted job after repairing its cause, bind the selected generation and commit
+position to the following statement in an operator-owned transaction. The worker verifies an
+existing canonical vector before making a provider call and clears the retry after success.
+
+```sql
+UPDATE memory_embedding_retries
+SET attempts = 1, retry_at = 0
+WHERE generation = ? AND position = ? AND attempts = 5;
+```
+
 ### Ask
 
 Ask is a separate retrieval path, and it is off under the shipped defaults. It requires

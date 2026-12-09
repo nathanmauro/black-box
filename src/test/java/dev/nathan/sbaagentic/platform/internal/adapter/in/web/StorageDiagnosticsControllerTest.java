@@ -11,6 +11,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import dev.nathan.sbaagentic.memory.MemoryEmbeddingBackfillRequest;
+import dev.nathan.sbaagentic.memory.MemoryEmbeddingOperations;
 import dev.nathan.sbaagentic.memory.internal.application.port.TextEmbedder;
 import dev.nathan.sbaagentic.memory.internal.domain.EmbeddingVector;
 import dev.nathan.sbaagentic.platform.internal.adapter.out.filesystem.BackupManifestFixtures;
@@ -77,6 +79,9 @@ class StorageDiagnosticsControllerTest {
     @Autowired
     RecordingCaptureOperations captures;
 
+    @Autowired
+    MemoryEmbeddingOperations embeddings;
+
     @DynamicPropertySource
     static void backupDirectory(DynamicPropertyRegistry registry) {
         registry.add("sba.diagnostics.backup-dir", BACKUPS::toString);
@@ -117,6 +122,11 @@ class StorageDiagnosticsControllerTest {
                 "claude", "diag-2", REPO, "codex", "Diagnostics shipped", List.of(), "Watch the WAL size"));
         captures.captureObservation("codex", "diag-1", REPO, "configured value " + CONFIGURED_SECRET + " seen");
         BackupManifestFixtures.write(BACKUPS, "blackbox-nightly", Instant.now().minus(2, ChronoUnit.HOURS));
+        // Exercise the disabled diagnostic against existing vectors from the deterministic fixture.
+        assertThat(embeddings
+                        .backfillEmbeddings(new MemoryEmbeddingBackfillRequest(true, 10, 10))
+                        .embedded())
+                .isEqualTo(3);
     }
 
     @Test
