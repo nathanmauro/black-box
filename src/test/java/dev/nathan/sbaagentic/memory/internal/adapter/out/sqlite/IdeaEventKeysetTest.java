@@ -2,6 +2,7 @@ package dev.nathan.sbaagentic.memory.internal.adapter.out.sqlite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.nathan.sbaagentic.TemporarySqliteDatabase;
 import dev.nathan.sbaagentic.memory.internal.application.port.IdeaEventReader;
 import dev.nathan.sbaagentic.memory.internal.application.port.IdeaEventReader.TypedEvent;
 import dev.nathan.sbaagentic.recording.EventIngestRequest;
@@ -14,11 +15,12 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ContextConfiguration;
 
 /** Keyset paging over typed events visits every row once, in chronological (not string) order. */
+@ContextConfiguration(initializers = TemporarySqliteDatabase.class)
 @SpringBootTest(
         properties = {
-            "spring.datasource.url=jdbc:sqlite:${java.io.tmpdir}/bb-idea-keyset-test-${random.uuid}.db",
             "sba.local-ai.enabled=false",
             "sba.elasticsearch.enabled=false",
             "sba.memory.embedding.enabled=false"

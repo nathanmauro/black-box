@@ -2,6 +2,7 @@ package dev.nathan.sbaagentic.architecture;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.nathan.sbaagentic.TemporarySqliteDatabase;
 import dev.nathan.sbaagentic.memory.ContinuationSynthesisProperties;
 import dev.nathan.sbaagentic.memory.ElasticsearchProperties;
 import dev.nathan.sbaagentic.memory.MemoryEmbeddingProperties;
@@ -17,9 +18,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.modulith.test.ApplicationModuleTest;
 import org.springframework.modulith.test.ApplicationModuleTest.BootstrapMode;
+import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+@ContextConfiguration(initializers = TemporarySqliteDatabase.class)
 @ApplicationModuleTest(module = "memory", mode = BootstrapMode.DIRECT_DEPENDENCIES)
 @EnableConfigurationProperties({
     ContinuationSynthesisProperties.class,
@@ -33,7 +36,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 })
 @TestPropertySource(
         properties = {
-            "spring.datasource.url=jdbc:sqlite:${java.io.tmpdir}/memory-module-test-${random.uuid}.db",
             "sba.elasticsearch.enabled=false",
             "sba.memory.embedding.enabled=false"
         })

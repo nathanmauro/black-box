@@ -2,6 +2,7 @@ package dev.nathan.sbaagentic.memory.eval;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.nathan.sbaagentic.TemporarySqliteDatabase;
 import dev.nathan.sbaagentic.memory.CompactSearchOperations;
 import dev.nathan.sbaagentic.memory.MemoryRecallOperations;
 import dev.nathan.sbaagentic.memory.eval.RecallBenchmarkHarness.Fixture;
@@ -23,6 +24,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ContextConfiguration;
 
 /**
  * Offline recall quality benchmark: a seeded multi-project corpus, the real capture and recall
@@ -37,9 +39,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * Raise them when a ranking change genuinely improves recall; never lower one to hide a drop
  * without recording why.
  */
+@ContextConfiguration(initializers = TemporarySqliteDatabase.class)
 @SpringBootTest(
         properties = {
-            "spring.datasource.url=jdbc:sqlite:${java.io.tmpdir}/bb-recall-benchmark-${random.uuid}.db",
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
             "sba.elasticsearch.enabled=false",

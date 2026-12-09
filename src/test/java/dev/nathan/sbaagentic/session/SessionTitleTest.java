@@ -2,6 +2,7 @@ package dev.nathan.sbaagentic.recording;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.nathan.sbaagentic.TemporarySqliteDatabase;
 import dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite.RecordingSqlStore;
 import dev.nathan.sbaagentic.summary.SummaryOperations;
 import java.time.Instant;
@@ -9,12 +10,13 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ContextConfiguration;
 
+@ContextConfiguration(initializers = TemporarySqliteDatabase.class)
 @SpringBootTest(
         properties = {
             // A temp file DB takes the production WAL + busy_timeout path; cache=shared
             // memory throws SQLITE_LOCKED on writer collisions, ignoring busy_timeout.
-            "spring.datasource.url=jdbc:sqlite:${java.io.tmpdir}/bb-session-title-test-${random.uuid}.db",
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
             "sba.elasticsearch.enabled=false",
