@@ -62,6 +62,16 @@ existing anchors, or lowers the counter. Backfill is SQL-side; first-start cost 
 history, while subsequent starts check for missing anchors. SQLite and PostgreSQL use the same
 transactional migration. A failed backfill rolls back its counter and position writes.
 
+On an established SQLite database the startup check compares the two ordered event-ID
+indexes, then fetches timestamps only for missing IDs. Deleted-event anchors survive. On
+matched scratch copies with 622,205 anchors, six warmed checks took 50–60 ms, down from
+722–843 ms. With three missing IDs and three tombstones, both versions assigned the same
+positions. Repair took 93–97 ms on the new path versus 848–956 ms previously. In four
+alternating recorder launches on fresh copies, time to the first successful status request
+was 4.95–5.61 seconds with this check and 8.61–9.17 seconds on the baseline. All four
+recorders accepted a new event at the expected next position. First-time migration and
+PostgreSQL retain the original historical scan.
+
 Position rows deliberately retain event IDs without an event foreign key. There is no production
 event deletion or position-retention API in this slice. If an operator removes a payload, its compact
 anchor remains and stream progress skips the absent body. Do not truncate/rebuild position tables

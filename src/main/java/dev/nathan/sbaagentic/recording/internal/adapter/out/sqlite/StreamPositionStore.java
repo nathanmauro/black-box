@@ -1,9 +1,11 @@
 package dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite;
 
 import java.util.UUID;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.sqlite.SQLiteConnection;
 
 /** Commit-ordered append positions; independent of caller timestamps and optional publications. */
 public final class StreamPositionStore {
@@ -25,14 +27,28 @@ public final class StreamPositionStore {
             // Stable historical order only; original commit chronology cannot be recovered.
             // SQL-side numbering avoids loading a legacy corpus into the JVM. Existing anchors,
             // including tombstones for removed payloads, are never renumbered or deleted.
+            String missing = "NOT EXISTS (SELECT 1 FROM event_stream_positions p WHERE p.event_id = e.id)";
+            if (last > 0 && isSqlite(jdbc)) {
+                // Merge the two ordered ID indexes, then load timestamps only for missing IDs.
+                // A tombstone and an unanchored import can leave both tables with equal counts.
+                missing = """
+                        e.id IN (SELECT id FROM agent_events
+                                 EXCEPT SELECT event_id FROM event_stream_positions ORDER BY 1)
+                        """;
+            }
             int added = jdbc.update("""
                     INSERT INTO event_stream_positions(position, event_id)
                     SELECT ? + ROW_NUMBER() OVER (ORDER BY e.observed_at, e.id), e.id
                       FROM agent_events e
-                     WHERE NOT EXISTS (SELECT 1 FROM event_stream_positions p WHERE p.event_id = e.id)
-                    """, last);
+                     WHERE %s
+                    """.formatted(missing), last);
             jdbc.update("UPDATE event_stream_state SET last_position = last_position + ? WHERE id = 1", added);
         });
+    }
+
+    private static boolean isSqlite(JdbcTemplate jdbc) {
+        return Boolean.TRUE.equals(jdbc.execute(
+                (ConnectionCallback<Boolean>) connection -> connection.isWrapperFor(SQLiteConnection.class)));
     }
 
     static long allocate(JdbcTemplate jdbc) {
