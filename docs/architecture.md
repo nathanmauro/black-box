@@ -227,6 +227,9 @@ remain a continuity read model with their existing identity-curation controls.
   dimension pair. A committed insert, update, or deletion of an event embedding advances the
   database revision. The next recall refreshes from a consistent SQLite read transaction.
   Summary backfills leave the snapshot warm. PostgreSQL streams matching event vectors from SQL.
+  Explicit project and topic recall ranks event IDs across the entire eligible set. After fusion,
+  one bounded relational query rechecks project, time and replacement eligibility and loads the
+  returned page in rank order. Legacy topic scopes still match captured text and metadata.
   Recall item `score` is true cosine similarity or `null` when no query/vector score exists. A
   measured 0.61 relevance floor (live corpus, 2026-07-28) gates semantic-only additions;
   `sba.memory.recall.relevance-floor=0` disables it. Re-measure with the env-gated harness after

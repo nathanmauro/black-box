@@ -65,6 +65,11 @@ class CanonicalTimeHttpTest {
     }
 
     @Test
+    void explicitRecallLoadsOnlyItsFusedPage() {
+        dev.nathan.sbaagentic.memory.internal.application.ExplicitRecallProjectionContract.verify(app, "sqlite");
+    }
+
+    @Test
     void preciseWindowsAgreeAcrossNavigationAndSearch() {
         new CanonicalTimeHttpContract(http, base)
                 .exactWindowsAndOrdering(app.getBean(Clock.class).getZone());
