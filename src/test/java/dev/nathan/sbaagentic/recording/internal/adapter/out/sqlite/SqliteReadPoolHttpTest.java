@@ -140,6 +140,7 @@ class SqliteReadPoolHttpTest {
             for (String endpoint : List.of(
                     "/api/sessions",
                     "/api/projects",
+                    "/api/diagnostics/continuity",
                     "/api/projects/" + key + "/graph",
                     "/api/recall?query=",
                     "/api/diagnostics/storage",
