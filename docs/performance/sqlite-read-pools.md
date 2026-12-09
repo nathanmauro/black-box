@@ -88,3 +88,43 @@ returned a retryable HTTP 503 at the two-second reader deadline. Recreating the 
 and its planner statistics restored all nine requests in 50–98 ms. The scan counts,
 rule totals, finding IDs and ordering matched the first round for all three request
 shapes. The comparison excluded the request timestamp and the changing age in hours.
+
+## Search backfill and foreground captures
+
+A startup backfill shares SQLite's single writer with ordinary captures. A local rehearsal used
+two closed snapshots. From each, eight evenly spaced windows of 5,000 rows supplied the original
+indexed text, tool name and JSON fields to an isolated fixture with synthetic identities and one
+seed row. Every run opened a fresh copy with empty FTS postings. Optional providers were disabled.
+
+The packaged recorder ran its normal startup pump. Six warmup captures and an open SSE subscription
+preceded 48 Claude PostToolUse shell hooks, scheduled 75 ms apart with up to ten simultaneous
+callers. Each hook carried about 18 KB of synthetic output and used its ordinary three-second HTTP
+deadline. A local probe measured each batch from entry after transaction acquisition through
+commit and writer release. A run without foreground requests measured rebuild cost separately.
+
+Each setting had four loaded runs, two per corpus. HTTP p95 is the range of per-run values
+for attempts overlapping backfill and includes timeouts. Writer hold is the largest observed
+batch under load. Rebuild time is the median of the four runs.
+
+| Rows per transaction | Pause after commit | HTTP ACKs within 3 s | Longest writer hold | Overlapping HTTP attempt p95 | Loaded rebuild |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10,000 | 0 ms | 122 / 192 | 2,568 ms | 3,010–3,012 ms | 6.86 s |
+| 512 | 0 ms | 176 / 192 | 260 ms | 2,637–3,010 ms | 7.96 s |
+| 512 | 2 ms | 192 / 192 | 246 ms | 185–1,335 ms | 8.21 s |
+| 1,024 | 2 ms | 192 / 192 | 459 ms | 1,640–1,839 ms | 6.96 s |
+| 1,024 | 5 ms | 192 / 192 | 660 ms | 763–1,541 ms | 8.47 s |
+
+The 512-row, 2 ms setting had the shortest measured maximum writer hold and the lowest worst-run
+foreground HTTP p95. Its no-capture median was 7.96 s across four runs, compared with 6.75 s at 10,000 rows.
+The pause starts after the batch commits and releases its connection. Historical text length,
+FTS segment merges and storage latency still affect each transaction's duration.
+
+All 960 measured hooks committed once, appeared in durable SSE order and matched the capture
+search term. The baseline included commits whose HTTP response missed the hook deadline. Eight
+fixed FTS terms produced the same ordered event IDs and BM25 scores in every loaded run. The first
+corpus returned 51,658 term hits and the second returned 57,681. The regression suite checks
+the 512-row limit with gaps in SQLite rowids and verifies final search coverage.
+
+```bash
+./mvnw -Dtest=EventFtsIndexTest,EventFtsUpdateProjectionTest test
+```

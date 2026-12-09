@@ -5,8 +5,10 @@ import dev.nathan.sbaagentic.recording.SqliteReadInterrupt;
 import dev.nathan.sbaagentic.recording.internal.application.port.FullTextIndexInspector;
 import jakarta.annotation.PostConstruct;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.locks.LockSupport;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,7 +43,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * live events have inputs alone ≥8k, so an input-first clip would exclude their output entirely):
  * 6000 chars of tool_output_json, 4000 of metadata_json, 2000 of tool_input_json.
  *
- * <p>Backfill is chunked (10k rows/batch), resumable via one {@code search_index_state} row, runs
+ * <p>Backfill is chunked, resumable via one {@code search_index_state} row, runs
  * in the background post-startup, and doubles as the rebuild job after
  * {@code INSERT INTO event_fts(event_fts) VALUES('delete-all')}. Named invariant: never VACUUM the
  * live database without a rebuild — {@code agent_events} has a TEXT primary key, so VACUUM may
@@ -52,7 +54,8 @@ public class EventFtsIndex implements FullTextIndexInspector {
 
     private static final Logger log = LoggerFactory.getLogger(EventFtsIndex.class);
 
-    static final int BATCH_SIZE = 10_000;
+    static final int BATCH_SIZE = 512;
+    private static final long INTER_BATCH_PAUSE_NANOS = Duration.ofMillis(2).toNanos();
     private static final String STATE_ID = "event_fts_backfill";
 
     private final JdbcTemplate jdbcTemplate;
@@ -247,7 +250,8 @@ public class EventFtsIndex implements FullTextIndexInspector {
         }
         backfillComplete = false;
         while (Boolean.TRUE.equals(writes.execute(status -> writeNextBatch()))) {
-            // Release the writer between bounded batches so incoming captures can commit.
+            // Give queued captures a chance to acquire the writer before the pump borrows it again.
+            LockSupport.parkNanos(this, INTER_BATCH_PAUSE_NANOS);
         }
     }
 
