@@ -6,6 +6,8 @@ import dev.nathan.sbaagentic.summary.ModelCompletion;
 import dev.nathan.sbaagentic.summary.SummaryModelOperations;
 import dev.nathan.sbaagentic.summary.SummaryModelProperties;
 import dev.nathan.sbaagentic.summary.internal.application.port.LocalSummaryModel;
+import java.net.SocketTimeoutException;
+import java.net.http.HttpTimeoutException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -321,7 +323,11 @@ public class LocalAiClient implements LocalSummaryModel, SummaryModelOperations 
                     .retrieve()
                     .body(Map.class);
         } catch (RestClientException failure) {
-            // Callers may display, log, or store this failure with a fallback summary.
+            // The continuation client distinguishes timeouts by cause. Preserve that signal
+            // without retaining an upstream message, URI, response body, or nested exception.
+            if (failure.contains(SocketTimeoutException.class) || failure.contains(HttpTimeoutException.class)) {
+                throw new RestClientException("Local AI request timed out", new SocketTimeoutException());
+            }
             throw new RestClientException(failureDetail(failure));
         }
     }
