@@ -17,4 +17,22 @@ public record CaptureHandoffRequest(
         String toAgent,
         @NotBlank String contextSummary,
         List<String> openLoops,
-        String nextAction) {}
+        String nextAction,
+        String branch) {
+    public CaptureHandoffRequest {
+        if (branch != null && !BranchHandoffs.valid(branch)) {
+            throw new IllegalArgumentException("branch must be a nonblank branch name of at most 255 UTF-8 bytes");
+        }
+    }
+
+    public CaptureHandoffRequest(
+            String source,
+            String clientSessionId,
+            String repo,
+            String toAgent,
+            String contextSummary,
+            List<String> openLoops,
+            String nextAction) {
+        this(source, clientSessionId, repo, toAgent, contextSummary, openLoops, nextAction, null);
+    }
+}

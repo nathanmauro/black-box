@@ -240,6 +240,27 @@ case_state() {
   pass_case "$label"
 }
 
+case_state_branch() {
+  local label="exact checked-out branch in parent state requests"
+  local repo="$TMP_DIR/working copy"
+  local payload
+  reset_run_env
+  write_empty_response
+  git init -q -b 'topic/one&two' "$repo"
+  git -C "$repo" -c core.hooksPath=/dev/null -c user.name=Fixture -c user.email=fixture@example.invalid \
+    -c commit.gpgSign=false commit -qm fixture --allow-empty
+  git -C "$repo" tag 'topic/one&two'
+  payload="$(jq -cn --arg cwd "$repo" '{session_id:"parent",cwd:$cwd}')"
+  run_hook "$payload" --mode state
+  grep -Fq '&branch=topic%2Fone%26two' "$REQUEST_CAPTURE" || fail_case "$label" "missing exact encoded branch"
+  run_hook "$(jq -c '.agent_id="child"' <<<"$payload")" --mode state
+  if grep -Fq '&branch=' "$REQUEST_CAPTURE"; then fail_case "$label" "subagent supplied a branch"; fi
+  git -C "$repo" -c core.hooksPath=/dev/null switch -q --detach HEAD
+  run_hook "$payload" --mode state
+  if grep -Fq '&branch=' "$REQUEST_CAPTURE"; then fail_case "$label" "detached HEAD supplied a branch"; fi
+  pass_case "$label"
+}
+
 case_bad_payload() {
   local label="non-JSON stdin"
   reset_run_env
@@ -456,3 +477,4 @@ case_log_off
 case_readonly_home
 
 case_state
+case_state_branch

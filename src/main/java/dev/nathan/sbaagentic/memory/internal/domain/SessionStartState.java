@@ -2,26 +2,46 @@ package dev.nathan.sbaagentic.memory.internal.domain;
 
 import dev.nathan.sbaagentic.memory.ProjectBroadcast;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 /** Active, keyed project state for an explicitly registered session-start hook. */
 public record SessionStartState(int items, String context) {
     private static final Pattern LINE_BREAKS = Pattern.compile("[\\p{C}\\s]+");
 
-    public static SessionStartState from(List<ProjectBroadcast> active, boolean subagent) {
+    private record Line(String prefix, String message) {
+        static Line broadcast(ProjectBroadcast row) {
+            return new Line(row.kind() + " [" + oneLine(row.key()) + "] ", row.message());
+        }
+    }
+
+    public static SessionStartState from(List<ProjectBroadcast> active, Optional<String> nextAction, boolean subagent) {
+        List<Line> lines = new ArrayList<>();
+        active.stream()
+                .filter(row -> "hazard".equals(row.kind()))
+                .map(Line::broadcast)
+                .forEach(lines::add);
+        if (!subagent) {
+            nextAction.ifPresent(action -> lines.add(new Line("next ", action)));
+            active.stream()
+                    .filter(row -> !"hazard".equals(row.kind()))
+                    .map(Line::broadcast)
+                    .forEach(lines::add);
+        }
         // A byte-level tokenizer can consume at most one token per UTF-8 byte. Include the
         // newline added by the shell and keep the bound without loading a tokenizer on startup.
         int remaining = subagent ? 120 : 300;
         StringBuilder context = new StringBuilder();
         int count = 0;
-        for (var row : active) {
-            String prefix = row.kind() + " [" + oneLine(row.key()) + "] ";
+        for (Line entry : lines) {
+            String prefix = entry.prefix();
             int budget = Math.min(132, remaining - 1) - bytes(prefix);
             if (budget < 8) {
                 continue;
             }
-            String message = oneLine(row.message());
+            String message = oneLine(entry.message());
             if (message.isEmpty()) {
                 continue;
             }

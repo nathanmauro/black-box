@@ -10,8 +10,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.nathan.sbaagentic.recording.BranchHandoffs;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -60,6 +62,116 @@ class BroadcastApiTest {
                 .andExpect(jsonPath("$.items").value(0))
                 .andExpect(jsonPath("$.context").value(""));
         mockMvc.perform(get("/api/broadcasts/session-start")).andExpect(status().isBadRequest());
+    }
+
+    @Autowired
+    BranchHandoffs branchHandoffs;
+
+    @Test
+    void parentStateUsesOnlyTheCurrentBranchAndProjectAliases() throws Exception {
+        String repo = uniqueRepo();
+        String alias = uniqueRepo();
+        String branch = "topic/one&two";
+        mockMvc.perform(put("/api/project-aliases")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("aliasKey", alias, "canonicalKey", repo))))
+                .andExpect(status().isOk());
+        set(repo, "lock", "hazard", "Writer busy.");
+        set(repo, "stable", "invariant", "Preserve IDs.");
+        String capture = objectMapper.writeValueAsString(Map.of(
+                "source",
+                "manual",
+                "clientSessionId",
+                "branch-owner",
+                "repo",
+                alias + "/",
+                "branch",
+                branch,
+                "contextSummary",
+                "Fixture",
+                "nextAction",
+                "Check\nthe result."));
+        JsonNode handoff = json(callback("captureHandoff").call(capture));
+        assertThat(handoff.path("eventId").asText()).isNotBlank();
+        mockMvc.perform(get("/api/broadcasts/session-start")
+                        .param("project", repo)
+                        .param("branch", branch))
+                .andExpect(jsonPath("$.items").value(3))
+                .andExpect(jsonPath("$.context")
+                        .value("hazard [lock] Writer busy.\nnext Check the result.\ninvariant [stable] Preserve IDs."));
+        mockMvc.perform(get("/api/broadcasts/session-start")
+                        .param("project", repo)
+                        .param("branch", "other"))
+                .andExpect(jsonPath("$.items").value(2));
+        mockMvc.perform(get("/api/broadcasts/session-start")
+                        .param("project", repo)
+                        .param("branch", branch)
+                        .param("subagent", "true"))
+                .andExpect(jsonPath("$.items").value(1));
+        mockMvc.perform(get("/api/broadcasts/session-start")
+                        .param("project", uniqueRepo())
+                        .param("branch", branch))
+                .andExpect(jsonPath("$.items").value(0));
+
+        mockMvc.perform(post("/api/handoffs")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "source",
+                                "manual",
+                                "clientSessionId",
+                                "branch-finished",
+                                "repo",
+                                repo,
+                                "branch",
+                                branch,
+                                "contextSummary",
+                                "All clear."))))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/broadcasts/session-start")
+                        .param("project", repo)
+                        .param("branch", branch))
+                .andExpect(jsonPath("$.items").value(2));
+    }
+
+    @Test
+    void exactCutoffsAndStreamOrderSurviveRetriedAndLateCaptures() throws Exception {
+        String repo = uniqueRepo();
+        Instant end = Instant.parse("2025-08-08T00:00:00.123456789Z");
+        Instant start = end.minus(Duration.ofDays(3));
+        handoffAt(repo, start.minusNanos(1), "expired");
+        handoffAt(repo, end.plusNanos(1), "future");
+        assertThat(branchHandoffs.nextAction(List.of(repo), "work", start, end)).isEmpty();
+        handoffAt(repo, start, "inclusive start");
+        assertThat(branchHandoffs.nextAction(List.of(repo), "work", start, end)).contains("inclusive start");
+        handoffAt(repo, end, "first");
+        handoffAt(repo, end, "winner");
+        handoffAt(repo, end.minusNanos(1), "late arrival");
+        assertThat(branchHandoffs.nextAction(List.of(repo), "work", start, end)).contains("winner");
+    }
+
+    private void handoffAt(String repo, Instant observed, String next) throws Exception {
+        var event = Map.of(
+                "source",
+                "manual",
+                "clientSessionId",
+                "branch-fixture",
+                "eventType",
+                "Handoff",
+                "cwd",
+                repo,
+                "observedAt",
+                observed.toString(),
+                "metadata",
+                Map.of("kind", "handoff", "branch", "work", "nextAction", next));
+        String delivery = objectMapper.writeValueAsString(
+                Map.of("captureId", UUID.randomUUID().toString(), "event", event));
+        for (boolean replay : List.of(false, true)) {
+            mockMvc.perform(post("/api/events/idempotent")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(delivery))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.replayed").value(replay));
+        }
     }
 
     @Test

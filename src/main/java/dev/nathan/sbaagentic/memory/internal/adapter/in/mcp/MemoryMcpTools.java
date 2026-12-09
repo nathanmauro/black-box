@@ -69,7 +69,6 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
 
     @Override
     public ToolCallback[] get() {
-
         return Arrays.stream(MethodToolCallbackProvider.builder()
                         .toolObjects(this)
                         .build()
@@ -81,29 +80,24 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
     }
 
     private static ToolCallback withOptionalToolContext(ToolCallback delegate) {
-
         return new ToolCallback() {
             @Override
             public ToolDefinition getToolDefinition() {
-
                 return delegate.getToolDefinition();
             }
 
             @Override
             public ToolMetadata getToolMetadata() {
-
                 return delegate.getToolMetadata();
             }
 
             @Override
             public String call(String input) {
-
                 return call(input, null);
             }
 
             @Override
             public String call(String input, ToolContext context) {
-
                 // Spring requires a nonempty context for ToolContext parameters, even without an exchange.
                 return delegate.call(
                         input,
@@ -115,12 +109,10 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
     }
 
     private static int clampLimit(Integer limit) {
-
         return limit == null ? 10 : Math.max(1, Math.min(limit, 50));
     }
 
     private static int clampMaxChars(Integer maxChars) {
-
         return RecallResultClamp.normalizeMaxChars(maxChars);
     }
 
@@ -155,11 +147,9 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
 
     private static boolean fullDetail(String detail) {
         if (detail == null || "index".equals(detail)) {
-
             return false;
         }
         if ("full".equals(detail)) {
-
             return true;
         }
 
@@ -174,7 +164,6 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
             java.time.Instant lastSeenAt,
             long eventCount) {
         static SessionIndexEntry of(AgentSession session) {
-
             return new SessionIndexEntry(
                     session.id(),
                     ContextIndexText.clip(session.source(), 32),
@@ -199,7 +188,6 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
                                     "true = match only the human's own turns, with harness boilerplate removed (local"
                                             + " index only, no Elasticsearch). Omit or false to search everything.")
                     Boolean humanOnly) {
-
         return memorySearch.search(query, clampLimit(limit), Boolean.TRUE.equals(humanOnly));
     }
 
@@ -315,7 +303,6 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
                 toolContext);
 
         if (full) {
-
             return RecallResultClamp.clamp(result, clampMaxChars(maxChars));
         }
         // Include ranking inputs even when two different prompts happen to produce identical hits.
@@ -327,14 +314,11 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
 
     private static boolean isEventId(String scope) {
         if (scope == null || scope.length() != 36) {
-
             return false;
         }
         try {
-
             return java.util.UUID.fromString(scope).toString().equalsIgnoreCase(scope);
         } catch (IllegalArgumentException ignored) {
-
             return false;
         }
     }
@@ -353,7 +337,6 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
             ToolContext toolContext) {
         try (var ignored = RecallRequestContext.open(
                 "mcp", recallClient(toolContext, telemetryClient), telemetryPurpose, telemetryProject)) {
-
             return project == null && query == null && !Boolean.TRUE.equals(includeSuperseded)
                     ? memoryRecall.recall(repoOrTopic, withinHours == null ? 0 : withinHours, kinds, limit)
                     : memoryRecall.recall(
@@ -396,7 +379,6 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
 
     public RecallResult recallContext(
             String repoOrTopic, Integer withinHours, List<String> kinds, Integer limit, Integer maxChars) {
-
         return recallContext(repoOrTopic, withinHours, kinds, limit, maxChars, null, null, null, null);
     }
 
@@ -408,13 +390,9 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
                     .orElse("");
             if (name.length() <= 128) {
                 String normalized = name.strip().toLowerCase(Locale.ROOT);
-                if (normalized.matches("codex(?:[-_ /].*)?"))
+                if (normalized.matches("codex(?:[-_ /].*)?")) return "codex";
 
-                    return "codex";
-
-                if (normalized.matches("claude(?:[-_ /].*)?"))
-
-                    return "claude";
+                if (normalized.matches("claude(?:[-_ /].*)?")) return "claude";
             }
         } catch (RuntimeException ignored) {
             // Missing/malformed attribution must never fail the tool.
@@ -446,7 +424,6 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
                             description = "Event ID of one current Decision this replaces in the same logical project."
                                     + " Requires a nonblank rationale; preserves original evidence.")
                     String supersedes) {
-
         return captureOperations.captureDecision(new CaptureDecisionRequest(
                 source, clientSessionId, repo, decision, rationale, alternatives, confidence, openLoops, supersedes));
     }
@@ -460,7 +437,6 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
             List<String> alternatives,
             Double confidence,
             List<String> openLoops) {
-
         return captureDecision(
                 source, clientSessionId, repo, decision, rationale, alternatives, confidence, openLoops, null);
     }
@@ -476,10 +452,11 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
             @ToolParam(description = "Who this is for, e.g. 'codex', 'next-session', or a teammate.") String toAgent,
             @ToolParam(description = "What was done and where things stand.") String contextSummary,
             @ToolParam(description = "Open loops still outstanding.") List<String> openLoops,
-            @ToolParam(description = "The single most useful next action.") String nextAction) {
-
+            @ToolParam(description = "The single most useful next action.") String nextAction,
+            @ToolParam(required = false, description = "Exact current Git branch for bounded session-start state.")
+                    String branch) {
         return captureOperations.captureHandoff(new CaptureHandoffRequest(
-                source, clientSessionId, repo, toAgent, contextSummary, openLoops, nextAction));
+                source, clientSessionId, repo, toAgent, contextSummary, openLoops, nextAction, branch));
     }
 
     @Tool(
@@ -498,7 +475,6 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
                             description = "One to five projected futures. Each item requires a title; "
                                     + "description and confidence 0..1 are optional.")
                     List<ProjectionPath> paths) {
-
         return captureOperations.captureProjection(
                 new CaptureProjectionRequest(source, clientSessionId, repo, basis, paths));
     }
@@ -547,7 +523,6 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
                             description = "Stable identity across status changes. Omit to default to a slug of "
                                     + "the repo name plus the title; reuse it to record a new status.")
                     String ideaKey) {
-
         return captureOperations.captureIdea(new CaptureIdeaRequest(
                 source,
                 clientSessionId,
@@ -590,7 +565,6 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
             @ToolParam(required = false, description = "Home project lane.") String project,
             @ToolParam(required = false, description = "Other project lanes, each with project and score 0..1.")
                     List<LaneListing> alsoIn) {
-
         return captureOperations.captureEvidence(new CaptureEvidenceRequest(
                 source,
                 clientSessionId,
@@ -639,7 +613,6 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
                             description = "Tentacle review deadline, ISO-8601 date-time with offset or a date. "
                                     + "Due tentacles leave automatic recall and stay in stale review.")
                     String followUpAt) {
-
         return broadcasts.set(
                 new BroadcastUpsert(source, clientSessionId, repo, key, kind, message, severity, ttlHours, followUpAt));
     }
@@ -655,7 +628,6 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
             @ToolParam(description = "The broadcast key to clear.") String key,
             @ToolParam(required = false, description = "Why it ended, e.g. 'merged', 'abandoned', 'lock released'.")
                     String reason) {
-
         return broadcasts.clear(new BroadcastClear(source, clientSessionId, repo, key, reason));
     }
 
@@ -677,7 +649,6 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
                     Boolean includeCleared,
             @ToolParam(required = false, description = "Maximum broadcasts to return. Omit for 50, max 200.")
                     Integer limit) {
-
         return broadcasts.list(
                 new BroadcastListQuery(project, kind, staleOnly, staleAfterHours, allProjects, includeCleared, limit));
     }
@@ -685,7 +656,6 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
     @Tool(description = "Recall an idea and the evidence that supports or refutes it across every revision.")
     public IdeaDetail recallIdea(
             @ToolParam(description = "Stable idea key from captureIdea or GET /api/ideas.") String ideaKey) {
-
         return evidence.detail(ideaKey);
     }
 
@@ -695,7 +665,6 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
             @ToolParam(description = "Client session id or stable grouping key.") String clientSessionId,
             @ToolParam(description = "Repo path this note is about, if any.") String repo,
             @ToolParam(description = "Text to capture.") String text) {
-
         return captureOperations.captureObservation(source, clientSessionId, repo, text);
     }
 }

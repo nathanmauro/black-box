@@ -10,6 +10,7 @@ import dev.nathan.sbaagentic.memory.internal.domain.BroadcastKind;
 import dev.nathan.sbaagentic.memory.internal.domain.BroadcastSeverity;
 import dev.nathan.sbaagentic.memory.internal.domain.SessionStartState;
 import dev.nathan.sbaagentic.project.ProjectKey;
+import dev.nathan.sbaagentic.recording.BranchHandoffs;
 import dev.nathan.sbaagentic.recording.ProjectScopeResolver;
 import java.time.Clock;
 import java.time.DateTimeException;
@@ -55,12 +56,18 @@ public class BroadcastService implements RecallBroadcastSource {
     private static final Pattern KEY = Pattern.compile("[a-z0-9][a-z0-9._:-]{0,79}");
 
     private final BroadcastStore store;
+    private final BranchHandoffs handoffs;
     private final ProjectScopeResolver projects;
     private final Clock clock;
     private final ApplicationEventPublisher events;
 
     public BroadcastService(
-            BroadcastStore store, ProjectScopeResolver projects, Clock clock, ApplicationEventPublisher events) {
+            BroadcastStore store,
+            ProjectScopeResolver projects,
+            BranchHandoffs handoffs,
+            Clock clock,
+            ApplicationEventPublisher events) {
+        this.handoffs = handoffs;
         this.store = store;
         this.projects = projects;
         this.clock = clock;
@@ -196,13 +203,18 @@ public class BroadcastService implements RecallBroadcastSource {
         return new BroadcastListResponse(page, page.size(), staleAfterHours, now);
     }
 
-    public SessionStartState sessionStart(String project, boolean subagent) {
+    @Transactional(readOnly = true)
+    public SessionStartState sessionStart(String project, boolean subagent, String branch) {
         List<String> scopes = requiredScopes(project);
-        Instant now = now();
+        Instant now = clock.instant();
+        Optional<String> nextAction = Optional.empty();
         Instant cutoff = now.minus(defaultStaleAfter());
         List<StoredBroadcast> rows = new ArrayList<>(
                 store.find(scopes, "hazard", Visibility.ACTIVE, now, cutoff, 8).rows());
         if (!subagent) {
+            if (BranchHandoffs.valid(branch)) {
+                nextAction = handoffs.nextAction(scopes, branch, now.minus(Duration.ofDays(3)), now);
+            }
             rows.addAll(store.find(scopes, "invariant", Visibility.ACTIVE, now, cutoff, 3)
                     .rows());
             rows.addAll(store.find(scopes, "tentacle", Visibility.UPCOMING, now, now.plus(Duration.ofDays(1)), 3)
@@ -210,7 +222,7 @@ public class BroadcastService implements RecallBroadcastSource {
         }
 
         return SessionStartState.from(
-                rows.stream().map(row -> view(row, now, defaultStaleAfter())).toList(), subagent);
+                rows.stream().map(row -> view(row, now, defaultStaleAfter())).toList(), nextAction, subagent);
     }
 
     @Override
