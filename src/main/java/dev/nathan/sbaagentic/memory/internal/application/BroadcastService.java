@@ -207,8 +207,9 @@ public class BroadcastService implements RecallBroadcastSource {
     }
 
     @Transactional(readOnly = true)
-    public SessionStartState sessionStart(String project, boolean subagent, String branch) {
-        List<String> scopes = requiredScopes(project);
+    public SessionStartState sessionStart(String project, boolean subagent, String branch, String repoRoot) {
+        ProjectScopeResolver aliases = projects.snapshot();
+        List<String> scopes = SessionStartScopes.forDirectory(project, repoRoot, path -> requiredScopes(path, aliases));
         Instant now = clock.instant();
         Optional<String> nextAction = Optional.empty();
         Instant cutoff = now.minus(defaultStaleAfter());
@@ -319,11 +320,15 @@ public class BroadcastService implements RecallBroadcastSource {
     }
 
     private List<String> requiredScopes(String project) {
+        return requiredScopes(project, projects);
+    }
+
+    private static List<String> requiredScopes(String project, ProjectScopeResolver aliases) {
         if (project == null || project.isBlank()) {
             throw new IllegalArgumentException("repo or project is required unless allProjects is true.");
         }
         Set<String> scopes = new LinkedHashSet<>();
-        List<String> resolved = projects.scopesFor(project.strip());
+        List<String> resolved = aliases.scopesFor(project.strip());
         if (resolved != null) {
             resolved.forEach(scope -> scopes.add(ProjectKey.of(scope).value()));
         }

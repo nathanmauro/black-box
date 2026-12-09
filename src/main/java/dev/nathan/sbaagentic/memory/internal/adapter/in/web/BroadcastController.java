@@ -64,8 +64,9 @@ public class BroadcastController {
     public SessionStartState sessionStart(
             @RequestParam String project,
             @RequestParam(defaultValue = "false") boolean subagent,
-            @RequestParam(required = false) String branch) {
-        return broadcasts.sessionStart(project, subagent, branch);
+            @RequestParam(required = false) String branch,
+            @RequestParam(required = false) String repoRoot) {
+        return broadcasts.sessionStart(project, subagent, branch, repoRoot);
     }
 
     @PutMapping
