@@ -15,19 +15,18 @@ The core loop requires only the Spring Boot process and SQLite. SSE is not a dur
 a transient hint (see [SSE and lineage hints](#sse-and-lineage-hints)).
 Session summarization runs after canonical capture, in the background. A terminal capture
 (`SessionEnd`, `Stop`, or `SubagentStop`) automatically schedules a summary for a session that has
-none, and the `summarize` commands run it explicitly. With the default `external` backend that
-invokes a Codex CLI wrapper through `/bin/sh -c`, so transcript text can leave the machine; see the
-privacy boundary below.
+none. The default backend, `none`, leaves model-generated summaries disabled.
 
 A session whose latest handoff still stands for it is summarized from that handoff with no model
-call, so nothing leaves the machine. The summary is the handoff's context, open loops, and next
+call. The summary is the handoff's context, open loops, and next
 action, followed by the first human turn. The handoff stands when at least 300 characters of
 context were written and, since then, there has been no human turn and at most 20 other
-non-lifecycle events. Elapsed time does not count. Anything else falls back to the model, and so
-does an explicit `summarize`; `summarize-missing` tries the handoff first.
+non-lifecycle events. Elapsed time does not count. If a handoff does not qualify, finalization
+leaves the session as it is unless a model backend is configured. The `summarize-missing` command
+follows the same rule. Explicit `summarize` requests require a model backend.
 
 Such a summary is provisional. Each later final event looks again: a newer handoff replaces it with
-no model call, and a session that has moved on gets a model summary, which is permanent as before.
+no model call. With a model backend configured, a session that has moved on gets a permanent model summary.
 `agent_sessions.summary_source` records `handoff` or `model`; `NULL` predates the column and means
 a model.
 
@@ -58,7 +57,7 @@ flowchart LR
 
     DB[("Canonical relational store (SQLite default)<br/>agent_sessions · agent_events<br/>memory_embeddings<br/>session_links · project_aliases")]
     ES["Optional Elasticsearch<br/>secondary event index"]
-    EXTERNAL["Default external summary wrapper<br/>Codex CLI vendor path"]
+    EXTERNAL["Opt-in external summary wrapper<br/>Codex CLI vendor path"]
     LOCAL["Opt-in local summary backend<br/>OpenAI-compatible server"]
     EDITOR["Allowlisted local editor / Finder CLI<br/>fixed argv, never a shell"]
 
@@ -79,7 +78,7 @@ flowchart LR
     BROADCAST --> STREAM
     STREAM -. "refresh" .-> AGENTS & UI
     MEMORY -. "new event mirror when enabled" .-> ES
-    DB -. "session summary only" .-> EXTERNAL
+    DB -. "when SBA_SUMMARY_BACKEND=external" .-> EXTERNAL
     DB -. "when SBA_SUMMARY_BACKEND=local" .-> LOCAL
 ```
 

@@ -2,6 +2,8 @@ package dev.nathan.sbaagentic.summary.internal.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import dev.nathan.sbaagentic.summary.SummaryModelProperties;
 import dev.nathan.sbaagentic.summary.SummaryProperties;
@@ -10,6 +12,26 @@ import dev.nathan.sbaagentic.summary.internal.adapter.out.process.ExternalSummar
 import org.junit.jupiter.api.Test;
 
 class SummaryBackendTest {
+
+    @Test
+    void disabledBackendCannotDispatchEvenWhenCalledDirectly() {
+        var local = mock(LocalAiClient.class);
+        var external = mock(ExternalSummaryClient.class);
+        var backend = new SummaryBackend(new SummaryProperties(), local, external);
+
+        assertThatThrownBy(() -> backend.summarize("private transcript"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Model summaries are disabled");
+        assertThat(backend.title("Stored handoff")).isEqualTo("Stored handoff");
+        verifyNoInteractions(local, external);
+    }
+
+    @Test
+    void unknownBackendCannotSilentlyEnableAProvider() {
+        SummaryProperties properties = new SummaryProperties();
+        assertThatThrownBy(() -> properties.setBackend("typo")).isInstanceOf(IllegalArgumentException.class);
+        assertThat(properties.getBackend()).isEqualTo("none");
+    }
 
     @Test
     void externalBackendUsesConfiguredCommand() {
@@ -48,12 +70,12 @@ class SummaryBackendTest {
                 properties, new LocalAiClient(disabledLocalModel()), new ExternalSummaryClient(properties));
 
         assertThat(backend.title("""
-                # Session Summary
+            # Session Summary
 
-                ## Search Query Bar Shipped
+            ## Search Query Bar Shipped
 
-                User-facing details.
-                """)).isEqualTo("Search Query Bar Shipped");
+            User-facing details.
+            """)).isEqualTo("Search Query Bar Shipped");
     }
 
     private static SummaryProperties propertiesWithExternalCommand(String command) {

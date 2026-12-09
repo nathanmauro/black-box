@@ -12,9 +12,9 @@ platform supports.
 Discover the JAR's commands without starting the application:
 
 ```bash
-java -jar target/sba-agentic-0.2.0.jar --help
-java -jar target/sba-agentic-0.2.0.jar ingest --help
-java -jar target/sba-agentic-0.2.0.jar help search
+java -jar target/black-box-0.3.0.jar --help
+java -jar target/black-box-0.3.0.jar ingest --help
+java -jar target/black-box-0.3.0.jar help search
 ```
 
 Top-level `-h` and `help`, and a known command followed by `-h`, also print help and exit
@@ -68,6 +68,13 @@ running server from a **Control–Option–B** shortcut. It installs its own app
 [companion](companion.md)'s recall field is the embedded alternative. Both open the Recall page with
 `run=1`; the helper uses the legacy `scope` parameter, which the page still accepts.
 
+### HTTP caching and compression
+
+The server enables HTTP compression for eligible responses when the client accepts it. The
+content-hashed Vite files under `/assets/` have a one-year, private, immutable cache lifetime.
+HTML, the web manifest, and other unversioned static resources use `no-store`, so a page reload
+can discover a new bundle.
+
 ### macOS launchd
 
 The deployment script updates an **existing healthy installation**. For initial setup, render and install
@@ -78,6 +85,19 @@ bootstrap the service, and verify `/api/status`. For subsequent updates, use:
 ```bash
 ./scripts/deploy-local.sh
 ```
+
+The launchd template sends application records to `@LOG_DIR@/black-box.log` through Logback.
+It rotates at 20 MB per segment and retains up to seven daily periods of compressed archives,
+with a combined archive cap of 200 MB. Several segments can roll on a busy day. The active
+file is separate from the archive cap. Foreground runs, containers and journald keep their
+normal console output unless file logging is configured.
+
+For an existing launch agent, set `LOGGING_FILE_NAME` to a writable absolute log path and
+`LOGGING_THRESHOLD_CONSOLE=OFF` in the plist environment at its next planned update.
+Use a different file from both `StandardOutPath` and `StandardErrorPath`: launchd holds
+those descriptors open while Logback rotates its own file. They still receive direct process
+output such as the startup banner or JVM diagnostics. Existing stdout logs require separate
+operator handling. Replacing the JAR alone preserves the installed plist.
 
 The script supports only an **unauthenticated loopback** installation: its readiness check is an
 unauthenticated `GET /api/status` on `127.0.0.1`, `localhost`, or `::1`, and enabling
@@ -95,7 +115,7 @@ files and external commands referenced by the installation are not fingerprinted
 For a reviewed build made in an isolated checkout, use its absolute canonical path:
 
 ```bash
-./scripts/deploy-local.sh --prebuilt-jar /path/to/isolated-build/target/sba-agentic-0.2.0.jar
+./scripts/deploy-local.sh --prebuilt-jar /path/to/isolated-build/target/black-box-0.3.0.jar
 ```
 
 Prebuilt mode never runs Maven. Without `--prebuilt-jar`, deployment clean-builds the frontend and
@@ -204,15 +224,15 @@ The same relative-command consideration applies to the launchd template.
 Build from a checkout whose JAR is not serving a running process:
 
 ```bash
-mvn clean -DskipTests package
+./mvnw clean -DskipTests package
 docker build -t black-box .
 docker run --rm -p 127.0.0.1:8766:8766 -v black-box-data:/data black-box
 ```
 
 The image binds all interfaces inside the container; this command publishes only host loopback.
 The named volume retains the SQLite database. The local image copies only the JAR: it does not
-include the default external summary wrapper, provider CLI, or credentials. Explicitly provision
-those for external summaries, or choose `SBA_SUMMARY_BACKEND=local` and configure a reachable
+include the bundled external summary wrapper, provider CLI, or credentials. To use
+`SBA_SUMMARY_BACKEND=external`, provision those dependencies. For `SBA_SUMMARY_BACKEND=local`, configure a reachable
 OpenAI-compatible local server. With local AI disabled/unavailable, that backend falls back to a
 compacted transcript. The cloud build uses [`Dockerfile.cloud`](../Dockerfile.cloud).
 
@@ -666,7 +686,7 @@ database, not the service database. See [PostgreSQL](postgres-backend.md).
 
 | Variable                       | Default                           | Purpose                                                                                                            |
 | ------------------------------ | --------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `SBA_SUMMARY_BACKEND`          | `external`                        | Summary backend; choose `local` explicitly for local model use                                                     |
+| `SBA_SUMMARY_BACKEND`          | `none`                            | Set to `local` or `external` to enable model-generated summaries                                                   |
 | `SBA_SUMMARY_EXTERNAL_COMMAND` | `scripts/summarize-with-codex.sh` | External summary command, executed through `/bin/sh -c`                                                            |
 | `SBA_SUMMARY_TIMEOUT`          | `10m`                             | External summary subprocess timeout                                                                                |
 | `SBA_LOCAL_AI_ENABLED`         | `true`                            | Enable OpenAI-compatible local model calls                                                                         |
@@ -676,11 +696,14 @@ database, not the service database. See [PostgreSQL](postgres-backend.md).
 | `SBA_LOCAL_AI_API_KEY`         | `lm-studio`                       | Local-compatible API credential; replace when the selected server requires it                                      |
 | `SBA_LOCAL_AI_MAX_INPUT_CHARS` | `8000`                            | Per-request input window; larger transcripts are map-reduced                                                       |
 
-Summaries are scheduled automatically in the background when a session records a terminal
-event (`SessionEnd`, `Stop`, or `SubagentStop`) and has no summary yet; `summarize` and
-`summarize-missing` run them explicitly. A restart stops unfinished background summaries; see
-[Stopping and restarting](#stopping-and-restarting). Default external summarization can send transcript text
-through the selected vendor; that text passes export redaction first (see
+Terminal events (`SessionEnd`, `Stop`, or `SubagentStop`) schedule background finalization.
+With the default backend, a qualifying handoff supplies the summary. Other sessions keep their
+existing summary or stay unsummarized. The `summarize-missing` command applies the same rules.
+Explicit `summarize` requests require a configured model backend and return HTTP 503 when disabled.
+For interrupted summaries, see [Stopping and restarting](#stopping-and-restarting).
+
+With `SBA_SUMMARY_BACKEND=external`, the summary command can send transcript text
+to the selected vendor. That text passes export redaction first (see
 [Configuration](#configuration)), which removes recognized credentials but is not a guarantee. Both
 [`summarize-with-codex.sh`](../scripts/summarize-with-codex.sh) and
 [`summarize-with-claude.sh`](../scripts/summarize-with-claude.sh) are supplied. Select the latter

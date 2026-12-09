@@ -28,6 +28,11 @@
 
   <key>EnvironmentVariables</key>
   <dict>
+    <!-- Logback owns this file. Keep it distinct from launchd's stdout/stderr files. -->
+    <key>LOGGING_FILE_NAME</key>
+    <string>@LOG_DIR@/black-box.log</string>
+    <key>LOGGING_THRESHOLD_CONSOLE</key>
+    <string>OFF</string>
     <key>SBA_PORT</key>
     <string>@PORT@</string>
     <key>SBA_DATASOURCE_URL</key>

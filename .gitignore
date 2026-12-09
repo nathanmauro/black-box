@@ -2,6 +2,7 @@ target/
 .mvn/wrapper/maven-wrapper.jar
 sba-agentic.db
 sba-agentic.db-*
+black-box.db*
 .DS_Store
 .mcp.json
 .idea/

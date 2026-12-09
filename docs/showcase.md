@@ -5,12 +5,12 @@ is a screenshot of the unmodified UI served by a packaged jar. Each image reads 
 that was recorded through the public capture API into a throwaway database. The terminal GIF is a
 recording of `scripts/demo.sh` running the decision → handoff → recall loop end to end.
 
-| Asset | Shows | Produced by |
-| --- | --- | --- |
-| `demo.gif` | A Codex session commits a decision and handoff; a fresh Claude session recalls them, open loop included | `scripts/record-demo.sh` |
-| `recall.png` | Recall with a project picked, the separate question `revoke-on-logout`, the briefing, and typed Handoff/Decision results | `frontend/tests/e2e/showcase.spec.ts` |
-| `hero.png` | Activity scoped to the project: sessions with Decision, Handoff, and Observation landmarks and folded tool rows | `frontend/tests/e2e/showcase.spec.ts` |
-| `trajectory.png` | The project trajectory across four epochs, with the head node selected and its evidence in the detail rail | `frontend/tests/e2e/showcase.spec.ts` |
+| Asset            | Shows                                                                                                                    | Produced by                           |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------- |
+| `demo.gif`       | A Codex session commits a decision and handoff; a fresh Claude session recalls them, open loop included                  | `scripts/record-demo.sh`              |
+| `recall.png`     | Recall with a project picked, the separate question `revoke-on-logout`, the briefing, and typed Handoff/Decision results | `frontend/tests/e2e/showcase.spec.ts` |
+| `hero.png`       | Activity scoped to the project: sessions with Decision, Handoff, and Observation landmarks and folded tool rows          | `frontend/tests/e2e/showcase.spec.ts` |
+| `trajectory.png` | The project trajectory across four epochs, with the head node selected and its evidence in the detail rail               | `frontend/tests/e2e/showcase.spec.ts` |
 
 ## The synthetic story
 
@@ -34,8 +34,8 @@ images are relative to the day they were generated.
 
 ## Regenerate
 
-Prerequisites: Java 21, Maven, Node with the frontend dependencies installed, a Playwright
-Chromium, and (for the GIF) `asciinema` and `agg`.
+Install a JDK (21+), `curl`, `unzip`, Node with the frontend dependencies, and Playwright
+Chromium. The GIF also needs `asciinema` and `agg`.
 
 ```bash
 # Screenshots: builds the jar, starts it on the isolated fixture port 8799 with a temporary

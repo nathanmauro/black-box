@@ -9,7 +9,7 @@ public interface SummaryOperations {
 
     /**
      * Summarizes a session that reached a final event or was left without a summary: from its
-     * latest handoff when that still stands for the session, with the model otherwise.
+     * latest standing handoff, or with a configured model. With neither, returns the session as is.
      */
     AgentSession summarizeFinished(String sessionId);
 
