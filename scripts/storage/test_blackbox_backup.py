@@ -152,7 +152,7 @@ if os.environ.get('FAKE_MODE') == 'truncated':
         result = self.sqlite("--execute")
         self.assert_artifact(result)
         self.assertEqual(self.source.read_bytes(), before)
-        with sqlite3.connect(self.output) as db:
+        with closing(sqlite3.connect(self.output)) as db, db:
             self.assertEqual(db.execute("SELECT rowid,event_id,payload FROM agent_events").fetchall(),
                              [(73, "evt-1", bytes.fromhex("00ff8000"))])
             self.assertEqual(db.execute("SELECT * FROM tasks").fetchall(),
@@ -173,7 +173,7 @@ if os.environ.get('FAKE_MODE') == 'truncated':
         result = self.sqlite("--execute")
         self.assert_artifact(result)
         self.assertEqual((self.source.read_bytes(), wal.read_bytes()), before)
-        with sqlite3.connect(self.output) as backup:
+        with closing(sqlite3.connect(self.output)) as backup:
             self.assertEqual(backup.execute("SELECT count(*) FROM agent_events").fetchone(), (1,))
         self.assertFalse(Path(str(self.output) + "-wal").exists())
 
@@ -184,15 +184,15 @@ if os.environ.get('FAKE_MODE') == 'truncated':
         raw = self.source.read_bytes()
         self.assertIn(b"USING fts5(payload)", raw)
         self.source.write_bytes(raw.replace(b"USING fts5(payload)", b"USING vecx(payload)"))
-        with sqlite3.connect(self.source) as db:
+        with closing(sqlite3.connect(self.source)) as db:
             expected = db.execute("SELECT id,block FROM event_fts_data ORDER BY id").fetchall()
         self.assert_artifact(self.sqlite("--execute"))
-        with sqlite3.connect(self.output) as db:
+        with closing(sqlite3.connect(self.output)) as db:
             self.assertIn("USING vecx(payload)", db.execute("SELECT sql FROM sqlite_master WHERE name='event_fts'").fetchone()[0])
             self.assertEqual(db.execute("SELECT id,block FROM event_fts_data ORDER BY id").fetchall(), expected)
 
     def test_sqlite_custom_check_function_does_not_require_extension_loading(self):
-        with sqlite3.connect(self.source) as db:
+        with closing(sqlite3.connect(self.source)) as db, db:
             db.create_function("custom_check", 1, lambda value: value == 1)
             db.execute("CREATE TABLE unknown(id INTEGER CHECK(custom_check(id)))")
             db.execute("INSERT INTO unknown VALUES(1)")
@@ -219,7 +219,7 @@ if os.environ.get('FAKE_MODE') == 'truncated':
 
     def test_source_symlink_is_rejected(self):
         target = self.root / "real.db"
-        with sqlite3.connect(target) as db:
+        with closing(sqlite3.connect(target)) as db, db:
             db.execute("CREATE TABLE example(id)")
         self.source.symlink_to(target)
         self.assertEqual(self.sqlite("--execute", success=False)["error"], "invalid_sqlite_source")
