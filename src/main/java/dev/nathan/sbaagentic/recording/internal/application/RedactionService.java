@@ -330,6 +330,19 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
         return counters.ingest.record(text, ingestText(text));
     }
 
+    void requireSafeCaptureIdentifiers(String... values) {
+        if (ownSecrets.isEmpty()) {
+
+            return;
+        }
+        for (String value : values) {
+            if (value != null && !value.equals(ownSecrets.mask(value))) {
+                // Replacing an identity with a common marker could merge unrelated sessions or receipts.
+                throw new IllegalArgumentException("A capture identifier contains a configured credential.");
+            }
+        }
+    }
+
     /** Counts and configuration flags since this service was created. */
     public RedactionStatistics statistics() {
 
@@ -679,17 +692,31 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
      * Redacts each string of a JSON-shaped value with {@code leaf}, member names included. With
      * {@code structured}, a member whose name is a secret key loses its whole value, and a
      * property-list name that one list element leaves open names the value that starts the next. With
-     * {@code acrossElements}, a list is also read across its elements (see
-     * {@link #redactAcrossElements}).
+     * {@code storedJson}, a list is also read across its elements (see
+     * {@link #redactAcrossElements}). A stored JSON value is private to the parser, so unchanged
+     * branches can be shared. Capture input belongs to the caller and is copied.
      */
-    private static Object redactTree(
-            Object value, UnaryOperator<String> leaf, boolean structured, boolean acrossElements) {
+    private static Object redactTree(Object value, UnaryOperator<String> leaf, boolean structured, boolean storedJson) {
 
-        return redactTree(value, leaf, structured, acrossElements, 0);
+        try {
+
+            RedactionBudget budget = storedJson ? RedactionBudget.forParsedJson() : RedactionBudget.forCapture();
+
+            return redactTree(value, leaf, structured, storedJson, 0, budget);
+        } catch (RedactionBudget.Exhausted exhausted) {
+
+            return RedactionBudget.replacementFor(value);
+        }
     }
 
     private static Object redactTree(
-            Object value, UnaryOperator<String> leaf, boolean structured, boolean acrossElements, int depth) {
+            Object value,
+            UnaryOperator<String> leaf,
+            boolean structured,
+            boolean storedJson,
+            int depth,
+            RedactionBudget budget) {
+        budget.visit(value);
         if (depth > MAX_TREE_DEPTH && (value instanceof Map<?, ?> || value instanceof List<?>)) {
 
             return TOO_DEEP;
@@ -699,10 +726,12 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             return leaf.apply(text);
         }
         if (value instanceof Map<?, ?> map) {
-            Map<Object, Object> redacted = new LinkedHashMap<>();
+            budget.requireNodes(map.size());
+            Map<Object, Object> redacted = storedJson ? null : new LinkedHashMap<>();
             int keyCollision = 0;
             for (Map.Entry<?, ?> entry : map.entrySet()) {
                 Object key = entry.getKey();
+                budget.visit(key);
                 boolean secretValue = false;
                 if (key instanceof String name) {
                     secretValue = structured && isSecretKey(name);
@@ -711,28 +740,37 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
                         String baseName = safeName;
                         // Reserve original names, including ones not visited yet, so a
                         // scrubbed name never overwrites ordinary evidence or another key.
-                        while (map.containsKey(safeName) || redacted.containsKey(safeName)) {
+                        while (map.containsKey(safeName) || redacted != null && redacted.containsKey(safeName)) {
                             safeName = baseName + " (redacted key " + ++keyCollision + ")";
                         }
                     }
                     key = safeName;
                 }
-                redacted.put(
-                        key,
-                        secretValue
-                                ? REDACTED
-                                : redactTree(entry.getValue(), leaf, structured, acrossElements, depth + 1));
+                Object previous = entry.getValue();
+                Object safe =
+                        secretValue ? REDACTED : redactTree(previous, leaf, structured, storedJson, depth + 1, budget);
+                if (redacted == null
+                        && (!Objects.equals(entry.getKey(), key)
+                                || previous != safe && !(previous instanceof String text && text.equals(safe)))) {
+                    redacted = copyBeforeKey(map, entry.getKey());
+                }
+                if (redacted != null) {
+                    redacted.put(key, safe);
+                }
             }
 
-            return redacted;
+            return redacted == null ? map : redacted;
         }
         if (value instanceof List<?> list) {
-            List<Object> redacted = new ArrayList<>(list.size());
+            budget.requireNodes(list.size());
+            RedactedJsonList shared = storedJson ? new RedactedJsonList(list) : null;
+            List<Object> redacted = storedJson ? shared : new ArrayList<>(list.size());
+            int index = 0;
             // A property-list name and its value can arrive as separate list elements, such as the
             // lines of an Edit tool's structuredPatch: the open name carries over to the next one.
             String openName = null;
             for (Object item : list) {
-                Object safe = redactTree(item, leaf, structured, acrossElements, depth + 1);
+                Object safe = redactTree(item, leaf, structured, storedJson, depth + 1, budget);
                 if (structured && safe instanceof String line) {
                     String leading = openName == null ? line : redactLeadingPropertyListValue(line, openName);
                     String tailName = openSecretMember(leading);
@@ -745,16 +783,34 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
                 } else {
                     openName = null;
                 }
-                redacted.add(safe);
+                if (storedJson) {
+                    redacted.set(index++, safe);
+                } else {
+                    redacted.add(safe);
+                }
             }
-            if (acrossElements) {
+            if (storedJson) {
                 redactAcrossElements(redacted);
+
+                return shared.result();
             }
 
             return redacted;
         }
 
         return value;
+    }
+
+    private static Map<Object, Object> copyBeforeKey(Map<?, ?> source, Object key) {
+        Map<Object, Object> copy = new LinkedHashMap<>();
+        for (var entry : source.entrySet()) {
+            if (Objects.equals(entry.getKey(), key)) {
+                break;
+            }
+            copy.put(entry.getKey(), entry.getValue());
+        }
+
+        return copy;
     }
 
     /**

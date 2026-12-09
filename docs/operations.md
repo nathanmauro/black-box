@@ -629,6 +629,18 @@ saved melds and braids; the text sent to a summary or meld backend; the summary,
 meld preview that come back; and export. So a plain `diff`, a Markdown table, a `launchctl list`
 argument or any other display no rule knows still cannot carry one of these values into storage.
 
+When ingestion redaction or configured-value masking is active, each tool input, tool output or
+metadata tree has a separate scan budget of 50,000 visited values and member names, and
+4,194,304 UTF-16 code units across strings and names. If either
+limit is exceeded, the recorder replaces that entire field with a redaction marker and keeps
+the rest of the event. Object and array fields retain their outer type. The depth and individual
+scalar limits still apply within the budget.
+
+A capture containing a registered credential in its source, session ID, turn ID, event type,
+role, cwd, tool name or retry receipt ID returns HTTP 400 before a database write. The response
+omits the value. These fields identify or group evidence, so replacing them with a common marker
+could combine unrelated records. Both regular and idempotent captures enforce this check.
+
 - A value is matched as written and as a display can encode it: JSON-escaped (also with escaped
   slashes, HTML-safe `\u003c` escapes in either hex case, and escaped twice as JSON inside a JSON
   string), URL-encoded (`+` or `%20`, either hex case), XML-escaped, and Base64 (standard and URL

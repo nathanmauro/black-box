@@ -55,6 +55,7 @@ import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 @EnabledIfEnvironmentVariable(named = "SBA_POSTGRES_TEST_URL", matches = "jdbc:postgresql:.+")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class PostgresBackendContractTest {
+    private static final String STORAGE_CANARY = "fixturepgcanaryv27w35m82";
     private final String schema = "bb_contract_" + UUID.randomUUID().toString().replace("-", "");
     private final String repo = "/postgres-contract/" + UUID.randomUUID();
     private final TestRestTemplate http = new TestRestTemplate();
@@ -95,6 +96,7 @@ class PostgresBackendContractTest {
                         "--server.address=127.0.0.1",
                         "--server.port=0",
                         "--sba.editor.enabled=false",
+                        "--fixture.audit-secret=" + STORAGE_CANARY,
                         "--sba.local-ai.enabled=false",
                         "--sba.summary.backend=local",
                         "--sba.elasticsearch.enabled=false",
@@ -500,6 +502,54 @@ class PostgresBackendContractTest {
                 .doesNotContainKeys("foreign_keys", "busy_timeout", "enable_load_extension");
         assertThat(app.getBeansOfType(SqliteVecVectorStore.class)).isEmpty();
         assertThat(app.getBean(MemoryVectorStore.class)).isInstanceOf(BruteForceVectorStore.class);
+    }
+
+    @Test
+    void configuredCanaryIsAbsentFromEveryTableAfterCapture() {
+        String client = "canary-" + UUID.randomUUID();
+        Map<String, Object> event = new java.util.LinkedHashMap<>(Map.of(
+                "source",
+                "fixture",
+                "clientSessionId",
+                client,
+                "eventType",
+                "UserPromptSubmit",
+                "cwd",
+                repo,
+                "text",
+                "pgfixturecontrol " + STORAGE_CANARY,
+                "toolInput",
+                Map.of("note", STORAGE_CANARY),
+                "toolOutput",
+                List.of(STORAGE_CANARY),
+                "metadata",
+                Map.of("rawHook", Map.of("output", STORAGE_CANARY))));
+        JsonNode stored = post(
+                "/api/events/idempotent", Map.of("captureId", UUID.randomUUID().toString(), "event", event));
+        assertThat(jdbc.queryForObject(
+                        "SELECT text FROM agent_events WHERE id=?",
+                        String.class,
+                        stored.path("eventId").asText()))
+                .isEqualTo("pgfixturecontrol [REDACTED]");
+        event.put("turnId", STORAGE_CANARY);
+        assertThat(http.postForEntity(base + "/api/events", event, String.class)
+                        .getStatusCode()
+                        .value())
+                .isEqualTo(400);
+
+        for (String table : jdbc.queryForList("""
+                SELECT table_name FROM information_schema.tables
+                 WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'
+                """, String.class)) {
+            String identifier = "\"" + table.replace("\"", "\"\"") + "\"";
+            assertThat(jdbc.queryForObject(
+                            "SELECT EXISTS (SELECT 1 FROM " + identifier
+                                    + " AS t WHERE strpos(to_jsonb(t)::text, ?) > 0)",
+                            Boolean.class,
+                            STORAGE_CANARY))
+                    .as("table containing the synthetic canary: %s", table)
+                    .isFalse();
+        }
     }
 
     @Test

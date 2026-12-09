@@ -8,6 +8,7 @@ import dev.nathan.sbaagentic.SbaAgenticApplication;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +34,8 @@ class ConfiguredSecretMaskingHttpTest {
     private static final String JUDGE_KEY = "Zq7Lm2xVbT9pKc4WnR8sHd3F";
     private static final String AUTH_TOKEN = "Hy5Tg8RfD2sWq9Xz4Nb7Mv1K";
     private static final String[] SECRETS = {JUDGE_KEY, AUTH_TOKEN};
+    private static final String STORAGE_CANARY = "fixturecanaryq49h3vm228";
+    private static final String RECEIPT_CANARY = "f7050d36-71a5-4e78-910d-920ab5878dab";
     private static final String CWD = "/fixture/configured-secret-masking";
     // None of these lines pairs a value with a credential name the display rules would act on.
     private static final String DISPLAY = """
@@ -95,6 +98,8 @@ class ConfiguredSecretMaskingHttpTest {
                 // The service's own credentials, as a property and as an environment-style name.
                 "--sba.judge.api-key=" + JUDGE_KEY,
                 "--SBA_AUTH_API_TOKEN=" + AUTH_TOKEN,
+                "--fixture.audit-secret=" + STORAGE_CANARY,
+                "--fixture.receipt-secret=" + RECEIPT_CANARY,
                 "--spring.main.banner-mode=off",
                 "--logging.level.root=WARN"));
         args.addAll(List.of(extra));
@@ -139,6 +144,92 @@ class ConfiguredSecretMaskingHttpTest {
         var fetched = http.getForEntity(base + "/api/events/" + eventId, String.class);
         assertThat(fetched.getStatusCode().value()).isEqualTo(200);
         assertThat(fetched.getBody()).doesNotContain(SECRETS).contains("launchd");
+    }
+
+    @Test
+    void syntheticCanaryIsAbsentFromEveryStoredColumnAndFullTextSearch() {
+        String control = "plainfixturesearchable";
+        Map<String, Object> event =
+                event("canary-" + UUID.randomUUID(), "UserPromptSubmit", "fixtureTool", control + " " + STORAGE_CANARY);
+        event.put("role", "user");
+        event.put("toolInput", Map.of("note", STORAGE_CANARY));
+        event.put("toolOutput", List.of(Map.of(STORAGE_CANARY, "nested")));
+        event.put("metadata", Map.of("rawHook", Map.of("tool_response", STORAGE_CANARY), "title", STORAGE_CANARY));
+        var stored = http.postForEntity(
+                base + "/api/events/idempotent",
+                Map.of("captureId", UUID.randomUUID().toString(), "event", event),
+                JsonNode.class);
+        assertThat(stored.getStatusCode().value()).isEqualTo(200);
+        String id = stored.getBody().path("eventId").asText();
+        assertThat(ftsHits(id, control)).isOne();
+        assertThat(ftsHits(id, STORAGE_CANARY)).isZero();
+        assertNoStoredCanary(STORAGE_CANARY);
+    }
+
+    @Test
+    void anOversizedMetadataFieldKeepsTheRecordedEventAndDropsTheWholeField() {
+        var payload = event("budget-" + UUID.randomUUID(), "Observation", null, "safe event");
+        payload.put("metadata", Map.of("early", STORAGE_CANARY, "wide", Collections.nCopies(50_000, 1)));
+        String id = capture(base, payload);
+        var found = http.getForObject(base + "/api/events/" + id, JsonNode.class);
+        assertThat(found.path("text").asText()).isEqualTo("safe event");
+        assertThat(found.path("metadata").size()).isOne();
+        assertThat(found.path("metadata").path("_redaction").asText()).contains("exceeds scan budget");
+        assertThat(ftsHits(id, STORAGE_CANARY)).isZero();
+    }
+
+    @Test
+    void configuredValuesInIdentifiersCannotBeStoredOrReturnedByEitherIngestRoute() {
+        int before = jdbc.queryForObject("SELECT COUNT(*) FROM agent_events", Integer.class);
+        List<String> leakedFields = new ArrayList<>();
+        for (String field :
+                List.of("source", "clientSessionId", "turnId", "eventType", "role", "cwd", "toolName", "captureId")) {
+            var event = event("canary-" + UUID.randomUUID(), "Observation", "fixtureTool", "safe text");
+            String captureId = UUID.randomUUID().toString();
+            if (field.equals("captureId")) {
+                captureId = RECEIPT_CANARY;
+            } else {
+                event.put(field, STORAGE_CANARY);
+                var normal = http.postForEntity(base + "/api/events", event, String.class);
+                if (normal.getStatusCode().value() != 400 || normal.getBody().contains(STORAGE_CANARY)) {
+                    leakedFields.add("event/" + field);
+                }
+            }
+            var result = http.postForEntity(
+                    base + "/api/events/idempotent", Map.of("captureId", captureId, "event", event), String.class);
+            if (result.getStatusCode().value() != 400
+                    || result.getBody().contains(STORAGE_CANARY)
+                    || result.getBody().contains(RECEIPT_CANARY)) {
+                leakedFields.add("idempotent/" + field);
+            }
+        }
+        assertThat(leakedFields).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM agent_events", Integer.class))
+                .isEqualTo(before);
+        assertNoStoredCanary(RECEIPT_CANARY);
+        assertNoStoredCanary(STORAGE_CANARY);
+    }
+
+    private void assertNoStoredCanary(String canary) {
+        // Check the actual schema, including FTS shadow blobs, future capture tables, and receipts.
+        List<String> matches = new ArrayList<>();
+        for (String table : jdbc.queryForList(
+                "SELECT name FROM pragma_table_list WHERE schema = 'main' AND name NOT LIKE 'sqlite_%'",
+                String.class)) {
+            for (String column : jdbc.queryForList("SELECT name FROM pragma_table_info(?)", String.class, table)) {
+                String sql = "SELECT EXISTS (SELECT 1 FROM " + identifier(table) + " WHERE instr(CAST("
+                        + identifier(column) + " AS BLOB), CAST(? AS BLOB)) > 0)";
+                if (jdbc.queryForObject(sql, Integer.class, canary) > 0) {
+                    matches.add(table + "." + column);
+                }
+            }
+        }
+        assertThat(matches).as("columns containing the synthetic canary").isEmpty();
+    }
+
+    private static String identifier(String name) {
+
+        return "\"" + name.replace("\"", "\"\"") + "\"";
     }
 
     @Test
