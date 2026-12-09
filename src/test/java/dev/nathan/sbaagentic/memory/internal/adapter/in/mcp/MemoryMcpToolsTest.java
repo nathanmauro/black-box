@@ -15,6 +15,7 @@ import dev.nathan.sbaagentic.memory.RecalledItem;
 import dev.nathan.sbaagentic.memory.SearchResponse;
 import dev.nathan.sbaagentic.memory.internal.application.BroadcastService;
 import dev.nathan.sbaagentic.memory.internal.application.EvidenceService;
+import dev.nathan.sbaagentic.recording.AgentSession;
 import dev.nathan.sbaagentic.recording.CaptureDecisionRequest;
 import dev.nathan.sbaagentic.recording.CaptureEvidenceRequest;
 import dev.nathan.sbaagentic.recording.CaptureIdeaRequest;
@@ -111,8 +112,8 @@ class MemoryMcpToolsTest {
                 .thenReturn(new RecallResult("sba-agentic", 168, List.of("handoff"), items.size(), items, "hybrid"));
 
         RecallResult result = recallResult(callback("recallContext").call("""
-                {"repoOrTopic":"sba-agentic","maxChars":1300}
-                """));
+            {"repoOrTopic":"sba-agentic","maxChars":1300}
+            """));
 
         assertThat(result.truncated()).isTrue();
         assertThat(result.count()).isEqualTo(2);
@@ -147,8 +148,8 @@ class MemoryMcpToolsTest {
                 .thenReturn(new RecallResult("sba-agentic", 168, List.of("decision"), items.size(), items, "hybrid"));
 
         RecallResult result = recallResult(callback("recallContext").call("""
-                {"repoOrTopic":"sba-agentic","maxChars":5000}
-                """));
+            {"repoOrTopic":"sba-agentic","maxChars":5000}
+            """));
 
         assertThat(result.truncated()).isFalse();
         assertThat(result.count()).isEqualTo(items.size());
@@ -210,8 +211,8 @@ class MemoryMcpToolsTest {
                 .thenReturn(new RecallResult("sba-agentic", 168, List.of("handoff"), items.size(), items, "hybrid"));
 
         RecallResult result = recallResult(callback("recallContext").call("""
-                {"repoOrTopic":"sba-agentic","maxChars":100}
-                """));
+            {"repoOrTopic":"sba-agentic","maxChars":100}
+            """));
 
         assertThat(result.truncated()).isFalse();
         assertThat(result.count()).isEqualTo(1);
@@ -227,12 +228,32 @@ class MemoryMcpToolsTest {
     }
 
     @Test
-    void recentSessionsWithoutLimitDefaultsToTen() {
-        when(recordingCatalog.recentSessions(10, false, false)).thenReturn(List.of());
-
-        callback("recentSessions").call("{}");
-
-        verify(recordingCatalog).recentSessions(10, false, false);
+    void recentSessionsIndexesThreeSmallExcerptsAndCanFetchTheExactSession() throws Exception {
+        String longText = "🧪\u0001\n".repeat(3000);
+        AgentSession session = new AgentSession(
+                "session-id",
+                "codex",
+                "client",
+                longText,
+                "/repo",
+                longText,
+                Instant.EPOCH,
+                Instant.EPOCH,
+                42,
+                null,
+                longText);
+        when(recordingCatalog.recentSessions(3, false, false)).thenReturn(List.of(session, session, session));
+        when(recordingCatalog.findSessionById("session-id")).thenReturn(java.util.Optional.of(session));
+        var index = callback("recentSessions").call("{}");
+        assertThat(index.getBytes(java.nio.charset.StandardCharsets.UTF_8)).hasSizeLessThan(2400);
+        var first = objectMapper.readTree(index).get(0);
+        assertThat(first.path("id").asText()).isEqualTo("session-id");
+        assertThat(first.path("firstHumanTurn").asText()).endsWith("…").doesNotContain("�");
+        assertThat(first.has("summary")).isFalse();
+        var fetched = objectMapper.readTree(callback("recentSessions").call("{\"id\":\"session-id\"}"));
+        assertThat(fetched.get(0).path("summary").asText()).isEqualTo(longText);
+        var expanded = objectMapper.readTree(callback("recentSessions").call("{\"detail\":\"full\"}"));
+        assertThat(expanded.get(0).path("firstHumanTurn").asText()).isEqualTo(longText);
     }
 
     @Test
@@ -285,13 +306,13 @@ class MemoryMcpToolsTest {
 
         return Stream.of(
                 Arguments.of("Omitted confidence remains unknown", """
-                        {"source":"claude","clientSessionId":"c1","repo":"/tmp/repo",
-                         "decision":"use boxed params","rationale":"omitted MCP args arrive as null"}
-                        """, "use boxed params", null),
+                    {"source":"claude","clientSessionId":"c1","repo":"/tmp/repo",
+                     "decision":"use boxed params","rationale":"omitted MCP args arrive as null"}
+                    """, "use boxed params", null),
                 Arguments.of("Explicit confidence survives JSON binding", """
-                        {"source":"claude","clientSessionId":"c1","repo":"/tmp/repo",
-                         "decision":"ship it","rationale":"verified","confidence":0.85}
-                        """, "ship it", 0.85));
+                    {"source":"claude","clientSessionId":"c1","repo":"/tmp/repo",
+                     "decision":"ship it","rationale":"verified","confidence":0.85}
+                    """, "ship it", 0.85));
     }
 
     @Test
@@ -300,13 +321,13 @@ class MemoryMcpToolsTest {
                 .thenReturn(new IngestResponse("e3", "s1", "codex", "c1", "Projection", false));
 
         String result = callback("captureProjection").call("""
-                {"source":"codex","clientSessionId":"c1","repo":"/tmp/repo",
-                 "basis":"head handoff left graph capture open",
-                 "paths":[
-                   {"title":"Ship projection capture","description":"Add MCP and REST capture surfaces.","confidence":0.72},
-                   {"title":"Tune graph ranking","description":"Use captured paths as ghost futures.","confidence":0.54}
-                 ]}
-                """);
+            {"source":"codex","clientSessionId":"c1","repo":"/tmp/repo",
+             "basis":"head handoff left graph capture open",
+             "paths":[
+               {"title":"Ship projection capture","description":"Add MCP and REST capture surfaces.","confidence":0.72},
+               {"title":"Tune graph ranking","description":"Use captured paths as ghost futures.","confidence":0.54}
+             ]}
+            """);
 
         assertThat(result).contains("e3");
         ArgumentCaptor<CaptureProjectionRequest> captor = ArgumentCaptor.forClass(CaptureProjectionRequest.class);
@@ -327,10 +348,10 @@ class MemoryMcpToolsTest {
         when(captureOperations.captureEvidence(any(CaptureEvidenceRequest.class)))
                 .thenReturn(new IngestResponse("evidence-1", "session-1", "codex", "c1", "Evidence", false));
         String result = callback("captureEvidence").call("""
-                {"source":"codex","clientSessionId":"c1","claim":"Command found zero matches",
-                 "sourceRef":"rg run","supports":["idea:sample"],
-                 "alsoIn":[{"project":"Other","score":0.7}]}
-                """);
+            {"source":"codex","clientSessionId":"c1","claim":"Command found zero matches",
+             "sourceRef":"rg run","supports":["idea:sample"],
+             "alsoIn":[{"project":"Other","score":0.7}]}
+            """);
         assertThat(result).contains("evidence-1");
         ArgumentCaptor<CaptureEvidenceRequest> capture = ArgumentCaptor.forClass(CaptureEvidenceRequest.class);
         verify(captureOperations).captureEvidence(capture.capture());
@@ -345,12 +366,12 @@ class MemoryMcpToolsTest {
                 .thenReturn(new IngestResponse("e4", "s1", "claude", "c1", "Idea", false));
 
         String result = callback("captureIdea").call("""
-                {"source":"claude","clientSessionId":"c1","repo":"/tmp/repo",
-                 "title":"Lanes board","oneLiner":"One swimlane per project.","origin":"human-aside",
-                 "quote":"a live board with lanes","sourceRef":"session-9","legs":8,"status":"untouched",
-                 "connects":["Tracker (TST-101)","project identity"],"resumeStep":"sketch lanes",
-                 "link":"https://example.com/idea","notes":"Prior art","ideaKey":"repo-lanes-board"}
-                """);
+            {"source":"claude","clientSessionId":"c1","repo":"/tmp/repo",
+             "title":"Lanes board","oneLiner":"One swimlane per project.","origin":"human-aside",
+             "quote":"a live board with lanes","sourceRef":"session-9","legs":8,"status":"untouched",
+             "connects":["Tracker (TST-101)","project identity"],"resumeStep":"sketch lanes",
+             "link":"https://example.com/idea","notes":"Prior art","ideaKey":"repo-lanes-board"}
+            """);
 
         assertThat(result).contains("e4");
         ArgumentCaptor<CaptureIdeaRequest> captor = ArgumentCaptor.forClass(CaptureIdeaRequest.class);
@@ -380,9 +401,9 @@ class MemoryMcpToolsTest {
                 .thenReturn(new IngestResponse("e5", "s1", "codex", "c1", "Idea", false));
 
         callback("captureIdea").call("""
-                {"source":"codex","clientSessionId":"c1","title":"Evidence kind",
-                 "oneLiner":"Make Evidence first-class.","origin":"agent-proposed"}
-                """);
+            {"source":"codex","clientSessionId":"c1","title":"Evidence kind",
+             "oneLiner":"Make Evidence first-class.","origin":"agent-proposed"}
+            """);
 
         ArgumentCaptor<CaptureIdeaRequest> captor = ArgumentCaptor.forClass(CaptureIdeaRequest.class);
         verify(captureOperations).captureIdea(captor.capture());

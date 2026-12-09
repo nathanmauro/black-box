@@ -245,7 +245,10 @@ The result is stored beside the event, never in place of it:
   `/api/sessions` (only sessions with a human turn), `/api/sessions/{id}/events`,
   `/api/sessions/{id}/transcript` (recorded human turns only; transcript-file messages are not
   classified) and `/api/search` (local index only; Elasticsearch is skipped). MCP
-  `recentSessions` and `searchSessions` take the same `humanOnly` argument.
+  `recentSessions` and `searchSessions` take the same `humanOnly` argument. By default
+  `recentSessions` returns three IDs with title and first-human-turn excerpts. Pass
+  `{"id":"<session-id>"}` to fetch one complete record or `{"detail":"full","limit":5}`
+  for complete records from the listing.
 - Classification is heuristic: an unrecognized automation prompt, or a short agent-written brief
   sent to a headless session, can still classify as human. Bumping `HumanTurns.VERSION`
   reclassifies stored rows on the next start (`human_turn_state` records the applied version).
@@ -281,8 +284,9 @@ surfaces return the same JSON shape; they leave existing raw search, event reads
 { "query": "backend kind:Handoff until:2026-08-18", "limit": 10, "maxBytes": 24000 }
 ```
 
-The global result limit defaults to 10 and clamps to 1–50. `maxBytes` defaults to 24,000 and must
-be 2,048–64,000. It bounds the complete serialized application JSON in UTF-8, including escaped
+MCP defaults to three hits and 2,400 bytes. HTTP defaults to ten hits and 24,000 bytes.
+Both accept a limit of 1–50 and a `maxBytes` budget of 2,048–64,000. The budget
+bounds the complete serialized application JSON in UTF-8, including escaped
 strings and metadata; HTTP headers and MCP framing add bytes. This differs from recall's text-field
 `maxChars`. A response can contain fewer hits to fit the budget; the first excerpt is shortened
 before its source reference is dropped. Invalid requests return compact diagnostics (HTTP 400;
