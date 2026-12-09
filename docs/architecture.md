@@ -115,6 +115,9 @@ Arrows point from a consumer to the public API it imports. No module may import 
 `internal` package. Recording is the canonical session/event boundary. Capture publishes
 `EventRecorded` after its persistence transaction commits. The lineage listener reacts through that
 public event API, before the platform broadcaster enriches `session.updated` with link hints.
+Committed capture and summary notifications run their listeners synchronously in order. A failed
+listener is logged, and later listeners still run. Capture acknowledgements include the search
+index outcome from that call.
 Recording never imports lineage. SSE is a hint and Elasticsearch is rebuildable; neither is
 canonical evidence. See `EventIngestService.ingest`, `SubagentLinkListener`, and `EventBroadcaster`.
 The stable package rules and contributor guidance live in
