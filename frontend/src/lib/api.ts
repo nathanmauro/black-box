@@ -718,6 +718,21 @@ export function search(q: string, limit = 80, humanOnly = false): Promise<Search
   );
 }
 
+export type PaletteSearchHit = Pick<
+  AgentEvent,
+  "id" | "sessionId" | "source" | "eventType" | "observedAt"
+> & { label: string };
+
+export function searchPalette(
+  q: string,
+  limit = 8,
+  humanOnly = false,
+): Promise<PaletteSearchHit[]> {
+  const params = new URLSearchParams({ q, limit: String(limit), view: "palette" });
+  if (humanOnly) params.set("humanOnly", "true");
+  return getJson(`/api/search?${params}`);
+}
+
 export function getEventFeed(params: EventFeedParams = {}): Promise<EventFeedResponse> {
   const query = new URLSearchParams();
   if (params.q?.trim()) query.set("q", params.q.trim());

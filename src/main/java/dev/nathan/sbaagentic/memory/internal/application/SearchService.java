@@ -3,6 +3,7 @@ package dev.nathan.sbaagentic.memory.internal.application;
 import dev.nathan.sbaagentic.memory.ElasticHealth;
 import dev.nathan.sbaagentic.memory.MemoryEventReader;
 import dev.nathan.sbaagentic.memory.MemorySearchOperations;
+import dev.nathan.sbaagentic.memory.PaletteSearchHit;
 import dev.nathan.sbaagentic.memory.SearchResponse;
 import dev.nathan.sbaagentic.memory.internal.application.port.SearchIndex;
 import dev.nathan.sbaagentic.project.ProjectScopeOperations;
@@ -78,21 +79,32 @@ public class SearchService implements MemorySearchOperations {
     public SearchResponse search(String query, int limit, boolean humanOnly) {
         int safeLimit = Math.max(1, Math.min(limit, 100));
         EventQuery facets = EventQuery.parse(query);
-        List<String> scopes = facets.projectGroups().stream()
-                .flatMap(group -> projectScopes.scopesFor(group).stream())
-                .distinct()
-                .toList();
 
         return new SearchResponse(
                 query,
-                repository.searchEvents(query, scopes, safeLimit, humanOnly),
+                repository.searchEvents(query, scopes(facets), safeLimit, humanOnly),
                 !humanOnly && elasticSearchAllowed(facets) ? elasticIndexClient.search(query, safeLimit) : List.of(),
                 elasticIndexClient.health());
     }
 
     @Override
-    public ElasticHealth elasticHealth() {
+    public List<PaletteSearchHit> paletteHits(String query, int limit, boolean humanOnly) {
+        EventQuery facets = EventQuery.parse(query);
 
+        return repository.paletteHits(facets, scopes(facets), Math.clamp(limit, 1, 100), humanOnly).stream()
+                .filter(hit -> hit.label() != null)
+                .toList();
+    }
+
+    private List<String> scopes(EventQuery facets) {
+        return facets.projectGroups().stream()
+                .flatMap(group -> projectScopes.scopesFor(group).stream())
+                .distinct()
+                .toList();
+    }
+
+    @Override
+    public ElasticHealth elasticHealth() {
         return elasticIndexClient.health();
     }
 
@@ -109,12 +121,10 @@ public class SearchService implements MemorySearchOperations {
                 || facets.sinceSpec().isPresent()
                 || facets.untilSpec().isPresent()
                 || facets.includeAll()) {
-
             return false;
         }
         for (EventQuery.Field field : EventQuery.Field.values()) {
             if (!facets.excluded(field).isEmpty()) {
-
                 return false;
             }
         }
@@ -150,7 +160,6 @@ public class SearchService implements MemorySearchOperations {
         long now = System.currentTimeMillis();
 
         if (current == null || now - current.loadedAt >= HARD_TTL_MILLIS) {
-
             // Cold start or hard-expired: block and reload (single-flight; losers fall through and
             // serve whatever is published, or compute once more rather than returning null).
             return loadBlocking(current);
@@ -172,12 +181,10 @@ public class SearchService implements MemorySearchOperations {
     public List<String> fieldValues(String field, String prefix, int limit) {
         int safeLimit = Math.max(1, Math.min(limit, 50));
         if (field == null || field.isBlank()) {
-
             return List.of();
         }
         List<String> fromElastic = elasticIndexClient.termsEnum(field, prefix, safeLimit);
         if (!fromElastic.isEmpty()) {
-
             return fromElastic;
         }
 
@@ -190,7 +197,6 @@ public class SearchService implements MemorySearchOperations {
      * callers (the {@code /search/values} endpoint and CLI).
      */
     public List<String> values(String field, String prefix, int limit) {
-
         return fieldValues(field, prefix, limit);
     }
 
@@ -210,7 +216,6 @@ public class SearchService implements MemorySearchOperations {
         // cold start under a race), return the curated list so callers never see null/empty.
         CacheEntry published = holder;
         if (published != null) {
-
             return published.fields;
         }
 
@@ -220,7 +225,6 @@ public class SearchService implements MemorySearchOperations {
     /** Soft-refresh: one async, single-flighted reload; the stale value keeps being served. */
     private void triggerAsyncRefresh() {
         if (!refreshing.compareAndSet(false, true)) {
-
             return;
         }
         Runnable reload = () -> {
@@ -245,7 +249,6 @@ public class SearchService implements MemorySearchOperations {
     private List<FieldInfo> loadFields() {
         List<Map<String, Object>> live = elasticIndexClient.fieldCaps();
         if (live == null || live.isEmpty()) {
-
             return CURATED_FIELDS;
         }
         List<FieldInfo> result = new ArrayList<>(live.size());
@@ -257,12 +260,10 @@ public class SearchService implements MemorySearchOperations {
     }
 
     private static FieldInfo keyword(String name) {
-
         return new FieldInfo(name, "keyword", true, true);
     }
 
     private static FieldInfo text(String name) {
-
         return new FieldInfo(name, "text", true, false);
     }
 

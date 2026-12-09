@@ -69,6 +69,12 @@ class CompactSearchHttpTest {
         assertThat(response.body().getBytes(StandardCharsets.UTF_8).length).isGreaterThan(2_000_000);
         System.out.println(
                 "Synthetic legacy HTTP search bytes=" + response.body().getBytes(StandardCharsets.UTF_8).length);
+        var palette = get("/api/search?q=" + marker + "&view=palette&limit=1");
+        assertThat(palette.statusCode()).isEqualTo(200);
+        assertThat(palette.body().getBytes(StandardCharsets.UTF_8)).hasSizeLessThan(1024);
+        assertThat(mapper.readTree(palette.body()).get(0).path("id"))
+                .isEqualTo(mapper.readTree(response.body()).path("local").get(0).path("id"));
+        assertThat(palette.body()).doesNotContain("rawHook", "toolOutputJson", "part-29");
         var compact = get("/api/search/compact?q=" + marker + "&maxBytes=2048");
         assertThat(compact.statusCode()).isEqualTo(200);
         assertThat(compact.body().getBytes(StandardCharsets.UTF_8)).hasSizeLessThanOrEqualTo(2048);
@@ -196,7 +202,6 @@ class CompactSearchHttpTest {
     }
 
     private String seed(String source, String sessionId, String kind, String role, String text, String time) {
-
         return recorder.ingest(new EventIngestRequest(
                         source,
                         sessionId,
@@ -214,7 +219,6 @@ class CompactSearchHttpTest {
     }
 
     private static String encode(String text) {
-
         return URLEncoder.encode(text, StandardCharsets.UTF_8);
     }
 
@@ -232,7 +236,6 @@ class CompactSearchHttpTest {
     }
 
     private JsonNode call(String name, Map<String, Object> args) throws Exception {
-
         return rpc("tools/call", Map.of("name", name, "arguments", args));
     }
 
@@ -276,7 +279,6 @@ class CompactSearchHttpTest {
     }
 
     private HttpResponse<String> get(String path) throws Exception {
-
         return client.send(
                 HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
                         .GET()
