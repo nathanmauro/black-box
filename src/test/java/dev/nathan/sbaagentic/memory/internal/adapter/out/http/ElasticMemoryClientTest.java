@@ -1,14 +1,54 @@
 package dev.nathan.sbaagentic.memory.internal.adapter.out.http;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpServer;
+import dev.nathan.sbaagentic.memory.ElasticsearchProperties;
 import dev.nathan.sbaagentic.memory.MemoryRetrievalProperties;
+import dev.nathan.sbaagentic.memory.MemoryRetrievalUnavailable;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 
 class ElasticMemoryClientTest {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @Test
+    void healthAndRetrievalOnlyExposeTheNumericProviderStatus() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            byte[] body = "private fixture response".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("X-Fixture", "private fixture header");
+            if ("HEAD".equals(exchange.getRequestMethod())) {
+                exchange.sendResponseHeaders(503, -1);
+            } else {
+                exchange.sendResponseHeaders(503, body.length);
+                exchange.getResponseBody().write(body);
+            }
+            exchange.close();
+        });
+        server.start();
+        try {
+            var properties = new ElasticsearchProperties();
+            properties.setEnabled(true);
+            properties.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
+            var index = new ElasticIndexClient(properties);
+            var memory = new ElasticMemoryClient(properties, new MemoryRetrievalProperties());
+            String expected = "Elasticsearch returned HTTP 503";
+
+            assertThat(index.health().detail()).isEqualTo(expected);
+            assertThat(memory.status().detail()).isEqualTo(expected);
+            assertThatThrownBy(() -> memory.bm25("fixture", 1))
+                    .isInstanceOf(MemoryRetrievalUnavailable.class)
+                    .hasMessage(expected)
+                    .hasNoCause();
+        } finally {
+            server.stop(0);
+        }
+    }
 
     @Test
     void buildsBm25QueryAgainstMemoryTextAndMetadataFields() throws Exception {

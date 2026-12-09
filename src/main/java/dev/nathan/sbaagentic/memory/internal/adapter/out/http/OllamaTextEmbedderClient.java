@@ -14,7 +14,6 @@ import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
-import org.springframework.web.client.RestClientResponseException;
 
 @Component
 public class OllamaTextEmbedderClient implements TextEmbedder {
@@ -67,13 +66,8 @@ public class OllamaTextEmbedderClient implements TextEmbedder {
             }
 
             return new EmbeddingVector(properties.getModel(), embedding);
-        } catch (RestClientResponseException ex) {
-            // Error bodies and headers can echo arbitrary provider data, including credentials.
-            throw new TextEmbeddingUnavailable(
-                    "Embedding provider returned HTTP " + ex.getStatusCode().value());
         } catch (RestClientException ex) {
-            throw new TextEmbeddingUnavailable(
-                    "Embedding provider request failed (" + ex.getClass().getSimpleName() + ")");
+            throw new TextEmbeddingUnavailable(ProviderFailure.detail("Embedding provider", ex));
         }
     }
 
