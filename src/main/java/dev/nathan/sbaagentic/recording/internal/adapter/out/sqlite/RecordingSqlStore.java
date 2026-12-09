@@ -142,6 +142,11 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
         // busy_timeout (set per connection in application.yml) makes one wait for another, and
         // SqliteTransactionManager begins read-write transactions IMMEDIATE so that the wait applies.
         jdbcTemplate.execute("PRAGMA journal_mode=WAL");
+        List<String> broadcastColumns =
+                jdbcTemplate.queryForList("SELECT name FROM pragma_table_info('project_broadcasts')", String.class);
+        if (!broadcastColumns.isEmpty() && !broadcastColumns.contains("ttl_explicit")) {
+            jdbcTemplate.execute("ALTER TABLE project_broadcasts ADD COLUMN ttl_explicit BOOLEAN");
+        }
         List<Map<String, Object>> columns = jdbcTemplate.queryForList("PRAGMA table_info(agent_sessions)");
         if (columns.isEmpty()) {
 

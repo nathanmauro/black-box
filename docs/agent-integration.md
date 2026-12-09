@@ -415,16 +415,23 @@ when the condition ends. Cleared rows stay as history.
 | ----------- | -------------------------------------------------------- | ---------------- | ----------- |
 | `hazard`    | Active lock, dirty tree, live server, or warning         | `warn`           | 72 hours    |
 | `invariant` | Standing project fact, such as a schema or API freeze    | `info`           | sticky      |
-| `tentacle`  | Started-but-unfinished thread, tangent, worktree, branch | `info`           | sticky      |
+| `tentacle`  | Started-but-unfinished thread, tangent, worktree, branch | `info`           | 72 hours    |
 
 `severity` is `info`, `warn`, or `blocker`. `ttlHours=0` makes a broadcast sticky. Messages hold
 at most 280 characters; keys are slugs of at most 80 characters, unique per project among open
 broadcasts. `repo` resolves through project aliases to the canonical project.
 
-Only `clearBroadcast` closes a tentacle. A tentacle's TTL hides it from recall when it lapses, but
-it stays listed and counts as stale. A tentacle is stale when it lapsed while open, when its
-`followUpAt` has passed, or, without a follow-up, when nobody refreshed it within
-`staleAfterHours` (default 72).
+A tentacle has a 72-hour automatic recall lease by default. A scheduled `followUpAt` replaces
+the default deadline. An explicit finite `ttlHours` also limits recall, and the earlier of the
+two deadlines wins. Explicit `ttlHours=0` keeps a tentacle in recall until its scheduled
+follow-up or a manual close. An overdue item remains available on the stale review list. Renew
+reattests the same record. Resolve or abandon records its outcome in history.
+
+Older tentacles with no recorded TTL or follow-up age out of automatic recall 72 hours after
+their last refresh. Those rows did not record whether a writer chose sticky. Set the same key
+with `ttlHours=0` to reaffirm it as sticky. Historical timestamps and messages are preserved.
+The optional `staleAfterHours` threshold changes the review list's age filter for unscheduled
+implicit leases. Automatic recall always uses the 72-hour default.
 
 `recallContext` and `/api/recall` attach the project's active broadcasts as `broadcasts` when the
 recall resolves to a project (`project`, or an absolute path as the legacy scope). They are

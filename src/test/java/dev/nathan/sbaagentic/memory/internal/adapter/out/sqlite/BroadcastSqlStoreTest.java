@@ -20,6 +20,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
@@ -41,7 +42,13 @@ class BroadcastSqlStoreTest {
     private BroadcastService service;
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws Exception {
+        DataSource source = initializedDatabase();
+        jdbc = new JdbcTemplate(source);
+        service = new BroadcastService(new BroadcastSqlStore(jdbc), scope -> List.of(scope), clock, published::add);
+    }
+
+    protected DataSource initializedDatabase() throws Exception {
         Path database =
                 Path.of(System.getProperty("java.io.tmpdir"), "bb-broadcast-store-test-" + UUID.randomUUID() + ".db");
         database.toFile().deleteOnExit();
@@ -50,8 +57,7 @@ class BroadcastSqlStoreTest {
         dataSource.setDriverClassName("org.sqlite.JDBC");
         new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(dataSource);
 
-        jdbc = new JdbcTemplate(dataSource);
-        service = new BroadcastService(new BroadcastSqlStore(jdbc), scope -> List.of(scope), clock, published::add);
+        return dataSource;
     }
 
     @Test
@@ -64,7 +70,7 @@ class BroadcastSqlStoreTest {
         assertThat(service.review(after.id(), after.updatedAt(), "renew")).hasValueSatisfying(renewed -> {
             assertThat(renewed.message()).isEqualTo("Edited");
             assertThat(renewed.followUpAt()).isNull();
-            assertThat(renewed.expiresAt()).isNull();
+            assertThat(renewed.expiresAt()).isEqualTo(renewed.updatedAt().plus(Duration.ofHours(72)));
         });
     }
 
@@ -97,17 +103,109 @@ class BroadcastSqlStoreTest {
 
     @Test
     void kindDefaultsDecideSeverityAndExpiry() {
-        ProjectBroadcast hazard = service.set(hazard(BLACK_BOX, "lock", "Release build running."));
-        ProjectBroadcast invariant = service.set(broadcast(BLACK_BOX, "freeze", "invariant", "API frozen.", null));
+        ProjectBroadcast hazard = service.set(broadcast(
+                BLACK_BOX,
+                "lock",
+                "hazard",
+                "Release build running.",
+                clock.instant().toString()));
+        ProjectBroadcast invariant = service.set(broadcast(
+                BLACK_BOX, "freeze", "invariant", "API frozen.", clock.instant().toString()));
         ProjectBroadcast tentacle = service.set(broadcast(BLACK_BOX, "tangent", "tentacle", "Half-built.", null));
 
+        assertThat(service.digestFor(List.of(BLACK_BOX)).items()).hasSize(3);
         assertThat(hazard.severity()).isEqualTo("warn");
         assertThat(hazard.expiresAt()).isEqualTo(clock.instant().plus(Duration.ofHours(72)));
         assertThat(invariant.severity()).isEqualTo("info");
         assertThat(invariant.expiresAt()).isNull();
-        assertThat(tentacle.expiresAt()).isNull();
+        assertThat(tentacle.expiresAt()).isEqualTo(clock.instant().plus(Duration.ofHours(72)));
         assertThat(List.of(hazard, invariant, tentacle))
                 .allSatisfy(b -> assertThat(b.status()).isEqualTo("active"));
+    }
+
+    @Test
+    void implicitLeaseAndDueFollowUpDisappearAtTheBoundaryAndRemainReviewable() {
+        ProjectBroadcast leased = service.set(broadcast(BLACK_BOX, "default-lease", "tentacle", "Review", null));
+        ProjectBroadcast due = service.set(broadcast(
+                CATALOG,
+                "follow-up",
+                "tentacle",
+                "Review",
+                clock.instant().plus(Duration.ofHours(72)).toString()));
+        clock.advance(Duration.ofHours(72).minusMillis(1));
+        assertThat(service.digestFor(List.of(BLACK_BOX, CATALOG)).items()).hasSize(2);
+        clock.advance(Duration.ofMillis(1));
+        assertThat(service.digestFor(List.of(BLACK_BOX, CATALOG)).items()).isEmpty();
+        assertThat(list(BLACK_BOX, "tentacle", true, false).broadcasts())
+                .extracting(ProjectBroadcast::id)
+                .containsExactly(leased.id());
+        assertThat(list(CATALOG, "tentacle", true, false).broadcasts())
+                .extracting(ProjectBroadcast::id)
+                .containsExactly(due.id());
+        var renewed = service.review(due.id(), due.updatedAt(), "renew").orElseThrow();
+        assertThat(renewed.followUpAt()).isEqualTo(clock.instant().plus(Duration.ofHours(72)));
+        assertThat(service.digestFor(List.of(CATALOG)).items())
+                .extracting(ProjectBroadcast::id)
+                .containsExactly(due.id());
+        assertThat(service.review(leased.id(), leased.updatedAt(), "abandon")).isPresent();
+        assertThat(service.review(due.id(), due.updatedAt(), "resolve")).isEmpty();
+        assertThat(service.review(due.id(), renewed.updatedAt(), "resolve")).isPresent();
+    }
+
+    @Test
+    void operatorStickyFiniteAndScheduledLeasesSurviveTheDefaultDeadline() {
+        var future = clock.instant().plus(Duration.ofDays(7)).toString();
+        service.set(new BroadcastUpsert("manual", null, BLACK_BOX, "sticky", "tentacle", "Sticky", null, 0, null));
+        service.set(new BroadcastUpsert("manual", null, BLACK_BOX, "week", "tentacle", "Seven days", null, 168, null));
+        service.set(broadcast(BLACK_BOX, "scheduled", "tentacle", "Scheduled", future));
+        clock.advance(Duration.ofDays(4));
+        assertThat(service.digestFor(List.of(BLACK_BOX)).items())
+                .extracting(ProjectBroadcast::key)
+                .containsExactlyInAnyOrder("sticky", "week", "scheduled");
+        assertThat(list(BLACK_BOX, "tentacle", true, false).broadcasts()).isEmpty();
+        clock.advance(Duration.ofDays(3));
+        assertThat(service.digestFor(List.of(BLACK_BOX)).items())
+                .extracting(ProjectBroadcast::key)
+                .containsExactly("sticky");
+    }
+
+    @Test
+    void eligibilityAndPriorityAreAppliedBeforePageLimits() {
+        service.set(new BroadcastUpsert("manual", null, BLACK_BOX, "old-lock", "hazard", "Lock", null, 0, null));
+        service.set(broadcast(
+                BLACK_BOX, "old-due", "tentacle", "Review", clock.instant().toString()));
+        clock.advance(Duration.ofHours(1));
+        String now = BroadcastSqlStore.format(clock.instant());
+        jdbc.update("""
+                WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 2200)
+                INSERT INTO project_broadcasts
+                  (id, project_scope, broadcast_key, kind, message, severity, source, created_at, updated_at, follow_up_at)
+                SELECT 'noise-' || n, ?, 'noise-' || n, 'tentacle', 'Fixture', 'info', 'manual', ?, ?,
+                       CASE WHEN n % 2 = 0 THEN ? ELSE NULL END FROM seq
+                """, BLACK_BOX, now, now, now);
+
+        var digest = service.digestFor(List.of(BLACK_BOX));
+        assertThat(digest.items().getFirst().key()).isEqualTo("old-lock");
+        assertThat(digest.omitted()).isEqualTo(1101 - digest.items().size());
+        var stale = service.list(new BroadcastListQuery(BLACK_BOX, "tentacle", true, null, false, false, 1));
+        assertThat(stale.broadcasts()).extracting(ProjectBroadcast::key).containsExactly("old-due");
+    }
+
+    @Test
+    void legacyNullExpiryHasAnEffectiveLeaseWithoutRewritingItsHistory() {
+        var original = service.set(broadcast(BLACK_BOX, "legacy", "tentacle", "Legacy", null));
+        jdbc.update("UPDATE project_broadcasts SET expires_at = NULL, ttl_explicit = NULL WHERE id = ?", original.id());
+        var before = jdbc.queryForMap("SELECT * FROM project_broadcasts WHERE id = ?", original.id());
+        clock.advance(Duration.ofHours(72));
+        assertThat(service.digestFor(List.of(BLACK_BOX)).items()).isEmpty();
+        assertThat(list(BLACK_BOX, "tentacle", true, false).broadcasts()).hasSize(1);
+        assertThat(jdbc.queryForMap("SELECT * FROM project_broadcasts WHERE id = ?", original.id()))
+                .isEqualTo(before);
+        var renewed =
+                service.review(original.id(), original.updatedAt(), "renew").orElseThrow();
+        assertThat(service.digestFor(List.of(BLACK_BOX)).items())
+                .extracting(ProjectBroadcast::id)
+                .containsExactly(renewed.id());
     }
 
     @Test

@@ -613,7 +613,7 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
                     + "started session here must know right now. kind 'hazard' = active lock, dirty tree, or "
                     + "warning (expires after 72h unless ttlHours says otherwise); 'invariant' = standing project "
                     + "fact (sticky); 'tentacle' = a thread, tangent, worktree, or branch you started and have not "
-                    + "finished (sticky; only clearBroadcast closes it). Same repo + key replaces the open one. "
+                    + "finished (72h recall lease unless explicitly scheduled). Same repo + key refreshes the open row. "
                     + "Clear it the moment the condition ends.")
     public ProjectBroadcast setBroadcast(
             @ToolParam(description = "Source client: claude, codex, or manual.") String source,
@@ -636,8 +636,8 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
                     Integer ttlHours,
             @ToolParam(
                             required = false,
-                            description = "When to resurface a tentacle, ISO-8601 date-time with offset or a date. "
-                                    + "Omit to go stale after 72h without a refresh.")
+                            description = "Tentacle review deadline, ISO-8601 date-time with offset or a date. "
+                                    + "Due tentacles leave automatic recall and stay in stale review.")
                     String followUpAt) {
 
         return broadcasts.set(

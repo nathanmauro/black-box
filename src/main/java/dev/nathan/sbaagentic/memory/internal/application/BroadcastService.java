@@ -18,8 +18,6 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -49,16 +47,10 @@ public class BroadcastService implements RecallBroadcastSource {
     static final int DEFAULT_LIST_LIMIT = 50;
     static final int MAX_LIST_LIMIT = 200;
 
-    /** Upper bound on rows read before in-memory staleness filtering; broadcast sets are small. */
-    private static final int SCAN_LIMIT = 1_000;
-
     private static final int MAX_SOURCE_CHARS = 40;
     private static final int MAX_SESSION_CHARS = 200;
     private static final int MAX_REASON_CHARS = 500;
     private static final Pattern KEY = Pattern.compile("[a-z0-9][a-z0-9._:-]{0,79}");
-
-    private static final Comparator<ProjectBroadcast> LONGEST_NEGLECTED_FIRST =
-            Comparator.comparing(ProjectBroadcast::updatedAt).thenComparing(ProjectBroadcast::key);
 
     private final BroadcastStore store;
     private final ProjectScopeResolver projects;
@@ -82,6 +74,7 @@ public class BroadcastService implements RecallBroadcastSource {
         BroadcastKind kind = BroadcastKind.parseOrDefault(command.kind());
         BroadcastSeverity severity = BroadcastSeverity.parseOrDefault(command.severity(), kind.defaultSeverity());
 
+        Instant followUp = followUpAt(command.followUpAt());
         StoredBroadcast candidate = new StoredBroadcast(
                 UUID.randomUUID().toString(),
                 canonicalScope(command.repo()),
@@ -93,8 +86,9 @@ public class BroadcastService implements RecallBroadcastSource {
                 bounded(command.clientSessionId(), MAX_SESSION_CHARS, "clientSessionId"),
                 now,
                 now,
-                expiresAt(kind, command.ttlHours(), now),
-                followUpAt(command.followUpAt()),
+                expiresAt(kind, command.ttlHours(), followUp, now),
+                command.ttlHours() != null,
+                followUp,
                 null,
                 null,
                 null);
@@ -188,18 +182,16 @@ public class BroadcastService implements RecallBroadcastSource {
 
         List<String> scopes = allProjects ? null : requiredScopes(filters.project());
         String kind = kindFilter(filters.kind(), staleOnly);
-        Visibility visibility = Boolean.TRUE.equals(filters.includeCleared()) ? Visibility.ALL : Visibility.OPEN;
-
-        List<ProjectBroadcast> broadcasts = new ArrayList<>();
-        for (StoredBroadcast row : store.find(scopes, kind, visibility, now, SCAN_LIMIT)) {
-            ProjectBroadcast broadcast = view(row, now, staleAfter);
-            if (!staleOnly || broadcast.stale()) {
-                broadcasts.add(broadcast);
-            }
-        }
-        broadcasts.sort(staleOnly ? LONGEST_NEGLECTED_FIRST : BroadcastDigest.PRIORITY);
+        Visibility visibility = staleOnly
+                ? Visibility.STALE
+                : Boolean.TRUE.equals(filters.includeCleared()) ? Visibility.ALL : Visibility.OPEN;
         List<ProjectBroadcast> page =
-                broadcasts.stream().limit(listLimit(filters.limit())).toList();
+                store
+                        .find(scopes, kind, visibility, now, now.minus(staleAfter), listLimit(filters.limit()))
+                        .rows()
+                        .stream()
+                        .map(row -> view(row, now, staleAfter))
+                        .toList();
 
         return new BroadcastListResponse(page, page.size(), staleAfterHours, now);
     }
@@ -222,11 +214,14 @@ public class BroadcastService implements RecallBroadcastSource {
             return BroadcastDigest.EMPTY;
         }
 
-        List<ProjectBroadcast> active = store.find(scopes, null, Visibility.ACTIVE, now, SCAN_LIMIT).stream()
+        var page = store.find(
+                scopes, null, Visibility.ACTIVE, now, now.minus(defaultStaleAfter()), BroadcastDigest.MAX_ITEMS);
+        List<ProjectBroadcast> active = page.rows().stream()
                 .map(row -> view(row, now, defaultStaleAfter()))
                 .toList();
+        var digest = BroadcastDigest.select(active);
 
-        return BroadcastDigest.select(active);
+        return new BroadcastDigest(digest.items(), page.omittedFromRecallPage() + digest.omitted());
     }
 
     // Listeners that touch live clients run after commit, so a refresh never reads ahead of it.
@@ -288,7 +283,11 @@ public class BroadcastService implements RecallBroadcastSource {
             return !row.followUpAt().isAfter(now);
         }
 
-        return !row.updatedAt().plus(staleAfter).isAfter(now);
+        // Legacy finite TTLs were always explicit for tentacles. An old NULL TTL carries no
+        // evidence of whether the writer chose sticky or simply accepted the previous default.
+        boolean explicit = row.ttlExplicit() != null ? row.ttlExplicit() : row.expiresAt() != null;
+
+        return !explicit && !row.updatedAt().plus(staleAfter).isAfter(now);
     }
 
     private static boolean expired(StoredBroadcast row, Instant now) {
@@ -382,8 +381,11 @@ public class BroadcastService implements RecallBroadcastSource {
         return stripped;
     }
 
-    private static Instant expiresAt(BroadcastKind kind, Integer ttlHours, Instant now) {
+    private static Instant expiresAt(BroadcastKind kind, Integer ttlHours, Instant followUp, Instant now) {
         if (ttlHours == null) {
+            if (kind == BroadcastKind.TENTACLE && followUp != null)
+
+                return null;
 
             return kind.defaultTtl().map(now::plus).orElse(null);
         }

@@ -30,7 +30,7 @@ public class BroadcastSqlStore implements BroadcastStore {
 
     private static final String COLUMNS = """
         id, project_scope, broadcast_key, kind, message, severity, source, client_session_id,
-        created_at, updated_at, expires_at, follow_up_at, cleared_at, cleared_by, clear_reason
+        created_at, updated_at, expires_at, ttl_explicit, follow_up_at, cleared_at, cleared_by, clear_reason
         """;
 
     private static final String TENTACLE = "tentacle";
@@ -65,9 +65,9 @@ public class BroadcastSqlStore implements BroadcastStore {
                 """
                 INSERT INTO project_broadcasts (
                     id, project_scope, broadcast_key, kind, message, severity, source,
-                    client_session_id, created_at, updated_at, expires_at, follow_up_at
+                    client_session_id, created_at, updated_at, expires_at, ttl_explicit, follow_up_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (project_scope, broadcast_key) WHERE cleared_at IS NULL DO UPDATE SET
                     kind = excluded.kind,
                     message = excluded.message,
@@ -76,6 +76,7 @@ public class BroadcastSqlStore implements BroadcastStore {
                     client_session_id = excluded.client_session_id,
                     updated_at = excluded.updated_at,
                     expires_at = excluded.expires_at,
+                    ttl_explicit = excluded.ttl_explicit,
                     follow_up_at = excluded.follow_up_at
                 WHERE project_broadcasts.updated_at < excluded.updated_at
                 """,
@@ -90,6 +91,7 @@ public class BroadcastSqlStore implements BroadcastStore {
                 format(candidate.createdAt()),
                 format(version),
                 format(expiry),
+                candidate.ttlExplicit(),
                 format(candidate.followUpAt()));
     }
 
@@ -131,11 +133,16 @@ public class BroadcastSqlStore implements BroadcastStore {
 
     @Override
     @Transactional(readOnly = true)
-    public List<StoredBroadcast> find(
-            Collection<String> projectScopes, String kind, Visibility visibility, Instant now, int limit) {
+    public BroadcastPage find(
+            Collection<String> projectScopes,
+            String kind,
+            Visibility visibility,
+            Instant now,
+            Instant staleCutoff,
+            int limit) {
         if (projectScopes != null && projectScopes.isEmpty()) {
 
-            return List.of();
+            return new BroadcastPage(List.of(), 0);
         }
         List<String> predicates = new ArrayList<>();
         List<Object> args = new ArrayList<>();
@@ -150,13 +157,31 @@ public class BroadcastSqlStore implements BroadcastStore {
         }
         switch (visibility) {
             case ACTIVE -> {
-                predicates.add("cleared_at IS NULL AND (expires_at IS NULL OR expires_at > ?)");
+                predicates.add("""
+                        cleared_at IS NULL AND (expires_at IS NULL OR expires_at > ?)
+                        AND (kind <> 'tentacle' OR ((follow_up_at IS NULL OR follow_up_at > ?)
+                             AND (follow_up_at IS NOT NULL OR expires_at IS NOT NULL
+                                  OR COALESCE(ttl_explicit, FALSE) OR updated_at > ?)))
+                        """);
                 args.add(format(now));
+                args.add(format(now));
+                args.add(format(staleCutoff));
             }
             case OPEN -> {
                 predicates.add("cleared_at IS NULL AND (expires_at IS NULL OR expires_at > ? OR kind = ?)");
                 args.add(format(now));
                 args.add(TENTACLE);
+            }
+            case STALE -> {
+                predicates.add("""
+                        kind = 'tentacle' AND cleared_at IS NULL AND (
+                            expires_at <= ? OR follow_up_at <= ? OR
+                            (follow_up_at IS NULL AND NOT COALESCE(ttl_explicit, expires_at IS NOT NULL)
+                             AND updated_at <= ?))
+                        """);
+                args.add(format(now));
+                args.add(format(now));
+                args.add(format(staleCutoff));
             }
             case ALL -> {
                 // History view: no visibility predicate.
@@ -165,10 +190,32 @@ public class BroadcastSqlStore implements BroadcastStore {
         args.add(Math.max(1, limit));
 
         String where = predicates.isEmpty() ? "" : " WHERE " + String.join(" AND ", predicates);
-        String sql =
-                "SELECT " + COLUMNS + " FROM project_broadcasts" + where + " ORDER BY updated_at DESC, id DESC LIMIT ?";
+        // Match the digest order before LIMIT: a recent flood of low-priority or stale rows
+        // cannot hide an older hazard, or keep a due tentacle out of the review queue.
+        String order = visibility == Visibility.STALE ? "updated_at ASC, broadcast_key ASC, id DESC" : """
+                CASE kind WHEN 'hazard' THEN 0 WHEN 'tentacle' THEN 1 ELSE 2 END,
+                CASE severity WHEN 'blocker' THEN 0 WHEN 'warn' THEN 1 ELSE 2 END,
+                updated_at DESC, broadcast_key ASC, id DESC
+                """;
+        // List callers only need their bounded page. Recall also reports how many eligible
+        // rows were omitted, from the same read snapshot as the displayed items.
+        String count = visibility == Visibility.ACTIVE ? "COUNT(*) OVER ()" : "0";
+        String sql = "SELECT " + COLUMNS + ", " + count + " AS matching_count FROM project_broadcasts" + where
+                + " ORDER BY " + order + " LIMIT ?";
 
-        return jdbc.query(sql, ROW, args.toArray());
+        return jdbc.query(
+                sql,
+                rs -> {
+                    List<StoredBroadcast> rows = new ArrayList<>();
+                    int total = 0;
+                    while (rs.next()) {
+                        total = rs.getInt("matching_count");
+                        rows.add(mapRow(rs, rows.size()));
+                    }
+
+                    return new BroadcastPage(rows, Math.max(0, total - rows.size()));
+                },
+                args.toArray());
     }
 
     private Optional<StoredBroadcast> openRow(String projectScope, String key) {
@@ -227,6 +274,7 @@ public class BroadcastSqlStore implements BroadcastStore {
                 parse(rs.getString("created_at")),
                 parse(rs.getString("updated_at")),
                 parse(rs.getString("expires_at")),
+                rs.getObject("ttl_explicit") == null ? null : rs.getBoolean("ttl_explicit"),
                 parse(rs.getString("follow_up_at")),
                 parse(rs.getString("cleared_at")),
                 rs.getString("cleared_by"),
