@@ -246,8 +246,13 @@ public class ProjectAliasService implements ProjectScopeOperations {
      */
     @EventListener(ApplicationReadyEvent.class)
     public void discoverVerifiedAliases() {
+        List<String> scopes = repository.distinctObservedScopes();
+        if (scopes.isEmpty()) {
+
+            return;
+        }
         AliasSnapshot known = currentSnapshot();
-        for (String observedScope : repository.distinctObservedScopes()) {
+        for (String observedScope : scopes) {
             if (!known.hasAlias(observedScope)) {
                 discoverVerifiedAlias(observedScope);
             }
