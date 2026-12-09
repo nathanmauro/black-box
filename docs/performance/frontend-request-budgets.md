@@ -19,7 +19,8 @@ two requests. Empty or single-block timelines need only the probe. The optimized
 the existing count-change retry to preserve the latest timeline window.
 
 Remote palette search waits for 200 milliseconds without another input change. Navigation commands
-and local session filtering remain immediate. Closing the palette, shortening the query below two
+and local session filtering remain immediate. Type Broadcasts, Graph, Browse or Ask and press
+Enter to open that destination. Closing the palette, shortening the query below two
 characters, changing human-only mode, or unmounting cancels a pending search. Results from an older
 request are hidden immediately, including while the next request is pending.
 

@@ -36,7 +36,7 @@ const NAV_ITEMS = [
     id: "nav-activity",
     label: "Activity",
     path: "/",
-    meta: "filter events, browse sessions, or ask memory",
+    meta: "filter the recorded event stream",
   },
   {
     id: "nav-board",
@@ -50,6 +50,20 @@ const NAV_ITEMS = [
     path: "/projects",
     meta: "inspect grouped project history and storylines",
   },
+  {
+    id: "nav-browse",
+    label: "Browse",
+    path: "/?view=browse",
+    meta: "read session turns and commands",
+  },
+  { id: "nav-ask", label: "Ask", path: "/?view=ask", meta: "ask a question about recorded memory" },
+  {
+    id: "nav-broadcasts",
+    label: "Broadcasts",
+    path: "/broadcasts",
+    meta: "review and update project notices",
+  },
+  { id: "nav-graph", label: "Graph", path: "/graph", meta: "map recalled intent by project" },
   { id: "nav-recall", label: "Recall", path: "/recall", meta: "structured decisions and handoffs" },
   {
     id: "nav-ideas",
@@ -235,7 +249,10 @@ export default function CommandPalette(props: CommandPaletteProps) {
             ref={inputRef}
             class="palette-input"
             value={query()}
-            onInput={(event) => setQuery(event.currentTarget.value)}
+            onInput={(event) => {
+              setQuery(event.currentTarget.value);
+              setActive(0);
+            }}
             placeholder="Jump to session or filter Stream..."
             autocomplete="off"
           />
