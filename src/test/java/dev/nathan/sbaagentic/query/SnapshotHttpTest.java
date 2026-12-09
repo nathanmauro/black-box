@@ -3,6 +3,9 @@ package dev.nathan.sbaagentic.query;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.zaxxer.hikari.HikariDataSource;
+import dev.nathan.sbaagentic.project.ProjectKey;
+import dev.nathan.sbaagentic.query.internal.adapter.out.sqlite.SqliteReadEpoch;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -13,7 +16,10 @@ import java.util.Base64;
 import java.util.Map;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -22,6 +28,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
             "spring.datasource.url=jdbc:sqlite:${java.io.tmpdir}/black-box-snapshot-${random.uuid}.db",
+            "spring.datasource.hikari.connection-timeout=1000",
             "sba.memory.embedding.enabled=false",
             "sba.elasticsearch.enabled=false",
             "sba.local-ai.enabled=false"
@@ -36,6 +43,32 @@ class SnapshotHttpTest {
 
     @Autowired
     ObjectMapper json;
+
+    @Autowired
+    @Qualifier("sqliteWriter")
+    HikariDataSource writer;
+
+    @Autowired
+    SqliteReadEpoch epoch;
+
+    @ParameterizedTest
+    @ValueSource(strings = {"graph", "ideas"})
+    void coldSnapshotAndConditionalReadSucceedWithTheOnlyWriterHeld(String route) throws Exception {
+        String project = "/fixture/saturated-snapshots";
+        String path = route.equals("graph")
+                ? "/api/projects/" + ProjectKey.of(project).encoded() + "/graph"
+                : "/api/ideas?repo=" + project;
+        epoch.close();
+        try (var held = writer.getConnection()) {
+            var first = get(path, null);
+            assertThat(first.statusCode()).as(first.body()).isEqualTo(200);
+            String tag = first.headers().firstValue("ETag").orElseThrow();
+            var second = get(path, tag);
+            assertThat(second.statusCode()).as(second.body()).isEqualTo(304);
+            assertThat(second.body()).isEmpty();
+            assertThat(epoch.current()).as("usable epoch under saturation").isPresent();
+        }
+    }
 
     private final HttpClient http = HttpClient.newHttpClient();
 
@@ -119,7 +152,6 @@ class SnapshotHttpTest {
     }
 
     private URI url(String path) {
-
         return URI.create("http://127.0.0.1:" + port + path);
     }
 
