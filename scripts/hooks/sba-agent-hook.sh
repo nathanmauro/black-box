@@ -84,8 +84,29 @@ read_identity() {
     read_identity TOOL_NAME
     read_identity AGENT_ID
     read_identity AGENT_TYPE
-} < <(jq_payload -j '
+    read_identity SELF_MCP
+} < <(pipe_text "$PAYLOAD" | jq -j --arg source "$SOURCE" '
   def identity: if type == "string" then gsub("\u0000"; "") else . end;
+  def self_mcp:
+    (.tool_name // .toolName // "") as $top |
+    (if (.toolCall | type) == "object" then .toolCall else {} end) as $call |
+    (if ($call | length) == 0 then false else
+      $source | gsub("^[\\x00-\\x20]+|[\\x00-\\x20]+$"; "") | ascii_downcase == "antigravity" end) as $agy |
+    (if $agy and ($top | type) == "string" and ($top | test("^\\s*$"))
+     then $call.name else $top end) as $tool |
+    if ($tool | type) != "string" then false
+    elif ($tool | startswith("mcp__")) then
+      $tool | test("^mcp__(sba[-_]agentic|black[-_]box([-_]context)?|codex_apps__black_box_context)__[A-Za-z0-9_][A-Za-z0-9_.-]*$")
+    elif $tool == "call_mcp_tool" then
+      ([.tool_input, .toolInput, (if $agy then $call.args else null end)]
+       | map(select(. != null)) | .[0]) as $args |
+      if ($args | type) != "object" then false else
+        ($args.ServerName // $args.serverName // $args.server_name) as $server |
+        ($args.ToolName // $args.toolName // $args.tool_name) as $method |
+        ($server | type) == "string" and ($server | test("^(sba[-_]agentic|black[-_]box([-_]context)?)$"))
+          and ($method | type) == "string" and ($method | test("^[A-Za-z0-9_][A-Za-z0-9_.-]*$"))
+      end
+    else false end;
   (.hook_event_name // .hookEventName // .event // "HookEvent" | identity), "\u0000",
   (.session_id // .sessionId // .conversation_id // .conversationId // .turn_id // .turnId //
     "unknown-session" | identity), "\u0000",
@@ -93,12 +114,17 @@ read_identity() {
   (.cwd // .workspace // env.PWD | identity), "\u0000",
   (.tool_name // .toolName // "" | identity), "\u0000",
   (.agent_id // .agentId // "" | identity), "\u0000",
-  (.agent_type // .agentType // "" | identity), "\u0000"
+  (.agent_type // .agentType // "" | identity), "\u0000",
+  self_mcp, "\u0000"
 ')
 # Hook names vary by client and version (for example UserPromptSubmit, user_prompt_submit, and
 # pre-tool-use). Compare a separator-free, case-insensitive key while preserving the original event
 # type in the recorded payload.
 EVENT_KEY="$(printf '%s' "$EVENT_TYPE" | LC_ALL=C tr A-Z a-z | LC_ALL=C tr -cd a-z0-9)"
+if [[ "$EVENT_KEY" == "posttooluse" && "$SELF_MCP" == "true" ]]; then
+    # A Black Box tool has already returned its own record. Skip its hook echo before either sink.
+    exit 0
+fi
 # A tool result already has a structured output column. Only a separate message belongs in text.
 TEXT_FILTER='
   def stringify: if type == "string" then . else tojson end;

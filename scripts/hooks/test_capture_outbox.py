@@ -233,6 +233,112 @@ class OutboxTest(unittest.TestCase):
         self.assertNotIn("sanitizerVersion", stored)
         self.assertEqual(rows[0]["sanitizer_version"], 1)
 
+    def test_self_mcp_responses_never_open_an_outbox_or_contact_the_recorder(self):
+        server = self.server()
+        cases = [
+            ("claude", {"tool_name": "mcp__sba-agentic__captureDecision"}),
+            ("codex", {"toolName": "mcp__sba_agentic__recallContext"}),
+            ("codex", {"tool_name": "mcp__codex_apps__black_box_context__fetch_record"}),
+            ("claude", {"tool_name": "mcp__black-box__searchContext"}),
+            (
+                "antigravity",
+                {
+                    "tool_name": "call_mcp_tool",
+                    "tool_input": {
+                        "ServerName": "sba_agentic",
+                        "ToolName": "captureEvidence",
+                        "Arguments": {},
+                    },
+                },
+            ),
+            (
+                "antigravity",
+                {
+                    "toolCall": {
+                        "name": "call_mcp_tool",
+                        "args": {
+                            "ServerName": "sba-agentic",
+                            "ToolName": "recallContext",
+                            "Arguments": {},
+                        },
+                    }
+                },
+            ),
+        ]
+
+        def run(case):
+            durable, (source, fields) = case
+            return self.hook(
+                {
+                    "session_id": "self-response",
+                    "hook_event_name": "post-tool-use",
+                    "result": "fixture-only response",
+                    **fields,
+                },
+                server.origin,
+                source,
+                {"SBA_CAPTURE_DURABLE": durable},
+            )
+
+        with ThreadPoolExecutor(max_workers=4) as workers:
+            deliveries = [(durable, case) for durable in ("0", "1") for case in cases * 2]
+            for result in workers.map(run, deliveries):
+                self.assertEqual(result.returncode, 0)
+                self.assertEqual(result.stderr, "")
+        self.assertEqual(server.received, [])
+        self.assertFalse(self.directory.exists())
+
+    def test_self_mcp_filter_preserves_neighboring_tools_and_deliberate_repetitions(self):
+        server = self.server()
+        cases = [
+            ("PostToolUse", {"tool_name": "mcp__black-box-mirror__recallContext"}),
+            ("PostToolUse", {"tool_name": "mcp__other__recallContext"}),
+            (
+                "PostToolUse",
+                {"tool_name": "Bash", "tool_input": {"command": "mcp__sba-agentic__recallContext"}},
+            ),
+            (
+                "PostToolUse",
+                {
+                    "toolCall": {
+                        "name": "call_mcp_tool",
+                        "args": {
+                            "ServerName": "other",
+                            "ToolName": "recallContext",
+                            "Arguments": {"ServerName": "sba-agentic"},
+                        },
+                    }
+                },
+            ),
+            (
+                "PostToolUse",
+                {"tool_name": "Edit", "toolCall": {"name": "mcp__sba-agentic__recallContext"}},
+            ),
+            ("PreToolUse", {"tool_name": "mcp__sba_agentic__captureDecision"}),
+            ("Stop", {"tool_name": "mcp__sba-agentic__recallContext"}),
+        ]
+        for kind, fields in cases:
+            result = self.hook(
+                {"session_id": "fixture", "hook_event_name": kind, **fields},
+                server.origin,
+                "antigravity",
+            )
+            self.assertEqual(result.returncode, 0)
+        for _ in range(2):
+            self.hook(
+                {
+                    "session_id": "fixture",
+                    "hook_event_name": "Observation",
+                    "prompt": "same intentional capture",
+                },
+                server.origin,
+            )
+        events = [json.loads(raw)["event"] for _, raw in server.received]
+        self.assertEqual(
+            [e["eventType"] for e in events], [kind for kind, _ in cases] + ["Observation"] * 2
+        )
+        self.assertEqual(len(server.committed), len(events))
+
     def test_raw_hook_jq_input_never_uses_a_regular_temporary_file(self):
         real_jq = shutil.which("jq")
         wrapper = self.root / "bin"
