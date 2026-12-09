@@ -183,3 +183,53 @@ for (const width of [1440, 390]) {
     expect(Math.abs((await topRow(page)).y - savedTurn.y)).toBeLessThan(5);
   });
 }
+
+for (const width of [1440, 390]) {
+  test(`reading away from a deep link survives live appends at ${width}px`, async ({
+    page,
+    request,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const session = seedSession();
+    const targetId = session + "-15997";
+    await page.goto("/?view=browse&session=" + session + "&event=" + targetId + "&project=");
+    const pane = page.locator(".timeline-pane");
+    const target = pane.locator("#event-" + targetId);
+    await expect(target).toBeInViewport();
+    const loadOlder = page.getByRole("button", { name: "Load older events" });
+    await loadOlder.click();
+    await expect(page.getByRole("button", { name: "Loading older…" })).toHaveCount(0);
+    const firstTurn = page.getByRole("link", { name: "Turn 1: Prompt number 15901" });
+    await firstTurn.focus();
+    await page.keyboard.press("Enter");
+    const initial = pane.locator("#event-" + session + "-15901");
+    await expect(initial).toBeInViewport();
+    await expect(target).not.toBeInViewport();
+    const anchor = await topRow(page);
+    const response = page.waitForResponse((r) =>
+      r.url().includes("/api/sessions/" + session + "/transcript?"),
+    );
+    const append = await request.post("/api/events", {
+      data: {
+        source: "manual",
+        clientSessionId: session,
+        cwd: "/tmp/reader-fixture",
+        eventType: "AssistantMessage",
+        role: "assistant",
+        text: "A live update while reading away from a deep link",
+      },
+    });
+    expect(append.ok()).toBeTruthy();
+    expect((await response).ok()).toBeTruthy();
+    // Let the server response render and the virtualizer finish its scheduled scroll.
+    await page.evaluate(
+      () =>
+        new Promise<void>((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done())),
+        ),
+    );
+    await expect.poll(async () => (await topRow(page)).id).toBe(anchor.id);
+    expect(Math.abs((await topRow(page)).y - anchor.y)).toBeLessThan(5);
+    await expect(initial).toBeInViewport();
+  });
+}

@@ -134,6 +134,10 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
   const readerHumanOnly = () => humanOnly() && !revealLinkedSession();
   const live = useContext(LiveStoreContext);
   let transcriptGeneration = 0;
+  let readerInteraction = 0;
+  function interruptAnchorRestore() {
+    readerInteraction++;
+  }
   let timelinePane!: HTMLDivElement;
   const [virtualScroll, setVirtualScroll] = createSignal<ReaderScroll>();
   const [visibleTurn, setVisibleTurn] = createSignal("");
@@ -142,6 +146,7 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
   let readingPositions: Partial<Record<"turns" | "commands", { id: string; top: number }>> = {};
   function switchReaderMode(mode: "turns" | "commands") {
     if (mode === readerMode()) return;
+    interruptAnchorRestore();
     readingPositions[readerMode()] =
       (timelinePane && captureReaderAnchor(timelinePane)) || undefined;
     setActiveSearchTurnId("");
@@ -172,7 +177,6 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
   let detailsButton: HTMLButtonElement | undefined;
   let sessionSearch: HTMLInputElement | undefined;
   let readerHeading: HTMLHeadingElement | undefined;
-  let focusedExactTarget = "";
 
   onMount(() => {
     const update = () => {
@@ -666,40 +670,54 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
     ),
   );
 
+  const linkedTarget = createMemo(() => ({
+    sessionId: selectedId(),
+    eventId: props.targetEventId,
+  }));
+  let revealedTarget: ReturnType<typeof linkedTarget> | undefined;
   createEffect(() => {
-    const targetId = props.targetEventId;
-    if (commandsMode()) return;
-    if (!targetId) focusedExactTarget = "";
-    if (!targetId || transcript.loading || (compactReader() && (chooserVisible() || detailsOpen())))
+    const initialTarget = linkedTarget();
+    const id = initialTarget.eventId;
+    if (
+      !id ||
+      initialTarget === revealedTarget ||
+      commandsMode() ||
+      transcript.loading ||
+      (compactReader() && (chooserVisible() || detailsOpen()))
+    )
       return;
     const scroll = virtualScroll();
-    const index = readerRows().findIndex((row) =>
-      row.events.some((event) => event.id === targetId),
-    );
-    const exists = index >= 0;
-    if (!exists) return;
-    const focusTarget = () => {
-      const element = document.getElementById(`event-${targetId}`);
-      if (compactReader() && element) {
-        // Scroll the reader itself; scrolling every ancestor can hide the mobile app controls.
+    const index = readerRows().findIndex((row) => row.events.some((event) => event.id === id));
+    if (index < 0) return;
+    let active = true;
+    onCleanup(() => {
+      active = false;
+    });
+    const reveal = () => {
+      const element = document.getElementById(`event-${id}`);
+      if (!active || !element) return;
+      if (compactReader()) {
+        // Scroll only the reader so the mobile controls remain accessible.
         const pane = element.closest<HTMLElement>(".timeline-pane");
         if (pane) {
-          const target = element.getBoundingClientRect();
+          const rect = element.getBoundingClientRect();
           const bounds = pane.getBoundingClientRect();
           pane.scrollTop +=
-            target.top - bounds.top - Math.max(0, (pane.clientHeight - target.height) / 2);
+            rect.top - bounds.top - Math.max(0, (pane.clientHeight - rect.height) / 2);
         }
-        if (focusedExactTarget !== targetId) element.focus({ preventScroll: true });
-        focusedExactTarget = targetId;
-      } else element?.scrollIntoView?.({ block: "center" });
+        element.focus({ preventScroll: true });
+      } else element.scrollIntoView?.({ block: "center" });
+      // A live append must preserve where the reader went after following this link.
+      revealedTarget = initialTarget;
     };
     if (scroll) {
       scroll(index, "center");
-      requestAnimationFrame(focusTarget);
-    } else queueMicrotask(focusTarget);
+      requestAnimationFrame(reveal);
+    } else queueMicrotask(reveal);
   });
 
   function scrollToTurn(id: string, align: "start" | "center") {
+    interruptAnchorRestore();
     const scroll = virtualScroll();
     if (scroll) {
       const index = readerRows().findIndex((row) => row.turnId === id);
@@ -753,9 +771,10 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
   async function restoreReaderAnchor(anchor: { id: string; top: number }, active: () => boolean) {
     // Measured rows may have very different heights from their estimates. Retain the exact
     // reading line after the virtualizer lays out a prepended page and measures its neighbors.
+    const interaction = readerInteraction;
     for (let frame = 0; frame < 4 && active(); frame++) {
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-      if (!active()) return;
+      if (!active() || readerInteraction !== interaction) return;
       const element = document.getElementById(anchor.id);
       if (!element) {
         const index = commandsMode()
@@ -1204,6 +1223,9 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                 <div class="detail-body" classList={{ "detail-body--commands": commandsMode() }}>
                   <div
                     class="timeline-pane"
+                    onWheel={interruptAnchorRestore}
+                    onPointerDown={interruptAnchorRestore}
+                    onKeyDown={interruptAnchorRestore}
                     ref={timelinePane}
                     tabIndex={0}
                     aria-label="Session timeline"
