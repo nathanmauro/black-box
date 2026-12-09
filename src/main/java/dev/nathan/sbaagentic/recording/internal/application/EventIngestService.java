@@ -187,7 +187,7 @@ public class EventIngestService implements EventRecorder {
         return switch (normalizeEventType(eventType)) {
             case "userpromptsubmit", "beforesubmitprompt" -> "user";
             case "stop", "assistantmessage" -> text == null ? normalizedRole : "assistant";
-            case "pretooluse", "posttooluse" -> "tool";
+            case "pretooluse", "posttooluse", "posttoolusefailure" -> "tool";
             default -> normalizedRole;
         };
     }

@@ -103,7 +103,7 @@ EVENT_KEY="$(printf '%s' "$EVENT_TYPE" | LC_ALL=C tr A-Z a-z | LC_ALL=C tr -cd a
 TEXT_FILTER='
   def stringify: if type == "string" then . else tojson end;
   (.prompt // .last_assistant_message // .lastAssistantMessage // .message //
-    (if $eventKey == "posttooluse" then null
+    (if $eventKey == "posttooluse" or $eventKey == "posttoolusefailure" then null
      else .tool_response // .toolResponse // .tool_output // .toolOutput end) // "") | stringify'
 TEXT="$(jq_payload -r --arg eventKey "$EVENT_KEY" "$TEXT_FILTER")"
 ROLE="agent"
@@ -116,7 +116,7 @@ stop | assistantmessage | subagentstop)
         ROLE="assistant"
     fi
     ;;
-pretooluse | posttooluse)
+pretooluse | posttooluse | posttoolusefailure)
     ROLE="tool"
     ;;
 esac
@@ -174,11 +174,13 @@ def hook_extras($inputValue; $primary; $agy; $text):
      ((.key == "tool_response" or .key == "toolResponse" or .key == "tool_output" or
        .key == "toolOutput") and .value == $primary) or (.key as $key | $agy | has($key))) | not));
 def compact_post_tool($raw; $durable):
-  if $eventKey != "posttooluse" then . else
+  if $eventKey != "posttooluse" and $eventKey != "posttoolusefailure" then . else
     # The recorder trims characters through U+0020 and lowercases the source before persistence.
     ($source | gsub("^[\\x00-\\x20]+|[\\x00-\\x20]+$"; "") | ascii_downcase == "antigravity") as $antigravity |
     ($raw | first_output) as $primary |
-    (if $antigravity then ($raw | result_fields) else {} end) as $agy |
+    (if $antigravity then ($raw | result_fields)
+     elif $eventKey == "posttoolusefailure" then ($raw | with_entries(select(.key == "error")))
+     else {} end) as $agy |
     if $antigravity and ($raw.toolCall | type) == "object" then
       .toolInput = ([$raw.tool_input, $raw.toolInput, $raw.toolCall.args] | map(select(. != null)) | .[0]) |
       if ((.toolName // "") | test("^\\s*$")) and ($raw.toolCall.name | type) == "string"
