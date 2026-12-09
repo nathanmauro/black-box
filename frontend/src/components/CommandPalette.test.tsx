@@ -240,11 +240,15 @@ describe("CommandPalette", () => {
     });
     await waitFor(() => expect(search).toHaveBeenLastCalledWith("aside", 8, false));
     setHumanOnly(true);
-    await waitFor(() => expect(getSessions).toHaveBeenLastCalledWith(120, false, true));
+    await waitFor(() =>
+      expect(getSessions).toHaveBeenLastCalledWith(120, false, true, { includeSummary: false }),
+    );
     await waitFor(() => expect(search).toHaveBeenLastCalledWith("aside", 8, true));
     expect(screen.queryByRole("option", { name: /Focused session/ })).not.toBeInTheDocument();
     setHumanOnly(false);
-    await waitFor(() => expect(getSessions).toHaveBeenLastCalledWith(120, false, false));
+    await waitFor(() =>
+      expect(getSessions).toHaveBeenLastCalledWith(120, false, false, { includeSummary: false }),
+    );
   });
 
   it("offers Projects as a first-class navigation command", async () => {

@@ -279,7 +279,8 @@ class MemoryMcpToolsTest {
                 42,
                 null,
                 longText);
-        when(recordingCatalog.recentSessions(3, false, false)).thenReturn(List.of(session, session, session));
+        when(recordingCatalog.recentSessions(3, false, false, false)).thenReturn(List.of(session, session, session));
+        when(recordingCatalog.recentSessions(3, false, false, true)).thenReturn(List.of(session, session, session));
         when(recordingCatalog.findSessionById("session-id")).thenReturn(java.util.Optional.of(session));
         var index = callback("recentSessions").call("{}");
         assertThat(index.getBytes(java.nio.charset.StandardCharsets.UTF_8)).hasSizeLessThan(2400);
@@ -295,11 +296,11 @@ class MemoryMcpToolsTest {
 
     @Test
     void recentSessionsPassesHumanOnly() {
-        when(recordingCatalog.recentSessions(5, false, true)).thenReturn(List.of());
+        when(recordingCatalog.recentSessions(5, false, true, false)).thenReturn(List.of());
 
         callback("recentSessions").call("{\"limit\":5,\"humanOnly\":true}");
 
-        verify(recordingCatalog).recentSessions(5, false, true);
+        verify(recordingCatalog).recentSessions(5, false, true, false);
     }
 
     @Test
@@ -340,7 +341,6 @@ class MemoryMcpToolsTest {
     }
 
     static Stream<Arguments> decisionConfidence() {
-
         return Stream.of(
                 Arguments.of("Omitted confidence remains unknown", """
                     {"source":"claude","clientSessionId":"c1","repo":"/tmp/repo",
@@ -478,7 +478,6 @@ class MemoryMcpToolsTest {
     private ToolCallback callback(String name) {
         for (ToolCallback callback : tools.get()) {
             if (callback.getToolDefinition().name().equals(name)) {
-
                 return callback;
             }
         }
@@ -486,12 +485,10 @@ class MemoryMcpToolsTest {
     }
 
     private RecallResult recallResult(String result) throws Exception {
-
         return objectMapper.readValue(result, RecallResult.class);
     }
 
     private static RecalledItem item(String id, String headline, String rationale) {
-
         return new RecalledItem(
                 id,
                 "session-" + id,

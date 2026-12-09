@@ -110,7 +110,6 @@ public class EventController {
     public ResponseEntity<byte[]> retainedCommandOutput(@PathVariable String id) {
         var payload = repository.retainedCommandOutput(id);
         if (payload.isEmpty()) {
-
             return ResponseEntity.notFound()
                     .cacheControl(CacheControl.noStore())
                     .build();
@@ -133,8 +132,9 @@ public class EventController {
     public List<AgentSession> sessions(
             @RequestParam(defaultValue = "25") int limit,
             @RequestParam(defaultValue = "false") boolean includeChildren,
-            @RequestParam(defaultValue = "false") boolean humanOnly) {
-        return repository.recentSessions(safeLimit(limit), includeChildren, humanOnly);
+            @RequestParam(defaultValue = "false") boolean humanOnly,
+            @RequestParam(defaultValue = "true") boolean includeSummary) {
+        return repository.recentSessions(safeLimit(limit), includeChildren, humanOnly, includeSummary);
     }
 
     @GetMapping("/sessions/{sessionId}")

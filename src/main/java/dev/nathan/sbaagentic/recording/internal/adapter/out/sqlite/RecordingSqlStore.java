@@ -657,6 +657,13 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
     @Override
     @Transactional(readOnly = true)
     public List<AgentSession> recentSessions(int limit, boolean includeChildren, boolean humanOnly) {
+        return recentSessions(limit, includeChildren, humanOnly, true);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AgentSession> recentSessions(
+            int limit, boolean includeChildren, boolean humanOnly, boolean includeSummary) {
         // Parents-only is the default view everywhere (REST list, MCP recentSessions, CLI):
         // spawned_by children surface through their parent's links, not the flat rail.
         List<String> predicates = new ArrayList<>();
@@ -670,10 +677,11 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
 
         return jdbcTemplate.query(
                 """
-                        SELECT id, source, client_session_id, title, cwd, summary, started_at, last_seen_at, event_count, spawned_by,
+                        SELECT id, source, client_session_id, title, cwd, %s AS summary, started_at, last_seen_at, event_count, spawned_by,
                                    first_human_turn
                           FROM agent_sessions
-                        """ + filter
+                        """.formatted(includeSummary ? "summary" : "NULL")
+                        + filter
                         + """
                          ORDER BY %s
                          LIMIT ?

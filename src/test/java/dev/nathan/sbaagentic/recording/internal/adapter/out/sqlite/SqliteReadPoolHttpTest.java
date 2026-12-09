@@ -113,6 +113,36 @@ class SqliteReadPoolHttpTest {
         }
     }
 
+    @Test
+    void pickerProjectionPreservesSessionFiltersOrderAndExactDetail() throws Exception {
+        String session = captureSession("picker-projection");
+        String summary = "A long saved summary. ".repeat(6000);
+        jdbc.update("UPDATE agent_sessions SET summary = ? WHERE id = ?", summary, session);
+        String url = "/api/sessions?limit=250&includeChildren=true";
+        try (var heldWriter =
+                app.getBean("sqliteWriter", HikariDataSource.class).getConnection()) {
+            JsonNode full = http.getForObject(url, JsonNode.class);
+            JsonNode choices = http.getForObject(url + "&includeSummary=false", JsonNode.class);
+            assertThat(choices.size()).isEqualTo(full.size());
+            boolean found = false;
+            for (int i = 0; i < full.size(); i++) {
+                var record = full.get(i);
+                if (record.path("id").asText().equals(session)) {
+                    found = true;
+                    assertThat(record.path("summary").asText()).isEqualTo(summary);
+                }
+                var projected = (com.fasterxml.jackson.databind.node.ObjectNode) record.deepCopy();
+                projected.putNull("summary");
+                assertThat(choices.get(i)).isEqualTo(projected);
+            }
+            assertThat(found).isTrue();
+            assertThat(http.getForObject("/api/sessions/" + session, JsonNode.class)
+                            .path("summary")
+                            .asText())
+                    .isEqualTo(summary);
+        }
+    }
+
     private String captureSession(String clientId) {
         var capture = http.postForObject(
                 "/api/events",
