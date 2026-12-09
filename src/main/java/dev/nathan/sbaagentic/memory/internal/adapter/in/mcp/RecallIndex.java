@@ -60,7 +60,7 @@ record RecallIndex(
                     false,
                     notices,
                     omitted);
-            if (wireBytes(candidate) > MAX_BYTES) {
+            if (wireBytes(candidate) > MAX_BYTES - ReadReceipts.WIRE_RESERVE) {
                 hits.removeLast();
                 truncated = true;
                 break;

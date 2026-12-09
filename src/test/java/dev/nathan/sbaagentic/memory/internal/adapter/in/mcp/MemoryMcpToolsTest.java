@@ -26,6 +26,7 @@ import dev.nathan.sbaagentic.recording.RecordingCaptureOperations;
 import dev.nathan.sbaagentic.recording.RecordingCatalog;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -96,11 +97,21 @@ class MemoryMcpToolsTest {
         when(memoryRecall.recall(eq("sba-agentic"), eq(0), isNull(), eq(3)))
                 .thenReturn(new RecallResult("sba-agentic", 168, List.of("handoff"), items.size(), items, "hybrid"));
 
-        RecallResult result = recallResult(callback("recallContext").call("{\"repoOrTopic\":\"sba-agentic\"}"));
-
-        assertThat(result.truncated()).isTrue();
-        assertThat(result.count()).isLessThan(40);
-        assertThat(RecallResultClamp.cost(result)).isLessThanOrEqualTo(RecallResultClamp.DEFAULT_MAX_CHARS);
+        String reply = callback("recallContext").call("{\"repoOrTopic\":\"sba-agentic\"}");
+        var result = objectMapper.readTree(reply);
+        assertThat(result.path("truncated").asBoolean()).isTrue();
+        assertThat(result.path("count").asInt()).isLessThan(40);
+        assertThat(reply.getBytes(java.nio.charset.StandardCharsets.UTF_8)).hasSizeLessThanOrEqualTo(2400);
+        String conditional = objectMapper.writeValueAsString(Map.of(
+                "repoOrTopic",
+                "sba-agentic",
+                "ifUnchanged",
+                result.path("receipt").asText()));
+        assertThat(objectMapper
+                        .readTree(callback("recallContext").call(conditional))
+                        .path("mode")
+                        .asText())
+                .isEqualTo("unchanged");
     }
 
     @Test

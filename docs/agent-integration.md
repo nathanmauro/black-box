@@ -520,6 +520,12 @@ Pass `{"ids":["<event-id>","<other-id>"]}` to the same tool for the canonical re
 Fetch accepts up to five IDs from recall or search and returns up to 6,000 serialized UTF-8 bytes.
 It preserves first-requested order, lists missing IDs, and marks clipped text. An exact fetch
 also works for an older event outside the ranking window.
+
+Index and exact-fetch replies include a short-lived `receipt` within their byte budget. To
+repeat a request, include its receipt as `ifUnchanged`. For 60 seconds, an identical selection
+and response return `{"mode":"unchanged","receipt":"…"}`. The server rechecks current data each
+time. Changed results, expired receipts and server restarts return the current response in full.
+Each client sends its own receipt. A first read always gets the current items.
 Use `detail=full` to return the structured fields. Requests supplying the legacy `maxChars` or
 an exact UUID in `repoOrTopic` retain the detailed view. An explicit `detail=index` selects the
 index for an ID query. The REST recall response keeps its existing shape.
