@@ -933,3 +933,25 @@ Startup now upgrades saved-meld ownership on both database profiles to support e
 braids. See [saved braids and recovery boundaries](projectless-braids.md) before upgrading existing
 storage. Older binaries are unsupported after null-owned braid writes; use forward repair or an
 explicitly restored verified backup. This does not attach artifacts to projects or synchronize databases.
+
+## Optional full command output retention
+
+Full command JSON can be retained for newly recorded commands with
+`--sba.ingestion.command-retention.full.enabled=true`. The default is disabled.
+The recorder stores the already-redacted JSON alongside the new event in the same transaction.
+An exact event-ID lookup can return that JSON until it expires or is evicted. Replaying a capture
+preserves its original expiry.
+
+| Setting | Default and maximum | What it controls |
+| --- | --- | --- |
+| `sba.ingestion.command-retention.full.max-age` | 30 days (`30d`) | Time from retention until exact-ID lookup expires |
+| `sba.ingestion.command-retention.full.max-bytes` | 1,073,741,824 | Total UTF-8 bytes of retained JSON across all commands |
+
+The store evicts the oldest retained payloads first when a new one fits only after eviction.
+A single payload larger than the configured budget is skipped. Its receipt and earlier payloads
+are preserved. Database pages, indexes and the SQLite WAL have separate space requirements.
+
+Expired output becomes unavailable to lookups at its deadline. New writes, startup and an hourly
+sweep remove expired payload rows. A recorder that was offline performs cleanup when it starts.
+Turning retention off stops new full-output writes. Previously retained payloads continue to
+expire. The sweep operates on the optional payload store.
