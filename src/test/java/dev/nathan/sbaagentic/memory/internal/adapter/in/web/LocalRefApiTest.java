@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.nathan.sbaagentic.SbaAgenticApplication;
+import dev.nathan.sbaagentic.memory.internal.application.ReportedBroadcastActor;
 import dev.nathan.sbaagentic.memory.internal.application.port.LocalCommitReachability.Binding;
 import dev.nathan.sbaagentic.memory.internal.application.port.LocalRefProofs;
 import java.io.IOException;
@@ -77,7 +78,8 @@ class LocalRefApiTest {
             String id = created.get("id").asText();
             String version = created.get("updatedAt").asText();
             String base = ROOT + "/" + id + "/local-ref/";
-            Map<String, String> check = Map.of("expectedUpdatedAt", version);
+            Map<String, String> check =
+                    Map.of("expectedUpdatedAt", version, "source", "fixture", "clientSessionId", "private-checker");
             assertThat(post(a, base + "check", check, false).statusCode()).isEqualTo(401);
             assertThat(post(a, base + "check", check, true).statusCode()).isEqualTo(409);
             var armReply = arm(a, created, REF, source);
@@ -161,7 +163,8 @@ class LocalRefApiTest {
             var staleProof = store.find(old).orElseThrow();
             // A transaction failure after recording both facts must expose neither of them.
             new TransactionTemplate(first.getBean(PlatformTransactionManager.class)).executeWithoutResult(tx -> {
-                assertThat(store.closeIfOpen(staleProof, Optional.of(source), Instant.now())
+                assertThat(store.closeIfOpen(
+                                        staleProof, Optional.of(source), Instant.now(), ReportedBroadcastActor.UNKNOWN)
                                 .observedTip())
                         .isEqualTo(source);
                 tx.setRollbackOnly();
@@ -170,8 +173,8 @@ class LocalRefApiTest {
             var refresh = set(b, PROJECT, "version-race", "tentacle");
             assertThat(refresh.get("id")).isEqualTo(stale.get("id"));
             assertThat(refresh.get("updatedAt")).isNotEqualTo(stale.get("updatedAt"));
-            org.assertj.core.api.Assertions.assertThatThrownBy(
-                            () -> store.closeIfOpen(staleProof, Optional.of(source), Instant.now()))
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> store.closeIfOpen(
+                            staleProof, Optional.of(source), Instant.now(), ReportedBroadcastActor.UNKNOWN))
                     .hasMessageContaining("generation");
 
             git(repo, "update-ref", REF, other, baseline);
@@ -191,6 +194,22 @@ class LocalRefApiTest {
             assertThat(first.getBean(JdbcTemplate.class)
                             .queryForObject("SELECT cleared_by FROM project_broadcasts WHERE id = ?", String.class, id))
                     .isEqualTo("local-ref");
+            var retry = json(
+                    post(
+                            a,
+                            base + "check",
+                            Map.of("expectedUpdatedAt", version, "source", "other", "clientSessionId", "ignored"),
+                            true),
+                    200);
+            assertThat(retry.toString()).doesNotContain("private-checker", "ignored", "clearingSource");
+            assertThat(first.getBean(JdbcTemplate.class)
+                            .queryForMap(
+                                    "SELECT closure_method,clearing_source,clearing_client_session_id FROM"
+                                            + " project_broadcasts WHERE id=?",
+                                    id))
+                    .containsEntry("closure_method", "local-ref")
+                    .containsEntry("clearing_source", "fixture")
+                    .containsEntry("clearing_client_session_id", "private-checker");
             var reopened = set(b, PROJECT, "work", "tentacle");
             assertThat(reopened.get("id").asText()).isNotEqualTo(id);
             assertThat(arm(b, reopened, REF, source).statusCode()).isEqualTo(409);

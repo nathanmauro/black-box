@@ -199,9 +199,19 @@ CREATE TABLE IF NOT EXISTS project_broadcasts (
     follow_up_at TEXT,
     cleared_at TEXT,
     cleared_by TEXT,
-    clear_reason TEXT
+    clear_reason TEXT,
+    opening_source TEXT,
+    opening_client_session_id TEXT,
+    clearing_source TEXT,
+    clearing_client_session_id TEXT,
+    closure_method TEXT
 );
 ALTER TABLE project_broadcasts ADD COLUMN IF NOT EXISTS ttl_explicit BOOLEAN;
+ALTER TABLE project_broadcasts ADD COLUMN IF NOT EXISTS opening_source TEXT;
+ALTER TABLE project_broadcasts ADD COLUMN IF NOT EXISTS opening_client_session_id TEXT;
+ALTER TABLE project_broadcasts ADD COLUMN IF NOT EXISTS clearing_source TEXT;
+ALTER TABLE project_broadcasts ADD COLUMN IF NOT EXISTS clearing_client_session_id TEXT;
+ALTER TABLE project_broadcasts ADD COLUMN IF NOT EXISTS closure_method TEXT;
 
 -- Upsert identity: at most one uncleared broadcast per (project, key); cleared rows are history.
 CREATE UNIQUE INDEX IF NOT EXISTS ux_project_broadcasts_open_key

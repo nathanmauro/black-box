@@ -1,5 +1,6 @@
 package dev.nathan.sbaagentic.memory.internal.application.port;
 
+import dev.nathan.sbaagentic.memory.internal.application.ReportedBroadcastActor;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -26,14 +27,14 @@ public interface BroadcastStore {
      * Inserts the broadcast, or replaces the mutable fields of the uncleared row with the same
      * project scope and key. The existing row keeps its id and {@code createdAt}.
      */
-    StoredBroadcast upsert(StoredBroadcast candidate, List<String> projectScopes);
+    StoredBroadcast upsert(StoredBroadcast candidate, List<String> projectScopes, ReportedBroadcastActor opener);
 
     /** A key established before an alias merge keeps its stored scope and history. */
     String scopeForKey(List<String> projectScopes, String requested, String key);
 
     /** Clears the uncleared row for the scope and key; empty when nothing was open. */
     Optional<StoredBroadcast> clear(
-            String projectScope, String key, Instant clearedAt, String clearedBy, String reason);
+            String projectScope, String key, Instant clearedAt, ReportedBroadcastActor actor, String reason);
 
     Optional<StoredBroadcast> byId(String id);
 
@@ -41,7 +42,8 @@ public interface BroadcastStore {
     Optional<StoredBroadcast> renew(
             String id, Instant expected, Instant updatedAt, Instant expiresAt, Instant followUpAt);
 
-    Optional<StoredBroadcast> clearReviewed(String id, Instant expected, Instant now, String reason);
+    Optional<StoredBroadcast> clearReviewed(
+            String id, Instant expected, Instant now, String reason, ReportedBroadcastActor actor);
 
     /** The most recently cleared row for the scope and key, for idempotent clear responses. */
     Optional<StoredBroadcast> latestCleared(String projectScope, String key);

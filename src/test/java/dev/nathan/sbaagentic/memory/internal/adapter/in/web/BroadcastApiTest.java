@@ -35,6 +35,7 @@ import org.springframework.test.web.servlet.RequestBuilder;
         properties = {
             "sba.local-ai.enabled=false",
             "sba.elasticsearch.enabled=false",
+            "sba.judge.api-key=fixtureBroadcastActorCanary",
             "sba.memory.embedding.enabled=false"
         })
 @AutoConfigureMockMvc
@@ -48,6 +49,52 @@ class BroadcastApiTest {
 
     @Autowired
     ToolCallbackProvider callbacks;
+
+    @Test
+    void configuredActorValueIsRejectedAndPrivateReviewFieldsStayOffTheWire(@Autowired JdbcTemplate jdbc)
+            throws Exception {
+        String repo = uniqueRepo();
+        String secret = "fixtureBroadcastActorCanary";
+        String body = body(repo, "work", "tentacle", "Task");
+        mockMvc.perform(put("/api/broadcasts")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body.replace("s-1", secret)))
+                .andExpect(status().isBadRequest());
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM project_broadcasts WHERE project_scope=?", Integer.class, repo))
+                .isZero();
+        JsonNode row = json(mockMvc.perform(put("/api/broadcasts")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString());
+        Map<String, Object> review = new java.util.HashMap<>(Map.of(
+                "expectedUpdatedAt",
+                row.path("updatedAt").asText(),
+                "action",
+                "resolve",
+                "source",
+                "fixture",
+                "clientSessionId",
+                secret));
+        var path = "/api/broadcasts/" + row.path("id").asText() + "/review";
+        mockMvc.perform(post(path)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(review)))
+                .andExpect(status().isBadRequest());
+        review.put("clientSessionId", "private-review-session");
+        var reply = mockMvc.perform(post(path)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(review)))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        assertThat(reply)
+                .doesNotContain("private-review-session", "openingSource", "clearingClientSessionId", "closureMethod");
+    }
 
     @Test
     void sessionStartIsScopedAndSubagentsReceiveOnlyActiveHazards() throws Exception {

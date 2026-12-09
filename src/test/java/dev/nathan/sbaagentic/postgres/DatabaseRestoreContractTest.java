@@ -95,6 +95,7 @@ class DatabaseRestoreContractTest {
     void sqliteReadOnlyWalBackupRestoresEveryTableAndUsableConsumerState() throws Exception {
         Path directory = temporary.toRealPath();
         Database source = new Database(directory.resolve("source.sqlite"), null);
+        seedLegacyBroadcast(source);
         seedEmbeddingFailure(source);
         Fixture fixture;
         // Keep a connection open after stopping the app so committed WAL frames stay separate
@@ -162,6 +163,7 @@ class DatabaseRestoreContractTest {
                 created = true;
             }
             Fixture fixture;
+            seedLegacyBroadcast(database);
             seedEmbeddingFailure(database);
             try (App app = new App(database)) {
                 fixture = seed(app);
@@ -214,6 +216,30 @@ class DatabaseRestoreContractTest {
                     execute(connection, "DROP SCHEMA IF EXISTS " + database.schema() + " CASCADE");
                 }
             }
+        }
+    }
+
+    private static void seedLegacyBroadcast(Database database) throws Exception {
+        try (Connection connection = database.connect()) {
+            execute(connection, """
+                    CREATE TABLE project_broadcasts (id TEXT PRIMARY KEY, project_scope TEXT NOT NULL,
+                      broadcast_key TEXT NOT NULL, kind TEXT NOT NULL, message TEXT NOT NULL, severity TEXT NOT NULL,
+                      source TEXT NOT NULL, client_session_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+                      expires_at TEXT, follow_up_at TEXT, cleared_at TEXT, cleared_by TEXT, clear_reason TEXT)
+                    """);
+            execute(connection, """
+                    INSERT INTO project_broadcasts(id,project_scope,broadcast_key,kind,message,severity,source,
+                      client_session_id,created_at,updated_at,cleared_at,cleared_by)
+                    VALUES ('legacy-broadcast','/fixture/archive','old','tentacle','Historic','info','previous',
+                      'last-writer','2025-01-01T00:00:00.000Z','2025-01-01T00:00:00.000Z',
+                      '2025-01-02T00:00:00.000Z','unstructured:closer')
+                    """);
+            execute(connection, """
+                    INSERT INTO project_broadcasts(id,project_scope,broadcast_key,kind,message,severity,source,
+                      client_session_id,created_at,updated_at)
+                    VALUES ('legacy-open','/fixture/archive','open','tentacle','Historic','info','previous',
+                      'last-writer','2025-01-01T00:00:00.000Z','2025-01-01T00:00:00.000Z')
+                    """);
         }
     }
 
@@ -419,6 +445,76 @@ class DatabaseRestoreContractTest {
                         "savedFromPreview",
                         true));
         JdbcTemplate sql = app.context.getBean(JdbcTemplate.class);
+        assertThat(sql.queryForMap(
+                                "SELECT opening_source,opening_client_session_id,clearing_source,"
+                                        + "clearing_client_session_id,closure_method FROM project_broadcasts WHERE id='legacy-broadcast'")
+                        .values())
+                .containsOnlyNulls();
+        app.call(
+                "setBroadcast",
+                Map.of(
+                        "repo",
+                        "/fixture/archive",
+                        "key",
+                        "open",
+                        "kind",
+                        "tentacle",
+                        "message",
+                        "Refreshed",
+                        "source",
+                        "fixture",
+                        "clientSessionId",
+                        "post-upgrade-setter"));
+        app.post(
+                "/api/broadcasts/clear",
+                Map.of(
+                        "repo",
+                        "/fixture/archive",
+                        "key",
+                        "open",
+                        "source",
+                        "fixture",
+                        "clientSessionId",
+                        "post-upgrade-closer"));
+        assertThat(sql.queryForMap("SELECT opening_source,opening_client_session_id,clearing_client_session_id "
+                        + "FROM project_broadcasts WHERE id='legacy-open'"))
+                .containsEntry("opening_source", null)
+                .containsEntry("opening_client_session_id", null)
+                .containsEntry("clearing_client_session_id", "post-upgrade-closer");
+        app.call(
+                "setBroadcast",
+                Map.of(
+                        "repo",
+                        repo,
+                        "key",
+                        "restore-provenance",
+                        "kind",
+                        "tentacle",
+                        "message",
+                        "Fixture",
+                        "source",
+                        "fixture",
+                        "clientSessionId",
+                        "opening-session"));
+        app.post(
+                "/api/broadcasts/clear",
+                Map.of(
+                        "repo",
+                        repo,
+                        "key",
+                        "restore-provenance",
+                        "source",
+                        "fixture",
+                        "clientSessionId",
+                        "closing-session"));
+        assertThat(
+                        sql.queryForMap(
+                                "SELECT opening_source,opening_client_session_id,clearing_source,"
+                                        + "clearing_client_session_id,closure_method FROM project_broadcasts WHERE broadcast_key='restore-provenance'"))
+                .containsEntry("opening_client_session_id", "opening-session")
+                .containsEntry("clearing_client_session_id", "closing-session")
+                .containsEntry("closure_method", "requested");
+
         var legacy = app.post(
                 "/api/events",
                 Map.of(

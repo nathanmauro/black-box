@@ -3,6 +3,7 @@ package dev.nathan.sbaagentic.memory.internal.adapter.out.sqlite;
 import static dev.nathan.sbaagentic.memory.internal.adapter.out.sqlite.BroadcastSqlStore.format;
 
 import dev.nathan.sbaagentic.memory.BroadcastChanged;
+import dev.nathan.sbaagentic.memory.internal.application.ReportedBroadcastActor;
 import dev.nathan.sbaagentic.memory.internal.application.port.LocalCommitReachability.Armed;
 import dev.nathan.sbaagentic.memory.internal.application.port.LocalCommitReachability.Binding;
 import dev.nathan.sbaagentic.memory.internal.application.port.LocalCommitReachability.Unavailable;
@@ -118,7 +119,7 @@ public class LocalRefSqlStore implements LocalRefProofs {
 
     @Override
     @Transactional
-    public Entry closeIfOpen(Entry original, Optional<String> observedTip, Instant now) {
+    public Entry closeIfOpen(Entry original, Optional<String> observedTip, Instant now, ReportedBroadcastActor actor) {
         Binding b = original.armed().binding();
         Row row = lock(b);
         Entry stored = find(b).orElseThrow(() -> new Unavailable("The armed condition is unavailable."));
@@ -132,14 +133,23 @@ public class LocalRefSqlStore implements LocalRefProofs {
         if (observedTip.isEmpty()) {
             return stored;
         }
-        int closed = jdbc.update("""
-            UPDATE project_broadcasts SET cleared_at = ?, cleared_by = 'local-ref', clear_reason = 'Pinned commit reached local ref'
+        Instant resolvedAt = now.isBefore(b.version()) ? b.version() : now;
+        int closed = jdbc.update(
+                """
+            UPDATE project_broadcasts SET cleared_at = ?, cleared_by = 'local-ref', clear_reason = 'Pinned commit reached local ref',
+                   clearing_source = ?, clearing_client_session_id = ?, closure_method = 'local-ref'
              WHERE id = ? AND project_scope = ? AND updated_at = ? AND kind = 'tentacle' AND cleared_at IS NULL
-            """, format(now), b.broadcastId(), b.project(), format(b.version()));
+            """,
+                format(resolvedAt),
+                actor.source(),
+                actor.clientSessionId(),
+                b.broadcastId(),
+                b.project(),
+                format(b.version()));
         int proved = jdbc.update("""
             UPDATE broadcast_local_ref_proofs SET observed_tip = ?, resolved_at = ?
              WHERE broadcast_id = ? AND broadcast_version = ? AND observed_tip IS NULL
-            """, observedTip.get(), format(now), b.broadcastId(), format(b.version()));
+            """, observedTip.get(), format(resolvedAt), b.broadcastId(), format(b.version()));
         if (closed != 1 || proved != 1) {
             throw new Unavailable("The tentacle could not be resolved at its armed version.");
         }

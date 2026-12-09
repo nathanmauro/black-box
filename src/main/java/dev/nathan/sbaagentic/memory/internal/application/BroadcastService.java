@@ -11,6 +11,7 @@ import dev.nathan.sbaagentic.memory.internal.domain.BroadcastSeverity;
 import dev.nathan.sbaagentic.memory.internal.domain.SessionStartState;
 import dev.nathan.sbaagentic.project.ProjectKey;
 import dev.nathan.sbaagentic.recording.BranchHandoffs;
+import dev.nathan.sbaagentic.recording.IngestionRedactor;
 import dev.nathan.sbaagentic.recording.ProjectScopeResolver;
 import java.time.Clock;
 import java.time.DateTimeException;
@@ -50,11 +51,10 @@ public class BroadcastService implements RecallBroadcastSource {
     static final int DEFAULT_LIST_LIMIT = 50;
     static final int MAX_LIST_LIMIT = 200;
 
-    private static final int MAX_SOURCE_CHARS = 40;
-    private static final int MAX_SESSION_CHARS = 200;
     private static final int MAX_REASON_CHARS = 500;
     private static final Pattern KEY = Pattern.compile("[a-z0-9][a-z0-9._:-]{0,79}");
 
+    private final IngestionRedactor redactor;
     private final BroadcastStore store;
     private final BranchHandoffs handoffs;
     private final ProjectScopeResolver projects;
@@ -66,7 +66,9 @@ public class BroadcastService implements RecallBroadcastSource {
             ProjectScopeResolver projects,
             BranchHandoffs handoffs,
             Clock clock,
-            ApplicationEventPublisher events) {
+            ApplicationEventPublisher events,
+            IngestionRedactor redactor) {
+        this.redactor = redactor;
         this.handoffs = handoffs;
         this.store = store;
         this.projects = projects;
@@ -86,6 +88,7 @@ public class BroadcastService implements RecallBroadcastSource {
         Instant followUp = followUpAt(command.followUpAt());
         List<String> scopes = requiredScopes(command.repo());
         String key = key(command.key());
+        var opener = ReportedBroadcastActor.read(command.source(), command.clientSessionId(), redactor);
         StoredBroadcast candidate = new StoredBroadcast(
                 UUID.randomUUID().toString(),
                 store.scopeForKey(scopes, ProjectKey.of(command.repo()).value(), key),
@@ -93,8 +96,8 @@ public class BroadcastService implements RecallBroadcastSource {
                 kind.wireName(),
                 message(command.message()),
                 severity.wireName(),
-                source(command.source()),
-                bounded(command.clientSessionId(), MAX_SESSION_CHARS, "clientSessionId"),
+                opener.displaySource(),
+                opener.clientSessionId(),
                 now,
                 now,
                 expiresAt(kind, command.ttlHours(), followUp, now),
@@ -104,7 +107,7 @@ public class BroadcastService implements RecallBroadcastSource {
                 null,
                 null);
 
-        ProjectBroadcast saved = view(store.upsert(candidate, scopes), now, defaultStaleAfter());
+        ProjectBroadcast saved = view(store.upsert(candidate, scopes, opener), now, defaultStaleAfter());
         announce(saved, BroadcastChanged.CHANGE_SET);
 
         return saved;
@@ -119,10 +122,10 @@ public class BroadcastService implements RecallBroadcastSource {
         List<String> scopes = requiredScopes(command.repo());
         String key = key(command.key());
         String scope = store.scopeForKey(scopes, ProjectKey.of(command.repo()).value(), key);
-        String clearedBy = clearedBy(command.source(), command.clientSessionId());
+        var actor = ReportedBroadcastActor.read(command.source(), command.clientSessionId(), redactor);
         String reason = bounded(command.reason(), MAX_REASON_CHARS, "reason");
 
-        var closed = store.clear(scope, key, now, clearedBy, reason);
+        var closed = store.clear(scope, key, now, actor, reason);
         if (closed.isPresent()) {
             ProjectBroadcast cleared = view(closed.get(), now, defaultStaleAfter());
             announce(cleared, BroadcastChanged.CHANGE_CLEARED);
@@ -141,6 +144,12 @@ public class BroadcastService implements RecallBroadcastSource {
     /** Reviews one displayed revision without reopening a cleared row or replacing an agent's message. */
     @Transactional
     public Optional<ProjectBroadcast> review(String id, Instant expected, String action) {
+        return review(id, expected, action, null, null);
+    }
+
+    @Transactional
+    public Optional<ProjectBroadcast> review(
+            String id, Instant expected, String action, String source, String session) {
         if (expected == null || action == null) {
             throw new IllegalArgumentException("expectedUpdatedAt and action are required.");
         }
@@ -148,11 +157,12 @@ public class BroadcastService implements RecallBroadcastSource {
             return Optional.empty();
         }
         Instant now = now();
+        var actor = ReportedBroadcastActor.read(source, session, redactor);
         Optional<StoredBroadcast> changed =
                 switch (action) {
                     case "renew" -> renew(id, expected, now);
-                    case "resolve" -> store.clearReviewed(id, expected, now, "resolved");
-                    case "abandon" -> store.clearReviewed(id, expected, now, "abandoned");
+                    case "resolve" -> store.clearReviewed(id, expected, now, "resolved", actor);
+                    case "abandon" -> store.clearReviewed(id, expected, now, "abandoned", actor);
                     default -> throw new IllegalArgumentException("action must be renew, resolve, or abandon.");
                 };
 
@@ -373,19 +383,6 @@ public class BroadcastService implements RecallBroadcastSource {
         }
 
         return stripped;
-    }
-
-    private static String source(String value) {
-        String normalized =
-                value == null || value.isBlank() ? "manual" : value.strip().toLowerCase(Locale.ROOT);
-
-        return bounded(normalized, MAX_SOURCE_CHARS, "source");
-    }
-
-    private static String clearedBy(String source, String clientSessionId) {
-        String session = bounded(clientSessionId, MAX_SESSION_CHARS, "clientSessionId");
-
-        return session == null ? source(source) : source(source) + ":" + session;
     }
 
     private static String bounded(String value, int maxChars, String field) {

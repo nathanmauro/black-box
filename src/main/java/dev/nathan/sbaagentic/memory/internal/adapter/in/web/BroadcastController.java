@@ -84,12 +84,12 @@ public class BroadcastController {
         return broadcasts.clear(request.toCommand());
     }
 
-    public record Review(String action, Instant expectedUpdatedAt) {}
+    public record Review(String action, Instant expectedUpdatedAt, String source, String clientSessionId) {}
 
     @PostMapping("/{id}/review")
     public ProjectBroadcast review(@PathVariable String id, @RequestBody Review request) {
         return broadcasts
-                .review(id, request.expectedUpdatedAt(), request.action())
+                .review(id, request.expectedUpdatedAt(), request.action(), request.source(), request.clientSessionId())
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.CONFLICT, "This broadcast changed or was cleared. Refresh before reviewing it."));
     }

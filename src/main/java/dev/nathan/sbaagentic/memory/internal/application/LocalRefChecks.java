@@ -54,7 +54,8 @@ public class LocalRefChecks {
         return proofs.armIfOpen(git.arm(binding, ref, source));
     }
 
-    public Entry check(String id, Instant version) {
+    public Entry check(String id, Instant version, String source, String session) {
+        var actor = ReportedBroadcastActor.read(source, session, redactor);
         var row = generation(id, version);
         Binding binding = new Binding(id, version, row.projectScope());
         Entry entry = proofs.find(binding).orElseThrow(() -> new Unavailable("This version has no armed condition."));
@@ -66,7 +67,7 @@ public class LocalRefChecks {
         }
 
         // Git runs outside both database write transactions. The final CAS rechecks the generation.
-        return proofs.closeIfOpen(entry, git.observedTip(binding, entry.armed()), clock.instant());
+        return proofs.closeIfOpen(entry, git.observedTip(binding, entry.armed()), clock.instant(), actor);
     }
 
     private BroadcastStore.StoredBroadcast generation(String id, Instant version) {

@@ -164,6 +164,18 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
         if (!broadcastColumns.isEmpty() && !broadcastColumns.contains("ttl_explicit")) {
             jdbcTemplate.execute("ALTER TABLE project_broadcasts ADD COLUMN ttl_explicit BOOLEAN");
         }
+        if (!broadcastColumns.isEmpty()) {
+            for (String field : List.of(
+                    "opening_source",
+                    "opening_client_session_id",
+                    "clearing_source",
+                    "clearing_client_session_id",
+                    "closure_method")) {
+                if (!broadcastColumns.contains(field)) {
+                    jdbcTemplate.execute("ALTER TABLE project_broadcasts ADD COLUMN " + field + " TEXT");
+                }
+            }
+        }
         List<Map<String, Object>> columns = jdbcTemplate.queryForList("PRAGMA table_info(agent_sessions)");
         if (columns.isEmpty()) {
             return;
