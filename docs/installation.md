@@ -7,15 +7,14 @@ This guide covers three ways to get it running, platform support, and what data 
 
 ## Choose a path
 
-| Path                                    | Use it when                                                                    | Needs                                                             |
-| --------------------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
-| [Release JAR](#run-the-release-jar)     | You want the last published build without cloning the repository               | Java 21+                                                          |
-| [Source build](#build-from-source)      | You want the current `main` branch, the hook scripts, or the service templates | Java 21+, Maven 3.9+, Git                                         |
-| [Isolated demo](#try-the-isolated-demo) | You want to see capture and recall work before connecting a real agent         | Source checkout, Java 21+, Maven 3.9+, Bash, `curl`, `jq`, `lsof` |
+| Path                                    | Use it when                                                                    | Needs                                                         |
+| --------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| [Release JAR](#run-the-release-jar)     | You want the last published build without cloning the repository               | Java 21+                                                      |
+| [Source build](#build-from-source)      | You want the current `main` branch, the hook scripts, or the service templates | JDK 21+, Git, `curl`, `unzip`                                 |
+| [Isolated demo](#try-the-isolated-demo) | You want to see capture and recall work before connecting a real agent         | Source checkout, JDK 21+, Bash, `curl`, `unzip`, `jq`, `lsof` |
 
 The `0.3.0` build packages `target/black-box-0.3.0.jar` ([v0.3.0 release notes](releases/v0.3.0.md)).
-The earlier published [v0.2.0](releases/v0.2.0.md) JAR (`sba-agentic-0.2.0.jar`, 2026-09-20) predates
-the task-board retirement and later UI/recall changes. The README screenshots reflect `0.3.0` / `main`.
+For upgrades from v0.2.0, see [board retirement and upgrade notes](board-retirement.md).
 
 Node.js is not needed to run Black Box. The built UI is committed and packaged into the JAR; Node is
 only for working on the frontend itself (see [frontend standards](frontend-standards.md)).
@@ -41,8 +40,8 @@ locking, which Windows Python does not provide.
 ## Run the release JAR
 
 Download `black-box-0.3.0.jar` and `SHA256SUMS` from the
-[v0.3.0 release](https://github.com/nathanmauro/black-box/releases/tag/v0.3.0) (or `sba-agentic-0.2.0.jar`
-for v0.2.0) into one directory, then verify and start it:
+[v0.3.0 release](https://github.com/nathanmauro/black-box/releases/tag/v0.3.0) into one directory,
+then verify and start it:
 
 ```bash
 shasum -a 256 -c SHA256SUMS        # macOS; on Linux use: sha256sum -c SHA256SUMS
@@ -76,7 +75,7 @@ java -jar .\black-box-0.3.0.jar --spring.profiles.active=offline
 ```bash
 git clone https://github.com/nathanmauro/black-box.git
 cd black-box
-mvn -q -DskipTests package
+./mvnw -q -DskipTests package
 java -jar target/black-box-0.3.0.jar --spring.profiles.active=offline
 ```
 
@@ -87,7 +86,7 @@ model calls, memory/Ask embeddings, Elasticsearch, and continuation synthesis in
 `SBA_MEMORY_EMBEDDING_ENABLED=false`, `SBA_ASK_EMBEDDING_ENABLED=false`, and
 `SBA_ELASTICSEARCH_ENABLED=false`).
 
-Run `mvn test` for the backend suite. Never run `mvn package` in a checkout whose JAR a running
+Run `./mvnw test` for the backend suite. Never run `./mvnw package` in a checkout whose JAR a running
 service is using: packaging replaces the file under the live process.
 [Operations](operations.md#run-as-a-service) explains how to run and update a service safely.
 

@@ -184,13 +184,13 @@
                                 <id>install-node-and-npm</id>
                                 <goals><goal>install-node-and-npm</goal></goals>
                                 <phase>generate-resources</phase>
-                                <configuration><nodeVersion>v22.12.0</nodeVersion></configuration>
+                                <configuration><nodeVersion>v22.23.5</nodeVersion></configuration>
                             </execution>
                             <execution>
-                                <id>npm-install</id>
+                                <id>npm-ci</id>
                                 <goals><goal>npm</goal></goals>
                                 <phase>generate-resources</phase>
-                                <configuration><arguments>install</arguments></configuration>
+                                <configuration><arguments>ci</arguments></configuration>
                             </execution>
                             <execution>
                                 <id>npm-build</id>

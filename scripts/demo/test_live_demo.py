@@ -2,13 +2,12 @@
 
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
 import zipfile
-
+from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "live-demo.sh"
 SEED = Path(__file__).resolve().parent / "live-demo-seed.json"
@@ -45,7 +44,7 @@ class LiveDemoGuardTest(unittest.TestCase):
         )
         self.executable("curl", "#!/bin/sh\nexit 7\n")
         self.executable("lsof", "#!/bin/sh\nexit 1\n")
-        self.executable("mvn", f'#!/bin/sh\necho "$@" > {self.mvn_record}\nexit 1\n')
+        self.executable(self.repo / "mvnw", f'#!/bin/sh\necho "$@" > {self.mvn_record}\nexit 1\n')
         self.env = dict(
             os.environ,
             PATH=f"{self.bin}:{os.environ['PATH']}",
@@ -132,7 +131,10 @@ class LiveDemoGuardTest(unittest.TestCase):
         result = self.run_demo()
 
         self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(self.mvn_record.read_text().split(), ["-q", "-DskipTests", "package"])
+        self.assertEqual(
+            self.mvn_record.read_text().split(),
+            ["-f", str(self.repo / "pom.xml"), "-q", "-DskipTests", "package"],
+        )
         self.assertTrue(older.exists())
 
     def test_refuses_to_rebuild_a_jar_held_by_a_process(self):

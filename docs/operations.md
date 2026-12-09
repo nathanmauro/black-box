@@ -12,9 +12,9 @@ platform supports.
 Discover the JAR's commands without starting the application:
 
 ```bash
-java -jar target/sba-agentic-0.2.0.jar --help
-java -jar target/sba-agentic-0.2.0.jar ingest --help
-java -jar target/sba-agentic-0.2.0.jar help search
+java -jar target/black-box-0.3.0.jar --help
+java -jar target/black-box-0.3.0.jar ingest --help
+java -jar target/black-box-0.3.0.jar help search
 ```
 
 Top-level `-h` and `help`, and a known command followed by `-h`, also print help and exit
@@ -115,7 +115,7 @@ files and external commands referenced by the installation are not fingerprinted
 For a reviewed build made in an isolated checkout, use its absolute canonical path:
 
 ```bash
-./scripts/deploy-local.sh --prebuilt-jar /path/to/isolated-build/target/sba-agentic-0.2.0.jar
+./scripts/deploy-local.sh --prebuilt-jar /path/to/isolated-build/target/black-box-0.3.0.jar
 ```
 
 Prebuilt mode never runs Maven. Without `--prebuilt-jar`, deployment clean-builds the frontend and
@@ -224,7 +224,7 @@ The same relative-command consideration applies to the launchd template.
 Build from a checkout whose JAR is not serving a running process:
 
 ```bash
-mvn clean -DskipTests package
+./mvnw clean -DskipTests package
 docker build -t black-box .
 docker run --rm -p 127.0.0.1:8766:8766 -v black-box-data:/data black-box
 ```

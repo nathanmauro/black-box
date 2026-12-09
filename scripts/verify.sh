@@ -17,11 +17,17 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 RUN_E2E=false
 for arg in "$@"; do
-  case "$arg" in
+    case "$arg" in
     --e2e) RUN_E2E=true ;;
-    -h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) echo "unknown argument: $arg" >&2; exit 2 ;;
-  esac
+    -h | --help)
+        sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
+        exit 0
+        ;;
+    *)
+        echo "unknown argument: $arg" >&2
+        exit 2
+        ;;
+    esac
 done
 
 step() { printf '\n==> %s\n' "$*"; }
@@ -50,8 +56,8 @@ python3 -B -m unittest discover -s scripts/storage -p 'test_*.py'
 step "Demo launcher isolation (no service or model calls)"
 python3 -B -m unittest discover -s scripts/demo -p 'test_*.py'
 
-step "Java suite: mvn -B -q test"
-mvn -B -q test
+step "Java suite: ./mvnw -B -q test"
+./mvnw -B -q test
 
 step "Frontend: eslint"
 (cd frontend && npm run lint --silent)
@@ -66,8 +72,8 @@ step "Frontend: vitest"
 (cd frontend && npm test --silent)
 
 if [ "$RUN_E2E" = true ]; then
-  step "Frontend: Playwright e2e (packages a jar)"
-  (cd frontend && npm run e2e)
+    step "Frontend: Playwright e2e (packages a jar)"
+    (cd frontend && npm run e2e)
 fi
 
 step "verify.sh passed"

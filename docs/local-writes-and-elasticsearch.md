@@ -86,7 +86,7 @@ Start the app with Elasticsearch indexing enabled:
 SBA_ELASTICSEARCH_ENABLED=true \
 SBA_ELASTICSEARCH_URL=http://localhost:9200 \
 SBA_ELASTICSEARCH_INDEX=sba-agentic-events \
-mvn spring-boot:run
+./mvnw spring-boot:run
 ```
 
 Check app status:
@@ -128,7 +128,7 @@ curl -fsS -H 'Content-Type: application/json' \
 CLI write:
 
 ```bash
-java -jar target/sba-agentic-0.2.0.jar ingest \
+java -jar target/black-box-0.3.0.jar ingest \
   --source=manual \
   --session=test \
   --type=ManualCapture \

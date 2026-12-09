@@ -47,8 +47,8 @@ ensure_jar() {
       printf 'Error: a running process holds %s; build from an isolated checkout instead.\n' "$expected" >&2
       exit 1
     fi
-    printf 'Building Black Box jar (mvn -q -DskipTests package)...\n' >&2
-    (cd "$PROJECT_DIR" && mvn -q -DskipTests package)
+    printf 'Building Black Box jar (./mvnw -q -DskipTests package)...\n' >&2
+    "$PROJECT_DIR/mvnw" -f "$PROJECT_DIR/pom.xml" -q -DskipTests package >&2
     jar="$(find_jar)"
   fi
   if [[ -z "$jar" || ! -f "$jar" ]]; then
@@ -84,60 +84,60 @@ EOF
 
 cmd="${1:-help}"
 case "$cmd" in
-  -h|--help|help)
-    if [[ $# -gt 1 ]]; then
-      JAR="$(ensure_jar)"
-      exec java -jar "$JAR" "$@"
-    fi
-    usage
-    exit 0
-    ;;
-  demo)
-    shift
-    exec "${PROJECT_DIR}/scripts/quickstart.sh" "$@"
-    ;;
-  start)
-    shift
-    offline=0
-    port="${SBA_PORT:-8766}"
-    pass_args=()
-    for arg in "$@"; do
-      case "$arg" in
-        --offline)
-          offline=1
-          ;;
-        --port=*)
-          port="${arg#--port=}"
-          ;;
-        *)
-          pass_args+=("$arg")
-          ;;
-      esac
-    done
-    JAR="$(ensure_jar)"
-    if [[ "$offline" -eq 1 ]]; then
-      exec java -jar "$JAR" --spring.profiles.active=offline --server.port="$port" "${pass_args[@]+"${pass_args[@]}"}"
-    else
-      exec java -jar "$JAR" --server.port="$port" "${pass_args[@]+"${pass_args[@]}"}"
-    fi
-    ;;
-  status)
-    shift
-    url="${SBA_AGENTIC_URL:-http://127.0.0.1:8766}"
-    for arg in "$@"; do
-      case "$arg" in
-        --url=*) url="${arg#--url=}" ;;
-      esac
-    done
-    if command -v jq >/dev/null 2>&1; then
-      curl -fsS "${url%/}/api/status" | jq .
-    else
-      curl -fsS "${url%/}/api/status"
-      printf '\n'
-    fi
-    ;;
-  *)
+-h | --help | help)
+  if [[ $# -gt 1 ]]; then
     JAR="$(ensure_jar)"
     exec java -jar "$JAR" "$@"
-    ;;
+  fi
+  usage
+  exit 0
+  ;;
+demo)
+  shift
+  exec "${PROJECT_DIR}/scripts/quickstart.sh" "$@"
+  ;;
+start)
+  shift
+  offline=0
+  port="${SBA_PORT:-8766}"
+  pass_args=()
+  for arg in "$@"; do
+    case "$arg" in
+    --offline)
+      offline=1
+      ;;
+    --port=*)
+      port="${arg#--port=}"
+      ;;
+    *)
+      pass_args+=("$arg")
+      ;;
+    esac
+  done
+  JAR="$(ensure_jar)"
+  if [[ "$offline" -eq 1 ]]; then
+    exec java -jar "$JAR" --spring.profiles.active=offline --server.port="$port" "${pass_args[@]+"${pass_args[@]}"}"
+  else
+    exec java -jar "$JAR" --server.port="$port" "${pass_args[@]+"${pass_args[@]}"}"
+  fi
+  ;;
+status)
+  shift
+  url="${SBA_AGENTIC_URL:-http://127.0.0.1:8766}"
+  for arg in "$@"; do
+    case "$arg" in
+    --url=*) url="${arg#--url=}" ;;
+    esac
+  done
+  if command -v jq >/dev/null 2>&1; then
+    curl -fsS "${url%/}/api/status" | jq .
+  else
+    curl -fsS "${url%/}/api/status"
+    printf '\n'
+  fi
+  ;;
+*)
+  JAR="$(ensure_jar)"
+  exec java -jar "$JAR" "$@"
+  ;;
 esac

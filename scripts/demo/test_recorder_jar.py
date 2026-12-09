@@ -2,13 +2,12 @@
 
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
 import zipfile
-
+from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 HELPER = SCRIPTS / "demo/recorder-jar.sh"
@@ -44,7 +43,7 @@ class RecorderJarTest(unittest.TestCase):
         self.bin.mkdir()
         # A real `mvn clean` deletes target/, so the fake does too.
         self.executable(
-            "mvn",
+            self.repo / "mvnw",
             '#!/bin/sh\nif [ "$1" = "-v" ]; then echo "Apache Maven 3.9.9"; exit 0; fi\n'
             f'echo "$@" >> {self.maven_record}\n'
             f'case " $* " in *" clean "*) rm -rf {self.repo}/target;; esac\nexit 1\n',
@@ -108,7 +107,10 @@ class RecorderJarTest(unittest.TestCase):
 
                 self.run_launcher(name)
 
-                self.assertEqual(self.maven_record.read_text().split(), ["-q", "-DskipTests", "package"])
+                self.assertEqual(
+                    self.maven_record.read_text().split(),
+                    ["-f", str(self.repo / "pom.xml"), "-q", "-DskipTests", "package"],
+                )
                 self.assertTrue(older.exists(), "the build deleted the older jar")
 
     def test_a_current_older_jar_never_stands_in_for_the_project_jar(self):
@@ -119,7 +121,10 @@ class RecorderJarTest(unittest.TestCase):
 
                 self.run_launcher(name)
 
-                self.assertEqual(self.maven_record.read_text().split(), ["-q", "-DskipTests", "package"])
+                self.assertEqual(
+                    self.maven_record.read_text().split(),
+                    ["-f", str(self.repo / "pom.xml"), "-q", "-DskipTests", "package"],
+                )
 
     def test_refuses_to_rebuild_a_jar_held_by_a_process(self):
         for name in LAUNCHERS:
