@@ -12,6 +12,7 @@ import java.util.TreeMap;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Database file sizes, PRAGMA readings, and per-table row counts. Every statement is a read: no
@@ -50,6 +51,7 @@ public class StorageFootprintRepository implements StorageInspector {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public String latestLinkCreatedAt() {
 
         // Canonical UTC instants have variable fractional precision. Strip Z before sorting.
@@ -57,6 +59,7 @@ public class StorageFootprintRepository implements StorageInspector {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public long databaseBytes() {
         String sql = sqlite
                 ? "SELECT page_count * page_size FROM pragma_page_count, pragma_page_size"
