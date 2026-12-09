@@ -4,7 +4,11 @@ package dev.nathan.sbaagentic.recording;
 public interface RecordingDiagnostics {
 
     /** Compares the FTS5 index with the canonical event table. Never repairs anything. */
-    FullTextIndexStatus fullTextIndex();
+    default FullTextIndexStatus fullTextIndex() {
+        return fullTextIndex(false);
+    }
+
+    FullTextIndexStatus fullTextIndex(boolean verifyIndexBindings);
 
     RedactionStatistics redaction();
 }

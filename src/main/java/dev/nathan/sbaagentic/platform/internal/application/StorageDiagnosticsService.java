@@ -31,13 +31,12 @@ public class StorageDiagnosticsService {
         this.clock = clock;
     }
 
-    public StorageDiagnostics snapshot(boolean verifyChecksums) {
-
+    public StorageDiagnostics snapshot(boolean verifyChecksums, boolean verifyIndexBindings) {
         return new StorageDiagnostics(
                 clock.instant(),
                 storage.footprint(),
                 storage.tableRows(),
-                new Indexes(recording.fullTextIndex(), memory.embeddingIndex()),
+                new Indexes(recording.fullTextIndex(verifyIndexBindings), memory.embeddingIndex()),
                 recording.redaction(),
                 backups.inspect(verifyChecksums));
     }

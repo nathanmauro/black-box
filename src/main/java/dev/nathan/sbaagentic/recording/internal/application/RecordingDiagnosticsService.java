@@ -18,14 +18,12 @@ public class RecordingDiagnosticsService implements RecordingDiagnostics {
     }
 
     @Override
-    public FullTextIndexStatus fullTextIndex() {
-
-        return fullTextIndex.inspect();
+    public FullTextIndexStatus fullTextIndex(boolean verifyIndexBindings) {
+        return fullTextIndex.inspect(verifyIndexBindings);
     }
 
     @Override
     public RedactionStatistics redaction() {
-
         return redaction.statistics();
     }
 }

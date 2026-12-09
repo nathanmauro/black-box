@@ -51,7 +51,6 @@ import org.springframework.test.web.servlet.MockMvc;
 @ContextConfiguration(initializers = TemporarySqliteDatabase.class)
 @SpringBootTest(
         properties = {
-
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
             "sba.elasticsearch.enabled=false",
@@ -190,6 +189,27 @@ class StorageDiagnosticsControllerTest {
     }
 
     @Test
+    void optionalBindingCheckDetectsAnOrphanEvenWhenBothCountsMatch() throws Exception {
+        String url = "/api/diagnostics/storage";
+        http.perform(get(url).param("verifyIndexBindings", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.indexes.fullText.status").value("in_sync"))
+                .andExpect(jsonPath("$.indexes.fullText.rowIdsMatch").value(true));
+
+        jdbc.update("DELETE FROM event_fts WHERE rowid = (SELECT min(rowid) FROM agent_events)");
+        jdbc.update("INSERT INTO event_fts(rowid, text) SELECT max(rowid) + 1, 'fixture' FROM agent_events");
+        http.perform(get(url))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.indexes.fullText.eventRows").value(3))
+                .andExpect(jsonPath("$.indexes.fullText.indexedRows").value(3))
+                .andExpect(jsonPath("$.indexes.fullText.rowIdsMatch").doesNotExist());
+        http.perform(get(url).param("verifyIndexBindings", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.indexes.fullText.status").value("drift"))
+                .andExpect(jsonPath("$.indexes.fullText.rowIdsMatch").value(false));
+    }
+
+    @Test
     void detectsFullTextDriftAndMissingEmbeddings() throws Exception {
         Long rowid = jdbc.queryForObject("SELECT min(rowid) FROM agent_events", Long.class);
         jdbc.update("DELETE FROM event_fts WHERE rowid = ?", rowid);
@@ -262,7 +282,6 @@ class StorageDiagnosticsControllerTest {
 
     private static Path createBackupDir() {
         try {
-
             return Files.createTempDirectory("bb-diagnostics-backups");
         } catch (IOException ex) {
             throw new UncheckedIOException(ex);
@@ -286,41 +305,34 @@ class StorageDiagnosticsControllerTest {
         @Bean
         @Primary
         TextEmbedder diagnosticsStubEmbedder() {
-
             return new TextEmbedder() {
                 @Override
                 public EmbeddingVector embedDocument(String text) {
-
                     return new EmbeddingVector(MODEL, new float[] {1.0f, 0.0f, 0.0f});
                 }
 
                 @Override
                 public EmbeddingVector embedQuery(String text) {
-
                     return embedDocument(text);
                 }
 
                 @Override
                 public String documentContentHash(String text) {
-
                     return EmbeddingVector.contentHash(text);
                 }
 
                 @Override
                 public boolean available() {
-
                     return true;
                 }
 
                 @Override
                 public String model() {
-
                     return MODEL;
                 }
 
                 @Override
                 public int dimensions() {
-
                     return 3;
                 }
             };

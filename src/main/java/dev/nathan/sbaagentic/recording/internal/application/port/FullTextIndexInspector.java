@@ -4,5 +4,5 @@ import dev.nathan.sbaagentic.recording.FullTextIndexStatus;
 
 public interface FullTextIndexInspector {
 
-    FullTextIndexStatus inspect();
+    FullTextIndexStatus inspect(boolean verifyIndexBindings);
 }

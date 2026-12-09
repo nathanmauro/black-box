@@ -9,7 +9,8 @@ package dev.nathan.sbaagentic.recording;
  * @param indexedRows FTS rows, or {@code null} when the index cannot be read
  * @param backfillLastRowid last rowid the resumable backfill has covered, when known
  * @param backfillTargetRowid rowid the backfill must reach, when known
- * @param backfillComplete whether MATCH may serve queries
+ * @param backfillComplete whether the persisted backfill checkpoint is complete
+ * @param rowIdsMatch whether the index contains exactly the canonical rowids, when verified
  */
 public record FullTextIndexStatus(
         String status,
@@ -17,4 +18,5 @@ public record FullTextIndexStatus(
         Long indexedRows,
         Long backfillLastRowid,
         Long backfillTargetRowid,
-        boolean backfillComplete) {}
+        boolean backfillComplete,
+        Boolean rowIdsMatch) {}
