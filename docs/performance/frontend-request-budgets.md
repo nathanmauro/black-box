@@ -28,6 +28,18 @@ The palette requests recent sessions with `includeSummary=false`. The list keeps
 searches, including the full first human turn. The default session listing and exact session
 lookups still return stored summaries. Compact MCP session indexes use the same SQL projection.
 
+Event choices request `/api/search?view=palette`. They use the same local SQL predicates, project
+aliases and ordering as full search. Each row carries its exact event and session IDs, source, kind,
+time and display label. The database still evaluates any query predicates on tool or metadata
+fields, but returns only the columns needed to label and open a hit. The palette never queries the
+optional search index or its health endpoint. Other clients can still request the full response.
+
+In a packaged Chromium fixture, eight mixed event hits went from 296,145 to 2,501 decoded JSON
+bytes. Eight matching human turns went from 344,446 to 2,020 bytes. With gzip negotiated, the
+same responses used 89,867 and 488 bytes for mixed hits, and 90,741 and 441 bytes for human turns.
+The fixture contains long text and synthetic metadata. Compressed sizes vary with the generated
+values.
+
 Project story requests follow the selected view, including project switches and alias refreshes.
 An explicit `focus` deep link can need the trajectory detail card even when Timeline is selected;
 that case still loads both the selected timeline and its requested trajectory evidence.
@@ -43,7 +55,7 @@ npx vitest run src/components/CommandPalette.test.tsx src/pages/__tests__/Projec
 For the packaged browser check, select Java 21 for Maven first, then run:
 
 ```bash
-npm run e2e -- tests/e2e/frontend-request-budget.spec.ts
+npm run e2e -- tests/e2e/frontend-request-budget.spec.ts tests/e2e/palette-search-projection.spec.ts
 ```
 
 The browser check counts real HTTP requests while typing, follows the result to its exact recorded

@@ -1,4 +1,3 @@
-import { readerTextPreview } from "../lib/payloadPreview";
 import { useNavigate } from "@solidjs/router";
 import {
   createEffect,
@@ -9,7 +8,7 @@ import {
   onCleanup,
   Show,
 } from "solid-js";
-import { getSessions, search, type AgentSession } from "../lib/api";
+import { getSessions, searchPalette, type AgentSession } from "../lib/api";
 import { humanOnly, leadLine, toggleHumanOnly } from "../lib/humanOnly";
 import { sourceLabel, timeAgo, truncatePath } from "../lib/format";
 import KindBadge from "./KindBadge";
@@ -88,7 +87,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
   );
   const [fallback] = createResource(remoteQuery, async (request) => ({
     request,
-    response: await search(request.q, 8, request.human),
+    response: await searchPalette(request.q, 8, request.human),
   }));
   const remoteResult = createMemo(() => {
     const result = fallback();
@@ -148,15 +147,10 @@ export default function CommandPalette(props: CommandPaletteProps) {
       .map((session) => sessionItem(session, navigate, close));
     const remoteEvents =
       remoteResult()
-        ?.local?.filter((event) => !humanOnly() || Boolean(event.humanText?.trim()))
-        .slice(0, 5)
+        ?.slice(0, 5)
         .map((event) => ({
           id: `event-${event.id}`,
-          label: humanOnly()
-            ? leadLine(event.humanText) || event.eventType
-            : event.text?.trim()
-              ? eventLabel(event.text)
-              : event.toolName || event.eventType,
+          label: event.label,
           meta: `${sourceLabel(event.source)} · ${timeAgo(event.observedAt)}`,
           kind: "event" as const,
           eventKind: event.eventType,
@@ -337,10 +331,3 @@ function normalize(value: string): string {
 }
 
 // Presentation only: keep search and exact-source navigation on the complete canonical event.
-function eventLabel(text: string): string {
-  const singleLine = text.replace(/\s+/g, " ").trim();
-
-  return singleLine.length <= 120
-    ? singleLine
-    : readerTextPreview(singleLine, { chars: 119, nonemptyLines: 1 }).text;
-}

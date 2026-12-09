@@ -5,6 +5,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.nathan.sbaagentic.memory.MemoryEventReader;
 import dev.nathan.sbaagentic.memory.MemoryEventReader.RecallCandidate;
+import dev.nathan.sbaagentic.memory.PaletteSearchHit;
 import dev.nathan.sbaagentic.memory.internal.application.port.CompactEventReader;
 import dev.nathan.sbaagentic.memory.internal.application.port.IdeaEventReader;
 import dev.nathan.sbaagentic.memory.internal.application.port.RankedRecallReader;
@@ -38,6 +39,11 @@ public class MemorySqlQueryAdapter
               ELSE rtrim(trim(s.cwd), '/')
             END
             """;
+
+    private static final String FULL_SEARCH =
+            "SELECT e.id, e.session_id, e.source, e.client_session_id, e.turn_id, e.event_type, "
+                    + "e.role, e.text, e.tool_name, e.tool_input_json, e.tool_output_json, e.metadata_json, "
+                    + "e.observed_at, e.human_text\n";
 
     private static final String COMPACT_PROJECTION =
             "SELECT substr(e.id,1,257) AS id, substr(e.session_id,1,257) AS session_id, "
@@ -87,9 +93,36 @@ public class MemorySqlQueryAdapter
                 limit,
                 clock,
                 null,
-                false,
+                FULL_SEARCH,
                 humanOnly,
                 this::mapEventWithHumanText);
+    }
+
+    @Override
+    public List<PaletteSearchHit> paletteHits(EventQuery query, List<String> scopes, int limit, boolean humanOnly) {
+        String text = humanOnly ? "e.human_text" : "e.text";
+        String columns = "SELECT e.id, e.session_id, e.source, e.event_type, e.observed_at, e.tool_name, " + text
+                + " AS label_text\n";
+
+        return searchProjection(
+                query,
+                scopes,
+                limit,
+                clock,
+                null,
+                columns,
+                humanOnly,
+                (rs, row) -> new PaletteSearchHit(
+                        rs.getString("id"),
+                        rs.getString("session_id"),
+                        rs.getString("source"),
+                        rs.getString("event_type"),
+                        Instant.parse(rs.getString("observed_at")),
+                        PaletteSearchHit.label(
+                                rs.getString("label_text"),
+                                rs.getString("tool_name"),
+                                rs.getString("event_type"),
+                                humanOnly)));
     }
 
     @Override
@@ -101,7 +134,7 @@ public class MemorySqlQueryAdapter
                 limit,
                 requestClock,
                 excludeSession,
-                true,
+                COMPACT_PROJECTION + "\n",
                 false,
                 (rs, row) -> new Candidate(
                         rs.getString("id"),
@@ -186,20 +219,15 @@ public class MemorySqlQueryAdapter
             int limit,
             Clock requestClock,
             String excludeSession,
-            boolean compact,
+            String columns,
             boolean humanOnly,
             RowMapper<T> mapper) {
-        String projection = compact
-                ? COMPACT_PROJECTION + "\n"
-                : "SELECT e.id, e.session_id, e.source, e.client_session_id, e.turn_id, e.event_type, "
-                        + "e.role, e.text, e.tool_name, e.tool_input_json, e.tool_output_json, e.metadata_json, "
-                        + "e.observed_at, e.human_text\n";
         if (!facets.hasAnyFacet()) {
             // Facetless legacy path: free text still sweeps the wider column set (event_type and
             // source included), but terms now AND per-term instead of matching one joined phrase.
             List<Object> args = new ArrayList<>();
             StringBuilder sql = new StringBuilder()
-                    .append(projection)
+                    .append(columns)
                     .append("  FROM agent_events e\n")
                     .append(" WHERE 1=1\n");
             if (humanOnly) {
@@ -224,7 +252,7 @@ public class MemorySqlQueryAdapter
         }
 
         List<Object> args = new ArrayList<>();
-        StringBuilder sql = new StringBuilder().append(projection).append("  FROM agent_events e\n");
+        StringBuilder sql = new StringBuilder().append(columns).append("  FROM agent_events e\n");
         boolean joinSessions = !facets.values(Field.PROJECT).isEmpty()
                 || !facets.excluded(Field.PROJECT).isEmpty()
                 || !facets.values(Field.PROJECT_EXACT).isEmpty()

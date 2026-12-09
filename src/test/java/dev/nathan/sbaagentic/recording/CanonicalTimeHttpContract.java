@@ -130,6 +130,22 @@ public final class CanonicalTimeHttpContract {
         String last = captured.get(captured.size() - 2).path("eventId").asText();
         assertThat(ids(get("/api/events", Map.of("q", dateQuery)), "items")).containsExactly(last);
         assertThat(ids(get("/api/search", Map.of("q", dateQuery)), "local")).containsExactly(last);
+
+        JsonNode prompt = post(Map.of(
+                "source", "claude",
+                "clientSessionId", key + "-human",
+                "cwd", repo,
+                "eventType", "UserPromptSubmit",
+                "role", "user",
+                "text", key + " human   lead\nmore",
+                "observedAt", "2026-10-03T01:00:00Z"));
+        JsonNode humanHits = get("/api/search", Map.of("q", query, "view", "palette", "humanOnly", "true"));
+        assertThat(humanHits).hasSize(1);
+        JsonNode first = humanHits.get(0);
+        assertThat(first.path("id").asText()).isEqualTo(prompt.path("eventId").asText());
+        assertThat(first.path("sessionId").asText())
+                .isEqualTo(prompt.path("sessionId").asText());
+        assertThat(first.path("label").asText()).isEqualTo(key + " human   lead");
     }
 
     public void exactRecallWindows(MemorySqlQueryAdapter memory, RecordingCatalog catalog) {
@@ -206,6 +222,11 @@ public final class CanonicalTimeHttpContract {
         assertThat(ids(get("/api/search", Map.of("q", filtered, "limit", "100")), "local"))
                 .as("legacy search %s", filtered)
                 .containsExactlyElementsOf(expected);
+        JsonNode choices = get("/api/search", Map.of("q", filtered, "view", "palette", "limit", "100"));
+        assertThat(choices)
+                .extracting(row -> row.path("id").asText())
+                .as("palette search %s", filtered)
+                .containsExactlyElementsOf(expected);
         String session = captured.getFirst().path("sessionId").asText();
         assertThat(pages("/api/sessions/" + session + "/transcript", "events", Map.of("q", filtered, "limit", "2")))
                 .extracting(row -> row.path("id").asText())
@@ -215,7 +236,6 @@ public final class CanonicalTimeHttpContract {
     }
 
     private List<String> expected(String since, String until) {
-
         return captured.stream()
                 .filter(row -> since == null || !time(row).isBefore(Instant.parse(since)))
                 .filter(row -> until == null || !time(row).isAfter(Instant.parse(until)))
@@ -227,7 +247,6 @@ public final class CanonicalTimeHttpContract {
     }
 
     private static Instant time(JsonNode row) {
-
         return Instant.parse(row.path("fixtureTime").asText());
     }
 
@@ -277,9 +296,7 @@ public final class CanonicalTimeHttpContract {
         for (int i = 0; i < 30; i++) {
             JsonNode page = get(path, params);
             page.path(field).forEach(rows::add);
-            if (page.path("nextBefore").isNull() || page.path("nextBefore").isMissingNode())
-
-                return rows;
+            if (page.path("nextBefore").isNull() || page.path("nextBefore").isMissingNode()) return rows;
 
             params.put("before", page.path("nextBefore").asText());
         }

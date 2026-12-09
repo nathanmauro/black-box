@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getSessions, search, type SearchResponse } from "../lib/api";
+import { getSessions, searchPalette, type PaletteSearchHit } from "../lib/api";
 import { setHumanOnly } from "../lib/humanOnly";
 import CommandPalette from "./CommandPalette";
 
@@ -29,12 +29,7 @@ vi.mock("../lib/api", async (importOriginal) => {
         eventCount: 3,
       },
     ]),
-    search: vi.fn(async (query: string) => ({
-      query,
-      local: [],
-      elastic: [],
-      elasticHealth: {},
-    })),
+    searchPalette: vi.fn(async () => []),
   };
 });
 
@@ -42,14 +37,7 @@ beforeEach(() => {
   navigate.mockReset();
   setHumanOnly(false);
   vi.mocked(getSessions).mockClear();
-  vi.mocked(search)
-    .mockReset()
-    .mockImplementation(async (query) => ({
-      query,
-      local: [],
-      elastic: [],
-      elasticHealth: { enabled: false, available: false },
-    }));
+  vi.mocked(searchPalette).mockReset().mockResolvedValue([]);
 });
 
 afterEach(() => vi.useRealTimers());
@@ -78,16 +66,16 @@ describe("CommandPalette", () => {
 
     fireEvent.input(input, { target: { value: "projects" } });
     expect(screen.getByRole("option", { name: /Projects/ })).toBeInTheDocument();
-    expect(search).not.toHaveBeenCalled();
+    expect(searchPalette).not.toHaveBeenCalled();
 
     for (let length = 1; length <= "performance".length; length += 1) {
       fireEvent.input(input, { target: { value: "performance".slice(0, length) } });
       await vi.advanceTimersByTimeAsync(10);
     }
 
-    expect(search).not.toHaveBeenCalled();
+    expect(searchPalette).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(200);
-    expect(search).toHaveBeenCalledExactlyOnceWith("performance", 8, false);
+    expect(searchPalette).toHaveBeenCalledExactlyOnceWith("performance", 8, false);
   });
 
   it("cancels pending searches on close, short queries, and unmount", async () => {
@@ -98,45 +86,38 @@ describe("CommandPalette", () => {
     fireEvent.input(screen.getByRole("textbox"), { target: { value: "closed" } });
     fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
     await vi.advanceTimersByTimeAsync(250);
-    expect(search).not.toHaveBeenCalled();
+    expect(searchPalette).not.toHaveBeenCalled();
 
     setOpen(true);
     fireEvent.input(screen.getByRole("textbox"), { target: { value: "cleared" } });
     fireEvent.input(screen.getByRole("textbox"), { target: { value: "c" } });
     await vi.advanceTimersByTimeAsync(250);
-    expect(search).not.toHaveBeenCalled();
+    expect(searchPalette).not.toHaveBeenCalled();
 
     fireEvent.input(screen.getByRole("textbox"), { target: { value: "reopened" } });
     await vi.advanceTimersByTimeAsync(200);
-    expect(search).toHaveBeenCalledExactlyOnceWith("reopened", 8, false);
+    expect(searchPalette).toHaveBeenCalledExactlyOnceWith("reopened", 8, false);
     fireEvent.input(screen.getByRole("textbox"), { target: { value: "unmounted" } });
     view.unmount();
     await vi.advanceTimersByTimeAsync(250);
-    expect(search).toHaveBeenCalledTimes(1);
+    expect(searchPalette).toHaveBeenCalledTimes(1);
   });
 
   it("hides completed and late results as soon as the query or human mode changes", async () => {
     vi.useFakeTimers();
-    const response: SearchResponse = {
-      query: "earlier",
-      local: [
-        {
-          id: "stale-event",
-          sessionId: "stale-session",
-          source: "claude",
-          clientSessionId: "stale-client",
-          eventType: "Observation",
-          text: "An earlier search result",
-          humanText: "An earlier human result",
-          observedAt: "2026-07-01T12:00:00Z",
-        },
-      ],
-      elastic: [],
-      elasticHealth: { enabled: false, available: false },
-    };
-    let finishLateSearch!: (result: SearchResponse) => void;
+    const response: PaletteSearchHit[] = [
+      {
+        id: "stale-event",
+        sessionId: "stale-session",
+        source: "claude",
+        eventType: "Observation",
+        label: "An earlier search result",
+        observedAt: "2026-07-01T12:00:00Z",
+      },
+    ];
+    let finishLateSearch!: (result: PaletteSearchHit[]) => void;
 
-    vi.mocked(search)
+    vi.mocked(searchPalette)
       .mockResolvedValueOnce(response)
       .mockImplementationOnce(
         () =>
@@ -153,72 +134,44 @@ describe("CommandPalette", () => {
     setHumanOnly(true);
     expect(screen.queryByRole("option", { name: /An earlier/ })).not.toBeInTheDocument();
     await vi.advanceTimersByTimeAsync(200);
-    expect(search).toHaveBeenLastCalledWith("earlier", 8, true);
+    expect(searchPalette).toHaveBeenLastCalledWith("earlier", 8, true);
     fireEvent.input(input, { target: { value: "latest" } });
     finishLateSearch(response);
     await vi.advanceTimersByTimeAsync(0);
     expect(screen.queryByRole("option", { name: /An earlier/ })).not.toBeInTheDocument();
     await vi.advanceTimersByTimeAsync(200);
-    expect(search).toHaveBeenLastCalledWith("latest", 8, true);
+    expect(searchPalette).toHaveBeenLastCalledWith("latest", 8, true);
   });
 
-  it.each([
-    ["Long event rationale.\n\n" + "Readable details. ".repeat(12), "Long event rationale."],
-    ["x".repeat(118) + "😀ending", "x".repeat(118)],
-  ])("keeps a bounded readable event label and exact navigation", async (text, prefix) => {
-    vi.mocked(search).mockResolvedValueOnce({
-      query: "fixture",
-      local: [
-        {
-          id: "event-long",
-          sessionId: "session-long",
-          source: "codex",
-          clientSessionId: "long",
-          eventType: "Observation",
-          text,
-          observedAt: "2026-07-01T12:00:00Z",
-        },
-      ],
-      elastic: [],
-      elasticHealth: { enabled: false, available: false },
-    });
+  it("opens the exact source of a projected event label", async () => {
+    vi.mocked(searchPalette).mockResolvedValueOnce([
+      {
+        id: "event-long",
+        sessionId: "session-long",
+        source: "codex",
+        eventType: "Observation",
+        label: "Long event rationale…",
+        observedAt: "2026-07-01T12:00:00Z",
+      },
+    ]);
     render(() => <CommandPalette open onClose={vi.fn()} />);
-    fireEvent.input(screen.getByPlaceholderText("Jump to session or filter Stream..."), {
-      target: { value: "fixture" },
-    });
-    const option = await screen.findByRole("option", {
-      name: new RegExp(prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
-    });
-    const label = option.querySelector("strong")!.textContent!;
-
-    expect(label.startsWith(prefix)).toBe(true);
-    expect(label.length).toBeLessThanOrEqual(120);
-    expect(label).toMatch(/…$/);
-    expect(label).not.toContain("\n");
-    expect(label).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/u);
-    fireEvent.click(option);
+    fireEvent.input(screen.getByRole("textbox"), { target: { value: "fixture" } });
+    fireEvent.click(await screen.findByRole("option", { name: /Long event rationale…/ }));
     expect(navigate).toHaveBeenCalledWith("/?view=browse&session=session-long&event=event-long");
   });
 
   it("clears fallback event results when the query becomes too short", async () => {
     setHumanOnly(true);
-    vi.mocked(search).mockResolvedValueOnce({
-      query: "aside",
-      local: [
-        {
-          id: "event-aside",
-          sessionId: "session-aside",
-          source: "codex",
-          clientSessionId: "client-aside",
-          eventType: "UserPromptSubmit",
-          text: "Raw aside",
-          humanText: "Unique cleaned human aside",
-          observedAt: "2026-07-01T12:00:00Z",
-        },
-      ],
-      elastic: [],
-      elasticHealth: { enabled: false, available: false },
-    });
+    vi.mocked(searchPalette).mockResolvedValueOnce([
+      {
+        id: "event-aside",
+        sessionId: "session-aside",
+        source: "codex",
+        eventType: "UserPromptSubmit",
+        label: "Unique cleaned human aside",
+        observedAt: "2026-07-01T12:00:00Z",
+      },
+    ]);
     render(() => <CommandPalette open onClose={() => {}} />);
     const input = screen.getByPlaceholderText("Jump to session or filter Stream...");
 
@@ -238,12 +191,12 @@ describe("CommandPalette", () => {
     fireEvent.input(screen.getByPlaceholderText("Jump to session or filter Stream..."), {
       target: { value: "aside" },
     });
-    await waitFor(() => expect(search).toHaveBeenLastCalledWith("aside", 8, false));
+    await waitFor(() => expect(searchPalette).toHaveBeenLastCalledWith("aside", 8, false));
     setHumanOnly(true);
     await waitFor(() =>
       expect(getSessions).toHaveBeenLastCalledWith(120, false, true, { includeSummary: false }),
     );
-    await waitFor(() => expect(search).toHaveBeenLastCalledWith("aside", 8, true));
+    await waitFor(() => expect(searchPalette).toHaveBeenLastCalledWith("aside", 8, true));
     expect(screen.queryByRole("option", { name: /Focused session/ })).not.toBeInTheDocument();
     setHumanOnly(false);
     await waitFor(() =>
