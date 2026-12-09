@@ -15,6 +15,7 @@ import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 
 @Component
 public class LocalAiClient implements LocalSummaryModel, SummaryModelOperations {
@@ -51,7 +52,6 @@ public class LocalAiClient implements LocalSummaryModel, SummaryModelOperations 
 
     public AiHealth health() {
         if (!properties.isEnabled()) {
-
             return new AiHealth(false, false, properties.getModel(), "disabled");
         }
         try {
@@ -59,19 +59,16 @@ public class LocalAiClient implements LocalSummaryModel, SummaryModelOperations 
 
             return new AiHealth(true, true, properties.getModel(), "reachable");
         } catch (RestClientException ex) {
-
-            return new AiHealth(true, false, properties.getModel(), ex.getMessage());
+            return new AiHealth(true, false, properties.getModel(), failureDetail(ex));
         }
     }
 
     public String summarize(String text) {
         if (!properties.isEnabled()) {
-
             return fallbackSummary(text);
         }
         String source = text == null ? "" : text;
         if (source.length() <= budget()) {
-
             return summarizeOnce(SUMMARY_SYSTEM, source);
         }
         // The transcript is larger than the local model's context window. Map-reduce instead of shipping
@@ -105,12 +102,10 @@ public class LocalAiClient implements LocalSummaryModel, SummaryModelOperations 
         for (int round = 0; round < MAX_REDUCE_ROUNDS; round++) {
             String combined = String.join("\n\n", current);
             if (current.size() <= 1 || combined.length() <= budget()) {
-
                 return summarizeOnce(REDUCE_SYSTEM, combined);
             }
             List<String> batches = batchByBudget(current, budget());
             if (batches.size() >= current.size()) {
-
                 // Cannot fold further (a single part already exceeds budget); the clamp in chatRequest
                 // is the floor that still keeps this request from overflowing the context.
                 return summarizeOnce(REDUCE_SYSTEM, combined);
@@ -132,11 +127,9 @@ public class LocalAiClient implements LocalSummaryModel, SummaryModelOperations 
         try {
             String content = extractContent(post(chatRequest(properties.getMaxTokens(), system, chunk)));
             if (content != null) {
-
                 return new ChunkSummary(content, false);
             }
         } catch (RestClientException ex) {
-
             // One unreachable chunk should not sink the whole summary — fall back for this part only.
             return new ChunkSummary(fallbackSummary(chunk), true);
         }
@@ -151,11 +144,9 @@ public class LocalAiClient implements LocalSummaryModel, SummaryModelOperations 
         try {
             String content = extractContent(post(chatRequest(properties.getMaxTokens(), system, text)));
             if (content != null) {
-
                 return content;
             }
         } catch (RestClientException ex) {
-
             return fallbackSummary(text) + "\n\nLocal AI unavailable: " + ex.getMessage();
         }
 
@@ -164,7 +155,6 @@ public class LocalAiClient implements LocalSummaryModel, SummaryModelOperations 
 
     public String title(String sourceText) {
         if (!properties.isEnabled()) {
-
             return fallbackTitle(sourceText);
         }
         try {
@@ -175,11 +165,9 @@ public class LocalAiClient implements LocalSummaryModel, SummaryModelOperations 
                     sourceText == null ? "" : sourceText);
             String content = extractContent(post(request));
             if (content != null) {
-
                 return Titles.sanitize(stripTitleDecorations(content));
             }
         } catch (RestClientException ex) {
-
             return fallbackTitle(sourceText);
         }
 
@@ -221,7 +209,6 @@ public class LocalAiClient implements LocalSummaryModel, SummaryModelOperations 
     private static Map<?, ?> firstChoice(Map<?, ?> response) {
         Object choices = response == null ? null : response.get("choices");
         if (choices instanceof List<?> list && !list.isEmpty() && list.getFirst() instanceof Map<?, ?> first) {
-
             return first;
         }
 
@@ -229,7 +216,6 @@ public class LocalAiClient implements LocalSummaryModel, SummaryModelOperations 
     }
 
     private Map<String, Object> chatRequest(int maxTokens, String system, String user) {
-
         return Map.of(
                 "model",
                 properties.getModel(),
@@ -248,7 +234,6 @@ public class LocalAiClient implements LocalSummaryModel, SummaryModelOperations 
     }
 
     private int budget() {
-
         return Math.max(MIN_BUDGET, properties.getMaxInputChars());
     }
 
@@ -307,17 +292,14 @@ public class LocalAiClient implements LocalSummaryModel, SummaryModelOperations 
     /** Trim to {@code budget}, keeping the head and tail with a visible marker — recall wants both ends. */
     static String clampToBudget(String text, int budget) {
         if (text == null) {
-
             return "";
         }
         int effective = Math.max(MIN_BUDGET, budget);
         if (text.length() <= effective) {
-
             return text;
         }
         int keep = effective - ELISION_MARKER.length();
         if (keep <= 0) {
-
             // Unreachable while MIN_BUDGET (500) > ELISION_MARKER length: defensive guard only.
             return text.substring(0, effective);
         }
@@ -330,13 +312,26 @@ public class LocalAiClient implements LocalSummaryModel, SummaryModelOperations 
     private Map<?, ?> post(Map<String, Object> request) {
 
         // Post to exactly the URI SummaryModelProperties.chatUri() reports, so a check on it holds.
-        return restClient
-                .post()
-                .uri(properties.chatUri())
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(request)
-                .retrieve()
-                .body(Map.class);
+        try {
+            return restClient
+                    .post()
+                    .uri(properties.chatUri())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(request)
+                    .retrieve()
+                    .body(Map.class);
+        } catch (RestClientException failure) {
+            // Callers may display, log, or store this failure with a fallback summary.
+            throw new RestClientException(failureDetail(failure));
+        }
+    }
+
+    private static String failureDetail(RestClientException failure) {
+        if (failure instanceof RestClientResponseException response) {
+            return "Local AI returned HTTP " + response.getStatusCode().value();
+        }
+
+        return "Local AI request failed";
     }
 
     private static String extractContent(Map<?, ?> response) {
@@ -346,7 +341,6 @@ public class LocalAiClient implements LocalSummaryModel, SummaryModelOperations 
             if (message instanceof Map<?, ?> messageMap) {
                 Object content = messageMap.get("content");
                 if (content instanceof String value && !value.isBlank()) {
-
                     return value.trim();
                 }
             }
@@ -357,7 +351,6 @@ public class LocalAiClient implements LocalSummaryModel, SummaryModelOperations 
 
     private static String fallbackSummary(String text) {
         if (text == null || text.isBlank()) {
-
             return "No session text was available to summarize.";
         }
         String compact = text.replaceAll("\\s+", " ").trim();
@@ -366,13 +359,11 @@ public class LocalAiClient implements LocalSummaryModel, SummaryModelOperations 
     }
 
     private static String fallbackTitle(String sourceText) {
-
         return Titles.sanitize(stripTitleDecorations(Titles.firstLine(sourceText)));
     }
 
     private static String stripTitleDecorations(String value) {
         if (value == null) {
-
             return null;
         }
         String trimmed = value.strip();
