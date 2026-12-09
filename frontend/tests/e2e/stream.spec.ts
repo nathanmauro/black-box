@@ -207,12 +207,14 @@ test("a newly ingested event flows into the stream live", async ({ page, request
   await expect(page.getByText(marker).first()).toBeVisible();
 });
 
-test("browse mode still reaches the session rail and reader", async ({ page }) => {
+test("browse mode still reaches the session rail and reader", async ({ page, request }) => {
+  const fixture = await captureStreamFixture(request);
   await page.goto("/");
   await page.getByRole("tab", { name: "Browse" }).click();
   await expect(page).toHaveURL(/view=browse/);
   await expect(page.getByLabel("Find sessions")).toBeVisible();
-  await expect(page.getByText("UI rewrite kickoff").first()).toBeVisible();
+  await page.getByRole("button", { name: new RegExp(fixture.prompt) }).click();
+  await expect(page.getByRole("heading", { name: fixture.prompt })).toBeVisible();
 });
 
 test("density toggle expands every row and survives a reload", async ({ page }) => {

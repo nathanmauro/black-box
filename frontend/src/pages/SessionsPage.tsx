@@ -59,7 +59,7 @@ import {
 import { LiveStoreContext } from "../lib/sse";
 import { sourceFilter } from "../lib/stores";
 
-type SessionsPageProps = {
+export type SessionsPageProps = {
   selectedSessionId?: string;
   targetEventId?: string;
   project?: ProjectSummary | null;
