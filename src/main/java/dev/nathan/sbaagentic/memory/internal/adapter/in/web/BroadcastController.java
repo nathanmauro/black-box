@@ -6,10 +6,15 @@ import dev.nathan.sbaagentic.memory.internal.application.BroadcastClearResult;
 import dev.nathan.sbaagentic.memory.internal.application.BroadcastListQuery;
 import dev.nathan.sbaagentic.memory.internal.application.BroadcastListResponse;
 import dev.nathan.sbaagentic.memory.internal.application.BroadcastService;
+import dev.nathan.sbaagentic.memory.internal.application.OpenTentacleLimit;
 import dev.nathan.sbaagentic.memory.internal.domain.SessionStartState;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -29,6 +34,15 @@ public class BroadcastController {
 
     public BroadcastController(BroadcastService broadcasts) {
         this.broadcasts = broadcasts;
+    }
+
+    public record LimitError(int status, String type, String message, List<OpenTentacleLimit.Existing> oldest) {}
+
+    @ExceptionHandler(OpenTentacleLimit.class)
+    public ResponseEntity<Map<String, LimitError>> openTentacleLimit(OpenTentacleLimit conflict) {
+        var error = new LimitError(409, "open_tentacle_limit", conflict.getMessage(), conflict.oldest());
+
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", error));
     }
 
     @GetMapping

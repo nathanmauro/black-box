@@ -26,7 +26,10 @@ public interface BroadcastStore {
      * Inserts the broadcast, or replaces the mutable fields of the uncleared row with the same
      * project scope and key. The existing row keeps its id and {@code createdAt}.
      */
-    StoredBroadcast upsert(StoredBroadcast candidate);
+    StoredBroadcast upsert(StoredBroadcast candidate, List<String> projectScopes);
+
+    /** A key established before an alias merge keeps its stored scope and history. */
+    String scopeForKey(List<String> projectScopes, String requested, String key);
 
     /** Clears the uncleared row for the scope and key; empty when nothing was open. */
     Optional<StoredBroadcast> clear(
