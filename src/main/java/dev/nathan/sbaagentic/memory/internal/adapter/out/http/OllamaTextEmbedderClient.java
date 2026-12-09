@@ -14,6 +14,7 @@ import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 
 @Component
 public class OllamaTextEmbedderClient implements TextEmbedder {
@@ -33,19 +34,16 @@ public class OllamaTextEmbedderClient implements TextEmbedder {
 
     @Override
     public EmbeddingVector embedDocument(String text) {
-
         return embed(withPrefix(properties.getDocumentPrefix(), text));
     }
 
     @Override
     public EmbeddingVector embedQuery(String text) {
-
         return embed(withPrefix(properties.getQueryPrefix(), text));
     }
 
     @Override
     public String documentContentHash(String text) {
-
         return EmbeddingVector.contentHash(withPrefix(properties.getDocumentPrefix(), text));
     }
 
@@ -69,15 +67,19 @@ public class OllamaTextEmbedderClient implements TextEmbedder {
             }
 
             return new EmbeddingVector(properties.getModel(), embedding);
+        } catch (RestClientResponseException ex) {
+            // Error bodies and headers can echo arbitrary provider data, including credentials.
+            throw new TextEmbeddingUnavailable(
+                    "Embedding provider returned HTTP " + ex.getStatusCode().value());
         } catch (RestClientException ex) {
-            throw new TextEmbeddingUnavailable(ex.getMessage(), ex);
+            throw new TextEmbeddingUnavailable(
+                    "Embedding provider request failed (" + ex.getClass().getSimpleName() + ")");
         }
     }
 
     @Override
     public boolean available() {
         if (!properties.isEnabled()) {
-
             return false;
         }
         try {
@@ -90,20 +92,17 @@ public class OllamaTextEmbedderClient implements TextEmbedder {
 
             return true;
         } catch (RestClientException ex) {
-
             return false;
         }
     }
 
     @Override
     public String model() {
-
         return properties.getModel();
     }
 
     @Override
     public int dimensions() {
-
         return properties.getDimensions();
     }
 
@@ -133,12 +132,10 @@ public class OllamaTextEmbedderClient implements TextEmbedder {
     private static float[] extractEmbedding(Map<?, ?> response) {
         Object embedding = response == null ? null : response.get("embedding");
         if (embedding instanceof List<?> list) {
-
             return toFloatArray(list);
         }
         Object embeddings = response == null ? null : response.get("embeddings");
         if (embeddings instanceof List<?> outer && !outer.isEmpty() && outer.getFirst() instanceof List<?> first) {
-
             return toFloatArray(first);
         }
         throw new TextEmbeddingUnavailable("embedding response did not include a vector");

@@ -38,7 +38,6 @@ public class EmbeddingIndexer {
     @Order(30)
     public void indexSessionSummary(SessionSummaryRecorded recorded) {
         if (recorded == null || recorded.session() == null) {
-
             return;
         }
         indexSessionSummary(recorded.session().id(), recorded.session().summary());
@@ -46,7 +45,6 @@ public class EmbeddingIndexer {
 
     IndexOutcome indexEvent(AgentEvent event) {
         if (event == null || !embeddableType(event.eventType())) {
-
             return IndexOutcome.SKIPPED;
         }
         String text = EmbeddableText.forEvent(event);
@@ -55,12 +53,10 @@ public class EmbeddingIndexer {
     }
 
     IndexOutcome indexSessionSummary(String sessionId, String summary) {
-
         return index(TARGET_SESSION_SUMMARY, sessionId, EmbeddableText.forSessionSummary(summary), true);
     }
 
     IndexOutcome index(String targetKind, String targetId, String text) {
-
         return index(targetKind, targetId, text, false);
     }
 
@@ -69,17 +65,14 @@ public class EmbeddingIndexer {
             Objects.requireNonNull(targetKind, "targetKind");
             Objects.requireNonNull(targetId, "targetId");
             if (text == null || text.isBlank()) {
-
                 return IndexOutcome.SKIPPED;
             }
             String contentHash = documentContentHash(text);
             if (store.hasCurrentEmbedding(targetKind, targetId, contentHash, embedder.model(), embedder.dimensions())) {
-
                 return IndexOutcome.SKIPPED;
             }
             var vector = automatic ? background.attempt(() -> embedIfAvailable(text)) : embedIfAvailable(text);
             if (vector.isEmpty()) {
-
                 return automatic ? IndexOutcome.DEFERRED : IndexOutcome.SKIPPED;
             }
             EmbeddingVector received = vector.orElseThrow();
@@ -102,36 +95,34 @@ public class EmbeddingIndexer {
 
             return IndexOutcome.EMBEDDED;
         } catch (Exception ex) {
-            log.warn("Memory embedding index failed for targetKind={} targetId={}", targetKind, targetId, ex);
+            log.warn(
+                    "Memory embedding index failed for {} ({})",
+                    targetKind,
+                    ex.getClass().getSimpleName());
 
             return IndexOutcome.FAILED;
         }
     }
 
     private Optional<EmbeddingVector> embedIfAvailable(String text) {
-
         return embedder.available() ? Optional.of(embedder.embedDocument(text)) : Optional.empty();
     }
 
     String model() {
-
         return embedder.model();
     }
 
     int dimensions() {
-
         return embedder.dimensions();
     }
 
     String documentContentHash(String text) {
-
         return embedder.documentContentHash(text);
     }
 
     void shutdown() {}
 
     static boolean embeddableType(String eventType) {
-
         return switch (EventTypes.normalize(eventType)) {
             case "decision", "handoff", "observation", "idea", "evidence" -> true;
             default -> false;

@@ -35,7 +35,6 @@ public class EmbeddingBackfillService implements MemoryEmbeddingOperations {
 
     @Override
     public MemoryEmbeddingBackfillResult backfillEmbeddings(MemoryEmbeddingBackfillRequest request) {
-
         return backfillEmbeddings(request, () -> !Thread.currentThread().isInterrupted());
     }
 
@@ -71,7 +70,8 @@ public class EmbeddingBackfillService implements MemoryEmbeddingOperations {
             }
         }
         log.info(
-                "Memory embedding backfill finished apply={} scanned={} candidates={} skipped={} embedded={} failed={} canceled={}",
+                "Memory embedding backfill finished apply={} scanned={} candidates={} skipped={} embedded={} failed={}"
+                        + " canceled={}",
                 safeRequest.apply(),
                 counts.scanned,
                 counts.candidates,
@@ -93,7 +93,6 @@ public class EmbeddingBackfillService implements MemoryEmbeddingOperations {
 
     private static MemoryEmbeddingBackfillRequest safeRequest(MemoryEmbeddingBackfillRequest request) {
         if (request == null) {
-
             return new MemoryEmbeddingBackfillRequest(false, DEFAULT_BATCH_SIZE, DEFAULT_PROGRESS_EVERY);
         }
 
@@ -119,16 +118,14 @@ public class EmbeddingBackfillService implements MemoryEmbeddingOperations {
         } catch (Exception ex) {
             counts.failed++;
             log.warn(
-                    "Memory embedding backfill current-embedding lookup failed for targetKind={} targetId={}",
+                    "Memory embedding backfill lookup failed for {} ({})",
                     source.targetKind(),
-                    source.targetId(),
-                    ex);
+                    ex.getClass().getSimpleName());
 
             return;
         }
         counts.candidates++;
         if (!apply) {
-
             return;
         }
         IndexOutcome outcome = indexer.index(source.targetKind(), source.targetId(), text);
@@ -141,11 +138,9 @@ public class EmbeddingBackfillService implements MemoryEmbeddingOperations {
 
     private static String textFor(EmbeddingSource source) {
         if (EmbeddingIndexer.TARGET_EVENT.equals(source.targetKind())) {
-
             return EmbeddableText.forEvent(source.eventType(), source.text(), source.metadata());
         }
         if (EmbeddingIndexer.TARGET_SESSION_SUMMARY.equals(source.targetKind())) {
-
             return EmbeddableText.forSessionSummary(source.text());
         }
 
@@ -154,7 +149,6 @@ public class EmbeddingBackfillService implements MemoryEmbeddingOperations {
 
     private void logProgress(BackfillCounts counts) {
         if (counts.progressEvery <= 0 || counts.scanned % counts.progressEvery != 0) {
-
             return;
         }
         log.info(
@@ -168,7 +162,6 @@ public class EmbeddingBackfillService implements MemoryEmbeddingOperations {
 
     private static int safeBatchSize(MemoryEmbeddingBackfillRequest request) {
         if (request == null || request.batchSize() <= 0) {
-
             return DEFAULT_BATCH_SIZE;
         }
 
@@ -177,7 +170,6 @@ public class EmbeddingBackfillService implements MemoryEmbeddingOperations {
 
     private static int safeProgressEvery(MemoryEmbeddingBackfillRequest request) {
         if (request == null || request.progressEvery() <= 0) {
-
             return DEFAULT_PROGRESS_EVERY;
         }
 
