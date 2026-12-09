@@ -114,10 +114,7 @@ class CliHelpProcessTest {
                     .putAll(Map.of("HOME", home.toString(), "TMPDIR", fixture.toString(), "LANG", "C.UTF-8"));
             Process process = builder.start();
             try {
-                // Leave the pipe open with available data: ingest's readAllBytes would block here.
-                process.getOutputStream()
-                        .write("held fixture input\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                process.getOutputStream().flush();
+                // An open, empty pipe blocks any attempt to read ingest input until EOF.
                 assertThat(process.waitFor(10, TimeUnit.SECONDS))
                         .as("Help exits while stdin remains open: " + args)
                         .isTrue();
