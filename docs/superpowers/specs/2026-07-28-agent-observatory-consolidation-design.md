@@ -21,10 +21,10 @@ the one job it is now used for. Three complaints, in his words:
    behaviour, **without sacrificing much performance**. It should have **file links**.
 3. **Recall's memory links go nowhere.**
 
-Behind those sits a broader one: *"there are too many disjointed things in blackbox right now…
-I really need to polish and make what is good good."* And a stated direction: bring the good parts
+Behind those sits a broader one: _"there are too many disjointed things in blackbox right now…
+I really need to polish and make what is good good."_ And a stated direction: bring the good parts
 of **Agent Observatory** into Black Box, then expose Black
-Box's APIs to other tools (`ask-my-history`, and others).
+Box's APIs to other tools.
 
 ## 2. What the survey found
 
@@ -40,7 +40,7 @@ lighter because it does less. It is lighter for three mechanical reasons:
 - **Rendering is restrained.** Native `<details>` collapsed by default, a character count in every
   summary (`Output (18,003 chars)`), semantic color pills, one color per agent, **zero icons**.
 
-Nathan was offered the choice to park the board and chose *"keep it, just fix the stream first."*
+Nathan was offered the choice to park the board and chose _"keep it, just fix the stream first."_
 That decision is adopted here: **nothing is parked; the stream is prioritized.**
 
 ### 2.2 The trap in "port Observatory's renderer"
@@ -51,19 +51,19 @@ all** (verified: zero hits for `vscode://`, `cursor://`, `file://`, clipboard AP
 usage, model name, and stop reason off the wire and **discards all three** before they reach its DB.
 
 The rich readable thing Nathan wants exists in **neither** application. Observatory's contribution is
-*discipline and ingestion architecture*, not a renderer.
+_discipline and ingestion architecture_, not a renderer.
 
 ### 2.3 Black Box already stores everything the renderer needs
 
 Measured against the live database on 2026-07-28 (read-only):
 
-| Fact | Value |
-|---|---|
-| Events / sessions | **239,501 / 3,674**, current through 21:22 tonight |
-| Events with `tool_input_json` | **218,012** |
-| Events with `tool_output_json` | **209,002** |
-| Events carrying `transcript_path` in metadata | **231,183** |
-| Events carrying `"model"` in metadata | **112,921** |
+| Fact                                          | Value                                              |
+| --------------------------------------------- | -------------------------------------------------- |
+| Events / sessions                             | **239,501 / 3,674**, current through 21:22 tonight |
+| Events with `tool_input_json`                 | **218,012**                                        |
+| Events with `tool_output_json`                | **209,002**                                        |
+| Events carrying `transcript_path` in metadata | **231,183**                                        |
+| Events carrying `"model"` in metadata         | **112,921**                                        |
 
 Tool distribution (top): `Bash` 147,026 · `Read` 18,061 · `WebFetch` 8,498 · `apply_patch` 8,063 ·
 `WebSearch` 6,518 · `StructuredOutput` 4,995 · `Edit` 3,867 · `Write` 2,989 · `ToolSearch` 2,910 ·
@@ -119,21 +119,21 @@ its RAG and session-search work sitting **uncommitted** on `feature/correlation-
 There is nothing to migrate. Observatory becomes a parts donor and is then switched off, ending the
 cost of two multi-gigabyte SQLite indexes and two indexers on the same laptop.
 
-The one thing Observatory genuinely does better is **ingestion model**: it *pulls* by tailing
-`~/.claude/projects` and `~/.codex/sessions` off disk; Black Box *pushes* via hooks and therefore
+The one thing Observatory genuinely does better is **ingestion model**: it _pulls_ by tailing
+`~/.claude/projects` and `~/.codex/sessions` off disk; Black Box _pushes_ via hooks and therefore
 only sees instrumented agents. In practice this matters less than it appears — see §9.
 
 ## 3. Decisions taken
 
-| Decision | Choice | Rationale |
-|---|---|---|
-| Board / tasks / specs / runner | **Keep, unchanged** | Nathan's explicit answer. The board is not the source of the sprawl; priority was. |
-| `/graph` (SVG constellation, stale, unreachable) | **Park knowingly — do not delete** | It is the only graph substrate in the repo and the seed for the shaped `agent-observatory-session-mindmap` "Tree of Souls" backlog item. |
-| `/stats`, `/overview` | **Delete** | Orphaned, unreachable, superseded by ActivityPage. |
-| Ask + Recall | **Merge into one Memory surface** | They are the same act — querying memory, one structured, one lexical+synthesis. Ends a hidden `?view=` route. |
-| Default editor | **`cursor`** | Installed at `~/.local/bin/cursor`; `code`, `idea`, `zed` allowlisted and configurable. |
-| Watch modes to serve | **All four** — live, narrative, forensic in Phase 1; cost re-homed to Phase 2 | Nathan selected all four. Cost's mechanism (transcript reading) is Phase 2's machinery — see §4.8. |
-| Spec depth | **Phase 1 deep, Phases 2–3 sketched** | Nathan's explicit answer. |
+| Decision                                         | Choice                                                                        | Rationale                                                                                                                                |
+| ------------------------------------------------ | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Board / tasks / specs / runner                   | **Keep, unchanged**                                                           | Nathan's explicit answer. The board is not the source of the sprawl; priority was.                                                       |
+| `/graph` (SVG constellation, stale, unreachable) | **Park knowingly — do not delete**                                            | It is the only graph substrate in the repo and the seed for the shaped `agent-observatory-session-mindmap` "Tree of Souls" backlog item. |
+| `/stats`, `/overview`                            | **Delete**                                                                    | Orphaned, unreachable, superseded by ActivityPage.                                                                                       |
+| Ask + Recall                                     | **Merge into one Memory surface**                                             | They are the same act — querying memory, one structured, one lexical+synthesis. Ends a hidden `?view=` route.                            |
+| Default editor                                   | **`cursor`**                                                                  | Installed at `~/.local/bin/cursor`; `code`, `idea`, `zed` allowlisted and configurable.                                                  |
+| Watch modes to serve                             | **All four** — live, narrative, forensic in Phase 1; cost re-homed to Phase 2 | Nathan selected all four. Cost's mechanism (transcript reading) is Phase 2's machinery — see §4.8.                                       |
+| Spec depth                                       | **Phase 1 deep, Phases 2–3 sketched**                                         | Nathan's explicit answer.                                                                                                                |
 
 ## 4. Phase 1 — architecture
 
@@ -148,30 +148,37 @@ golden fixtures extracted from the live corpus.
 
 ```ts
 // frontend/src/lib/presenters/types.ts
-export type Tone = "neutral" | "run" | "read" | "write" | "net" | "plan" | "memory" | "error";
+export type Tone = 'neutral' | 'run' | 'read' | 'write' | 'net' | 'plan' | 'memory' | 'error';
 
 export type InlineSpan =
-  | { kind: "text";     text: string }
-  | { kind: "code";     text: string }
-  | { kind: "fileLink"; label: string; ref: CodeReference }
-  | { kind: "url";      href: string; label: string };
+  | { kind: 'text'; text: string }
+  | { kind: 'code'; text: string }
+  | { kind: 'fileLink'; label: string; ref: CodeReference }
+  | { kind: 'url'; href: string; label: string };
 
 export type DetailBlock =
-  | { kind: "diff";     file: string; ref: CodeReference | null; hunks: Hunk[] }
-  | { kind: "bash";     command: string; cwd: string | null; output: string | null; exitCode: number | null; wallTime: string | null }
-  | { kind: "plan";     explanation: string | null; steps: PlanStep[] }
-  | { kind: "code";     lang: string; text: string; ref: CodeReference | null }
-  | { kind: "markdown"; text: string }
-  | { kind: "json";     value: unknown }
-  | { kind: "text";     text: string }
-  | { kind: "fallback"; inputJson: string | null; outputJson: string | null };  // → ToolPayload
+  | { kind: 'diff'; file: string; ref: CodeReference | null; hunks: Hunk[] }
+  | {
+      kind: 'bash';
+      command: string;
+      cwd: string | null;
+      output: string | null;
+      exitCode: number | null;
+      wallTime: string | null;
+    }
+  | { kind: 'plan'; explanation: string | null; steps: PlanStep[] }
+  | { kind: 'code'; lang: string; text: string; ref: CodeReference | null }
+  | { kind: 'markdown'; text: string }
+  | { kind: 'json'; value: unknown }
+  | { kind: 'text'; text: string }
+  | { kind: 'fallback'; inputJson: string | null; outputJson: string | null }; // → ToolPayload
 
 export type Presentation = {
   kindPill: { label: string; tone: Tone };
   headline: InlineSpan[];
-  blocks:   DetailBlock[];
-  sizes:    { inputChars: number; outputChars: number };
-  refs:     CodeReference[];
+  blocks: DetailBlock[];
+  sizes: { inputChars: number; outputChars: number };
+  refs: CodeReference[];
 };
 
 export type Presenter = (event: AgentEvent) => Presentation;
@@ -191,16 +198,16 @@ rendering surface is a fixed set of ~7 block components regardless of how many t
 presenter may express; the mapping to CSS custom properties lives in `theme.css` and nowhere else,
 so no presenter or component hard-codes a colour.
 
-| Tone | Meaning | Tools |
-|---|---|---|
-| `run` | executed something | Bash, `apply_patch` execution |
-| `read` | observed without changing | Read, Grep, ToolSearch |
-| `write` | changed the working tree | Edit, Write, apply_patch |
-| `net` | left the machine | WebFetch, WebSearch |
-| `plan` | intent, not action | update_plan, Task spawn |
-| `memory` | Black Box's own captures | Decision, Handoff, Observation |
-| `error` | non-zero exit, failure | any tool with a failure result |
-| `neutral` | everything else | fallback |
+| Tone      | Meaning                   | Tools                          |
+| --------- | ------------------------- | ------------------------------ |
+| `run`     | executed something        | Bash, `apply_patch` execution  |
+| `read`    | observed without changing | Read, Grep, ToolSearch         |
+| `write`   | changed the working tree  | Edit, Write, apply_patch       |
+| `net`     | left the machine          | WebFetch, WebSearch            |
+| `plan`    | intent, not action        | update_plan, Task spawn        |
+| `memory`  | Black Box's own captures  | Decision, Handoff, Observation |
+| `error`   | non-zero exit, failure    | any tool with a failure result |
+| `neutral` | everything else           | fallback                       |
 
 Three rules carried over from Observatory, because they are the mechanism behind "feels light":
 **no icons or emoji anywhere** — identity is carried by 6–8px colour dots and text pills;
@@ -211,17 +218,17 @@ and **a size label on every collapsed heavy block**.
 
 Nine presenters cover **~97% of the 239k-event corpus**:
 
-| Presenter | Events | Headline | Blocks |
-|---|---|---|---|
-| `bash` | 147,026 | first non-comment line of `command`, `+N lines` suffix | `bash` (command, cwd, output, exit code, wall time) |
-| `read` | 18,061 | `fileLink` of `file_path` + line range if present | `code` with language inferred from extension |
-| `webFetch` | 8,498 | `url` span | `markdown` of the fetched content |
-| `applyPatch` | 8,063 | `Patch <fileLink>` — path parsed from `*** Update File:` | `diff` parsed directly from the stored patch |
-| `webSearch` | 6,518 | the query | `text` results |
-| `edit` | 3,867 | `fileLink` of `file_path` | `diff` computed from `old_string`/`new_string` |
-| `write` | 2,989 | `fileLink` of `file_path` | `diff` rendered as all-additions |
-| `grep` | 480 | pattern + path | `text` matches |
-| `updatePlan` | 2,380 | `explanation`, else `N steps · M done` | `plan` with per-step status |
+| Presenter    | Events  | Headline                                                 | Blocks                                              |
+| ------------ | ------- | -------------------------------------------------------- | --------------------------------------------------- |
+| `bash`       | 147,026 | first non-comment line of `command`, `+N lines` suffix   | `bash` (command, cwd, output, exit code, wall time) |
+| `read`       | 18,061  | `fileLink` of `file_path` + line range if present        | `code` with language inferred from extension        |
+| `webFetch`   | 8,498   | `url` span                                               | `markdown` of the fetched content                   |
+| `applyPatch` | 8,063   | `Patch <fileLink>` — path parsed from `*** Update File:` | `diff` parsed directly from the stored patch        |
+| `webSearch`  | 6,518   | the query                                                | `text` results                                      |
+| `edit`       | 3,867   | `fileLink` of `file_path`                                | `diff` computed from `old_string`/`new_string`      |
+| `write`      | 2,989   | `fileLink` of `file_path`                                | `diff` rendered as all-additions                    |
+| `grep`       | 480     | pattern + path                                           | `text` matches                                      |
+| `updatePlan` | 2,380   | `explanation`, else `N steps · M done`                   | `plan` with per-step status                         |
 
 Plus `task`/subagent spawn (links to the child session via existing `session_links`), and the
 generic fallback. `StructuredOutput` (4,995) and `ToolSearch` (2,910) use the fallback deliberately —
@@ -242,7 +249,7 @@ tool's volume or forensic value justifies one.
 **Cost control:** diffs are computed **only when their block is opened**, and memoized per event id.
 A collapsed or unopened diff costs zero.
 
-**Where the colour comes from — and where it deliberately doesn't.** Phase 1 ships *semantic*
+**Where the colour comes from — and where it deliberately doesn't.** Phase 1 ships _semantic_
 colour: tone pills, per-agent colours, diff add/remove lines, plan step states, and error tones on
 non-zero exits. **Token-level syntax highlighting is explicitly out of Phase 1.** It is the one
 place "readable, formatted, with colour" collides with the no-new-dependency rule, and the
@@ -278,7 +285,7 @@ CodeReference { projectKey, relativePath, line?, column?, commit? }
 6. Exec with an **argv array, never a shell string**, and store editor commands as **absolute
    paths** — the launchd-run service does not inherit a user shell `PATH`, so a bare `cursor`
    (which lives at `~/.local/bin/cursor`) would fail in production while passing in `mvn
-   spring-boot:run` dev runs.
+spring-boot:run` dev runs.
 
 **Config:** `sba.editor.command` (an absolute editor executable path),
 `sba.editor.allowlist` (absolute paths for `cursor`, `code`, `idea`, `zed`),
@@ -313,7 +320,7 @@ surface later, unchanged.
 
 **Performance contract — the load-bearing rule:**
 
-> "Expand all" means *show the narrative body*. It does **not** mean render 500 diffs.
+> "Expand all" means _show the narrative body_. It does **not** mean render 500 diffs.
 
 Heavy blocks (`diff`, `bash` output, `code`, large `json`) render inside an expanded row behind a
 native `<details>`, each labelled Observatory-style with its size — `Output (18,003 chars)`. Detail
@@ -324,12 +331,12 @@ bookkeeping.
 ### 4.6 Live — "is it working or stuck?"
 
 - **Follow mode.** A pin-to-newest toggle. The existing `pendingItems` "N new" pill
-  (`StreamPage.tsx:204-212`, `:326-331`) becomes the *paused* state of the same control.
+  (`StreamPage.tsx:204-212`, `:326-331`) becomes the _paused_ state of the same control.
 - **Process monitor**, ported from Observatory (`internal/processes/monitor.go`): server-side poll
   of `ps -eo pid,ppid,rss,pcpu,etime,comm` every 1s, matched against known agent binaries,
   **broadcast over the existing SSE `/api/stream` only when the set changes**. New
-  `GET /api/processes`. ~150 LOC, and it is the only signal that distinguishes *thinking* from
-  *hung* — no transcript can answer that.
+  `GET /api/processes`. ~150 LOC, and it is the only signal that distinguishes _thinking_ from
+  _hung_ — no transcript can answer that.
 - **Per-session heartbeat.** "last event 4s ago" plus a running / idle / stale dot derived from
   `agent_sessions.last_seen_at`.
 
@@ -406,11 +413,11 @@ dropped; no existing column changes type.
 
 ## 6. API changes
 
-| Method | Path | Purpose |
-|---|---|---|
-| GET | `/api/events/{id}` | Single event by id — unblocks recall links and removes BoardPage's scan |
-| GET | `/api/processes` | Live agent processes (pid, cpu, rss, elapsed, agent) |
-| POST | `/api/open-in-editor` | Resolve a `CodeReference` and open it in an allowlisted editor |
+| Method | Path                  | Purpose                                                                 |
+| ------ | --------------------- | ----------------------------------------------------------------------- |
+| GET    | `/api/events/{id}`    | Single event by id — unblocks recall links and removes BoardPage's scan |
+| GET    | `/api/processes`      | Live agent processes (pid, cpu, rss, elapsed, agent)                    |
+| POST   | `/api/open-in-editor` | Resolve a `CodeReference` and open it in an allowlisted editor          |
 
 `GET /api/stream` (SSE) gains a `processes` event type. All existing endpoints are unchanged;
 no response shape is removed. `RecalledItem` gains a field (additive).
@@ -426,15 +433,15 @@ no response shape is removed. `RecalledItem` gains a field (additive).
 
 ## 8. Testing
 
-| Layer | Coverage |
-|---|---|
-| Presenters | Unit tests per presenter against **golden fixtures extracted from the live corpus** (real Bash/Edit/apply_patch/update_plan payloads). Pure functions, no DOM. |
-| Diff | Unit tests: line diff, patch parsing (`Update`/`Add`/`Delete` File), malformed-patch degradation. |
-| Components | Expand model (set semantics, global mode, per-row override), follow mode, lazy block mounting. |
-| Backend | `GET /api/events/{id}` found + not-found; process monitor parse; `CodeReference` resolution against the project catalog. |
-| Security | **Path traversal tests specifically** on `/api/open-in-editor`: `..` escape, symlink escape, absolute path outside root, unknown `projectKey`, non-allowlisted editor, injection attempts in `relativePath`. |
-| E2E (Playwright) | Expand-all toggle; diff renders; file-link click (editor exec mocked); live tail with follow mode; recall card navigates to the right session **and** event. |
-| Perf | Measured, not assumed — see §9. |
+| Layer            | Coverage                                                                                                                                                                                                     |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Presenters       | Unit tests per presenter against **golden fixtures extracted from the live corpus** (real Bash/Edit/apply_patch/update_plan payloads). Pure functions, no DOM.                                               |
+| Diff             | Unit tests: line diff, patch parsing (`Update`/`Add`/`Delete` File), malformed-patch degradation.                                                                                                            |
+| Components       | Expand model (set semantics, global mode, per-row override), follow mode, lazy block mounting.                                                                                                               |
+| Backend          | `GET /api/events/{id}` found + not-found; process monitor parse; `CodeReference` resolution against the project catalog.                                                                                     |
+| Security         | **Path traversal tests specifically** on `/api/open-in-editor`: `..` escape, symlink escape, absolute path outside root, unknown `projectKey`, non-allowlisted editor, injection attempts in `relativePath`. |
+| E2E (Playwright) | Expand-all toggle; diff renders; file-link click (editor exec mocked); live tail with follow mode; recall card navigates to the right session **and** event.                                                 |
+| Perf             | Measured, not assumed — see §9.                                                                                                                                                                              |
 
 Full gate, per `docs/frontend-overhaul-handoff.md`:
 
@@ -512,7 +519,7 @@ evidence Nathan uses them.
   surface.
 - Tier-2 semantic search over the full corpus (already an open loop in `NEXT.md`).
 - Separate `query` from `scope` on recall so subject and scope can differ (open loop).
-- Point `ask-my-history` at Black Box and **drop its Elasticsearch dependency** — one less
+- Point the history client at Black Box and **drop its Elasticsearch dependency** — one less
   always-on service.
 
 ## 13. Delivery slices
@@ -520,14 +527,14 @@ evidence Nathan uses them.
 Phase 1 is too large for one plan. It decomposes into six vertical slices, each independently
 shippable, each leaving the app better than it found it. Ordered by value-per-unit-effort:
 
-| # | Slice | Contains | Why here |
-|---|---|---|---|
-| 1 | **Presenter layer + core presenters + expand toggle** | §4.1 §4.2 (bash, edit, write, read, apply_patch) §4.3 §4.5 — plus the free deletions of `/stats` and `/overview`, which are trivial and touch files this slice already owns | The whole felt improvement. Everything else is additive to it. |
-| 2 | **Recall links** | §4.9 | Smallest slice, fixes a stated complaint outright, and removes BoardPage's expensive workaround. |
-| 3 | **File links** | §4.4 | Depends on slice 1's `CodeReference` extraction. Carries the only new security surface, so it gets its own review. |
-| 4 | **Live** | §4.6 | Process monitor, follow mode, session heartbeat. Independent of 1–3. |
-| 5 | **Narrative** | §4.7 + remaining presenters (`update_plan`, grep, webFetch, webSearch, task) | Turn grouping and derived titles change how the whole stream reads. |
-| 6 | **Consolidation** | §4.10 minus the slice-1 deletions: route promotion, Memory merge, `/graph` parked | Last, because it touches every page and benefits from the others being settled. |
+| #   | Slice                                                 | Contains                                                                                                                                                                    | Why here                                                                                                           |
+| --- | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| 1   | **Presenter layer + core presenters + expand toggle** | §4.1 §4.2 (bash, edit, write, read, apply_patch) §4.3 §4.5 — plus the free deletions of `/stats` and `/overview`, which are trivial and touch files this slice already owns | The whole felt improvement. Everything else is additive to it.                                                     |
+| 2   | **Recall links**                                      | §4.9                                                                                                                                                                        | Smallest slice, fixes a stated complaint outright, and removes BoardPage's expensive workaround.                   |
+| 3   | **File links**                                        | §4.4                                                                                                                                                                        | Depends on slice 1's `CodeReference` extraction. Carries the only new security surface, so it gets its own review. |
+| 4   | **Live**                                              | §4.6                                                                                                                                                                        | Process monitor, follow mode, session heartbeat. Independent of 1–3.                                               |
+| 5   | **Narrative**                                         | §4.7 + remaining presenters (`update_plan`, grep, webFetch, webSearch, task)                                                                                                | Turn grouping and derived titles change how the whole stream reads.                                                |
+| 6   | **Consolidation**                                     | §4.10 minus the slice-1 deletions: route promotion, Memory merge, `/graph` parked                                                                                           | Last, because it touches every page and benefits from the others being settled.                                    |
 
 Slices 2 and 4 have no dependency on slice 1 and can be pulled forward or run in parallel if a
 worker is free. Slice 6 should not start before 1 and 5 land — it would otherwise mean editing the

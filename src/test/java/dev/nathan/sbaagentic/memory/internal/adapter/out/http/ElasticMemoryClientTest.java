@@ -48,14 +48,14 @@ class ElasticMemoryClientTest {
     }
 
     @Test
-    void defaultsToAskMyHistoryAgentMemoryVectorField() {
+    void defaultsToAgentMemoryVectorField() {
         MemoryRetrievalProperties properties = new MemoryRetrievalProperties();
 
         assertThat(properties.getVectorField()).isEqualTo("vector");
     }
 
     @Test
-    void mapsChronicleMetadataFromAskMyHistoryHits() {
+    void mapsChronicleMetadataFromSearchHits() {
         var response = java.util.Map.of(
                 "hits",
                 java.util.Map.of(

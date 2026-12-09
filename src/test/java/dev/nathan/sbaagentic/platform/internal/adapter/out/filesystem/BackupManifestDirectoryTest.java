@@ -116,14 +116,14 @@ class BackupManifestDirectoryTest {
     void truncatedOrMissingArchiveFails() throws IOException {
         Path truncated = BackupManifestFixtures.write(dir, "blackbox-nightly", NOW.minus(2, ChronoUnit.HOURS));
         Files.write(archiveBeside(truncated), new byte[] {1, 2, 3});
-        Path missing = BackupManifestFixtures.write(dir, "jobscout-nightly", NOW.minus(2, ChronoUnit.HOURS));
+        Path missing = BackupManifestFixtures.write(dir, "additional-nightly", NOW.minus(2, ChronoUnit.HOURS));
         Files.delete(archiveBeside(missing));
 
         Map<String, ManifestCheck> byLabel = byLabel(inspector().inspect(false));
 
         assertThat(byLabel.get("blackbox-nightly").problems()).containsExactly("archive_size_mismatch");
-        assertThat(byLabel.get("jobscout-nightly").problems()).containsExactly("archive_missing");
-        assertThat(byLabel.get("jobscout-nightly").archivePresent()).isFalse();
+        assertThat(byLabel.get("additional-nightly").problems()).containsExactly("archive_missing");
+        assertThat(byLabel.get("additional-nightly").archivePresent()).isFalse();
     }
 
     @Test

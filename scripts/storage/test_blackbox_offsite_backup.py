@@ -297,7 +297,9 @@ class OffsiteBackupTest(unittest.TestCase):
 
         data = self.backup(databases={"blackbox": self.blackbox, "additional": self.jobs})
 
-        self.assertEqual([entry["label"] for entry in data["databases"]], ["blackbox", "additional"])
+        self.assertEqual(
+            [entry["label"] for entry in data["databases"]], ["blackbox", "additional"]
+        )
         self.assertEqual({entry["restore_test"] for entry in data["databases"]}, {"verified"})
         self.assertEqual(self.manifest_body(label="additional")["database"]["tables"], {"jobs": 7})
         self.assertEqual(self.restore(self.manifest("additional"), "--execute")["total_rows"], 7)
@@ -724,7 +726,7 @@ class OffsiteBackupTest(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("openssl") and shutil.which("bash"), "openssl and bash required")
 class NightlyScriptTest(unittest.TestCase):
-    """The launchd entry point, with a fake `todo` standing in for the Slack alert."""
+    """Exercise the scheduled backup with a local failure-notification fixture."""
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -815,7 +817,9 @@ class NightlyScriptTest(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         plan = json.loads(result.stdout.split(" dry run ", 1)[1])
-        self.assertEqual([db["label"] for db in plan["databases"]], ["blackbox-nightly", "fixture-data"])
+        self.assertEqual(
+            [db["label"] for db in plan["databases"]], ["blackbox-nightly", "fixture-data"]
+        )
 
     def test_explicit_missing_config_fails_before_backup(self):
         result = self.run_script(SBA_BACKUP_CONFIG=str(self.root / "missing.env"))
