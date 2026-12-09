@@ -5,6 +5,7 @@ import argparse
 import contextlib
 import hashlib
 import json
+import os
 import re
 import shutil
 import socket
@@ -60,8 +61,11 @@ def seed(jar, folder):
 
 @contextlib.contextmanager
 def service(label, argv, folder):
-    manager = shutil.which("cockpit-svc")
-    if manager:
+    configured = os.environ.get("BLACKBOX_BENCH_SERVICE_MANAGER")
+    if configured:
+        manager = shutil.which(configured)
+        if not manager:
+            raise ValueError("configured benchmark service manager is unavailable")
         subprocess.run([manager, "up", label, "--", *argv], check=True, capture_output=True)
         try:
             yield None
