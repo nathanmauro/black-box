@@ -81,6 +81,24 @@ async function topRow(page: Page) {
   });
 }
 
+async function expectReadingPosition(page: Page, anchor: { id: string; y: number }) {
+  const row = page.locator("#" + anchor.id);
+  await expect(row).toBeInViewport();
+  await expect
+    .poll(() =>
+      row.evaluate(
+        (element, target) =>
+          Math.abs(
+            element.getBoundingClientRect().top -
+              element.closest(".timeline-pane")!.getBoundingClientRect().top -
+              target,
+          ),
+        anchor.y,
+      ),
+    )
+    .toBeLessThan(5);
+}
+
 for (const width of [1440, 390]) {
   test(`16,000 recorded events stay navigable within reader budgets at ${width}px`, async ({
     page,
@@ -156,13 +174,14 @@ for (const width of [1440, 390]) {
     await expect(pane.getByText("A new tail after pagination")).toBeInViewport();
     await expect(outline).toContainText("4,000");
     await metrics(page, `${width}px live tail`);
+    const savedTurn = await topRow(page);
     const search = page.locator("#session-transcript-search");
     await search.fill('"Prompt number 8001"');
     await expect(row(8001)).toBeInViewport();
     await page.getByRole("button", { name: "Clear transcript search" }).click();
     await expect(outline).toContainText("4,000");
     await expect(loadOlder).toHaveCount(0);
-    const savedTurn = await topRow(page);
+    await expectReadingPosition(page, savedTurn);
     const modes = page.getByRole("group", { name: "Transcript view" });
     await modes.getByRole("button", { name: "Commands" }).click();
     await expect(pane.locator(".virtual-reader-row").first()).toBeVisible();
@@ -179,8 +198,7 @@ for (const width of [1440, 390]) {
     await expect(pane.getByLabel("Output tail")).toHaveText("Output number 16000");
     await metrics(page, `${width}px 8,000 commands`);
     await modes.getByRole("button", { name: "Turns" }).click();
-    await expect.poll(async () => (await topRow(page)).id).toBe(savedTurn.id);
-    expect(Math.abs((await topRow(page)).y - savedTurn.y)).toBeLessThan(5);
+    await expectReadingPosition(page, savedTurn);
   });
 }
 
@@ -231,5 +249,129 @@ for (const width of [1440, 390]) {
     await expect.poll(async () => (await topRow(page)).id).toBe(anchor.id);
     expect(Math.abs((await topRow(page)).y - anchor.y)).toBeLessThan(5);
     await expect(initial).toBeInViewport();
+  });
+}
+
+for (const width of [1440, 390]) {
+  test(`searching 8,000 commands preserves the selected match and original reading position at ${width}px`, async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(100_000);
+    await page.setViewportSize({ width, height: 900 });
+    const session = seedSession();
+    const pane = page.locator(".timeline-pane");
+
+    await page.goto("/?view=browse&session=" + session + "&project=");
+    const older = page.getByRole("button", { name: "Load older events" });
+
+    await expect(older).toBeVisible();
+
+    for (let pages = 0; await older.count(); pages++) {
+      expect(pages).toBeLessThan(330);
+      const pageResponse = page.waitForResponse(
+        (r) => r.url().includes("/transcript?") && r.url().includes("before="),
+      );
+
+      await older.click();
+      expect((await pageResponse).ok()).toBeTruthy();
+      await expect(page.getByRole("button", { name: "Loading older…" })).toHaveCount(0);
+    }
+
+    await page.getByRole("button", { name: "Commands", exact: true }).click();
+    await expect(pane.locator(".virtual-reader-list")).toBeVisible();
+    await pane.evaluate((el) => el.scrollTo({ top: el.scrollHeight / 2, behavior: "instant" }));
+    await expect
+      .poll(() => pane.locator(".virtual-reader-row").first().getAttribute("data-index"))
+      .toMatch(/^[3-5]\d{3}$/);
+    const capture = () =>
+      pane.evaluate((el) => {
+        const top = el.getBoundingClientRect().top;
+        const row = [...el.querySelectorAll(".command-row")].find(
+          (r) => r.getBoundingClientRect().bottom > top + 2,
+        );
+
+        if (!row) {
+          throw new Error("No visible command");
+        }
+
+        return { id: row.id, y: row.getBoundingClientRect().top - top };
+      });
+    const near = await pane.evaluate((el) => {
+      const top = el.getBoundingClientRect().top;
+      const row = [...el.querySelectorAll(".command-row")].find(
+        (r) => r.getBoundingClientRect().top > top + 30,
+      );
+
+      if (!row) {
+        throw new Error("No command below the reading line");
+      }
+
+      return row.id;
+    });
+    const label = pane.locator("#" + near + " .command-label");
+
+    await label.click();
+    await expect(label).toHaveAttribute("aria-expanded", "true");
+    const anchor = await capture();
+    const live = page.waitForResponse((r) =>
+      r.url().includes("/api/sessions/" + session + "/transcript?"),
+    );
+    const incoming = await request.post("/api/events", {
+      data: {
+        source: "manual",
+        clientSessionId: session,
+        cwd: "/tmp/reader-fixture",
+        eventType: "AssistantMessage",
+        role: "assistant",
+        text: "New evidence while inspecting command output",
+      },
+    });
+
+    expect(incoming.ok()).toBeTruthy();
+    expect((await live).ok()).toBeTruthy();
+    await page.evaluate(
+      () =>
+        new Promise<void>((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done())),
+        ),
+    );
+    await expect(label).toHaveAttribute("aria-expanded", "true");
+    const find = page.getByRole("searchbox", { name: "Find in session" });
+
+    await find.fill('"Output number 2480"');
+    await expect(pane.locator(".command-row")).toHaveCount(1);
+    const hit = pane.locator(".command-row");
+
+    await expect(hit).toContainText("echo command-2480");
+    await find.press("Enter");
+    const status = page.locator("output[for='session-transcript-search']");
+
+    await expect(status).toHaveText("1 of 1 matching command");
+    await expect(hit).toHaveAttribute("aria-current", "true");
+    await find.fill('"command-16"');
+    await expect(status).toHaveText(/^\d+ matching commands$/);
+    const matchCount = Number.parseInt((await status.textContent()) || "", 10);
+
+    expect(matchCount).toBeGreaterThan(20);
+    const current = pane.locator('.command-row[aria-current="true"]');
+
+    await find.press("Enter");
+    await expect(status).toHaveText(`1 of ${matchCount} matching commands`);
+    await expect(current).toBeInViewport();
+    const first = await current.evaluate((element) => element.id);
+
+    await find.press("Shift+Enter");
+    await expect(status).toHaveText(`${matchCount} of ${matchCount} matching commands`);
+    await expect(current).toBeInViewport();
+    expect(await current.getAttribute("id")).not.toBe(first);
+    await find.press("Enter");
+    await expect(current).toHaveAttribute("id", first);
+    await find.press("Escape");
+    await expect(pane.locator(".virtual-reader-list")).toBeVisible();
+    await expect.poll(async () => (await capture()).id).toBe(anchor.id);
+    expect(Math.abs((await capture()).y - anchor.y)).toBeLessThan(5);
+    await expect(label).toHaveAttribute("aria-expanded", "true");
+    await metrics(page, width + "px restored command reading position");
   });
 }

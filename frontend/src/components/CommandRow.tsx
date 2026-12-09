@@ -8,12 +8,16 @@ import {
   type SessionCommand,
 } from "../lib/sessionCommands";
 
-export default function CommandRow(props: { row: SessionCommand }) {
-  const [open, setOpen] = createSignal(false);
+export default function CommandRow(props: {
+  row: SessionCommand;
+  expanded: boolean;
+  current?: boolean;
+  onToggle: () => void;
+}) {
   const [feedback, setFeedback] = createSignal("");
-  const result = createMemo(() => (open() ? commandOutput(props.row.result) : null));
+  const result = createMemo(() => (props.expanded ? commandOutput(props.row.result) : null));
 
-  const receipt = createMemo(() => (open() ? commandReceipt(props.row.result) : null));
+  const receipt = createMemo(() => (props.expanded ? commandReceipt(props.row.result) : null));
   const copyLabel = () =>
     receipt()?.truncated ? "tail" : receipt()?.captureLimited ? "captured output" : "output";
   const receiptSize = createMemo(() => {
@@ -38,20 +42,24 @@ export default function CommandRow(props: { row: SessionCommand }) {
   }
 
   return (
-    <article class="command-row" id={`command-${props.row.id}`}>
+    <article
+      class="command-row"
+      id={`command-${props.row.id}`}
+      aria-current={props.current ? "true" : undefined}
+    >
       <button
         type="button"
         class="command-label"
-        aria-expanded={open()}
+        aria-expanded={props.expanded}
         onClick={() => {
           setFeedback("");
-          setOpen(!open());
+          props.onToggle();
         }}
       >
-        <span aria-hidden="true">{open() ? "▾" : "▸"}</span>
+        <span aria-hidden="true">{props.expanded ? "▾" : "▸"}</span>
         <code>{props.row.command}</code>
       </button>
-      <Show when={open()}>
+      <Show when={props.expanded}>
         <div class="command-details">
           <Show when={receipt()}>
             {(item) => (

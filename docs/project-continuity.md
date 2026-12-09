@@ -5,12 +5,13 @@
 Browse fetches the newest 50 transcript events first. **Load older events** keeps the current
 reading position and requests up to 250 older events per page. The timeline and conversation
 outline render a window of a long session. Focus the outline and use the arrow keys, Home, or End
-to select a turn, then press Enter to read it. Clearing a transcript search restores the loaded
-history for that session.
+to select a turn, then press Enter to read it. In **Find in session**, Enter and Shift+Enter
+select the next and previous match. Clearing the search restores your place in the loaded history.
 
 Switch to **Commands** to see shell executions on the loaded pages. An identified tool call
 and its matching completion share one row. Open a command to see up to twelve final output
-lines and its recorded exit code. **Copy command** keeps the captured shell text, including
+lines and its recorded exit code. Expanded commands stay open across searches and live updates.
+**Copy command** keeps the captured shell text, including
 line breaks. For a complete recording, **Copy output** preserves the recorded output. When stdout
 and stderr were captured separately, it copies their recorded JSON envelope.
 
