@@ -55,3 +55,32 @@ a pipe rather than a regular temporary file; it no longer assumes redundant pars
 `ClaudeStopHookHttpTest` exercises the actual hook against a disposable HTTP recorder and SQLite,
 then checks both search APIs and the transcript without local JSONL, in direct and durable modes.
 No timing threshold is used as a correctness assertion.
+
+## Follow-up for ordinary tool completions
+
+The hook validates a single JSON object while reading its identity and normalized event key.
+An ordinary tool completion with no separate message supplies an empty JSON string directly to
+the event projection. A separate message keeps the existing text conversion. The capture bridge
+still lifts Antigravity result/error fields and suppresses recorder self-calls before delivery.
+
+Reproduce the paired wall-clock and child CPU measurements with a disposable loopback receiver.
+The receiver acknowledges direct events and durable capture envelopes. The outbox uses a private
+temporary directory. The two warmups per version and separate subprocess-count runs are excluded.
+
+```bash
+python3 -B scripts/benchmarks/hook_normalization.py --baseline-ref d0d5bd93 --event post-tool --runs 35
+```
+
+On macOS arm64 with Bash 5.3 and jq 1.8.2, 35 alternating pairs per case yielded the following
+milliseconds. Child CPU includes the hook's subprocesses and excludes the HTTP fixture.
+
+| Delivery | Synthetic tool output | Median wall, before → after | p95 wall, before → after | Median CPU, before → after |
+| -------- | --------------------- | --------------------------: | -----------------------: | -------------------------: |
+| Direct   | 128 B                 |                 50.3 → 34.4 |              52.6 → 38.4 |                49.9 → 31.0 |
+| Direct   | 52 KiB                |                 55.5 → 36.4 |              62.4 → 43.4 |                57.6 → 35.1 |
+| Durable  | 128 B                 |               209.2 → 207.9 |            286.4 → 227.1 |              172.5 → 159.4 |
+| Durable  | 52 KiB                |               284.4 → 284.8 |            354.4 → 309.4 |              230.8 → 211.9 |
+
+Ordinary direct captures launch two jq processes, down from five. Durable captures also launch
+two, down from four. The two `tr` processes are gone in both modes. The larger durable case
+lowered median child CPU by 18.8 ms while its median end-to-end time stayed within 1 ms.
