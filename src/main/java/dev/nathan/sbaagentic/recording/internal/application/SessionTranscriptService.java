@@ -207,7 +207,7 @@ public class SessionTranscriptService implements SessionTranscriptOperations {
         if (metadata.containsKey("rawHook")) {
             metadata = new LinkedHashMap<>(metadata);
             metadata.remove("rawHook");
-            if (rawHook instanceof Map<?, ?> raw && "posttooluse".equals(EventTypes.normalize(item.eventType()))) {
+            if (rawHook instanceof Map<?, ?> raw && EventTypes.isToolCompletion(item.eventType())) {
                 for (String key : List.of("duration_ms", "prompt_id", "tool_use_id")) {
                     if (raw.containsKey(key)) {
                         metadata.putIfAbsent(key, raw.get(key));

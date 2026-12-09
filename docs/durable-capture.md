@@ -167,7 +167,10 @@ prove live transcript completeness.
 For a post-tool event, both modes keep one structured output and preserve any separate status
 text. Antigravity output includes the original `result` and `error` fields. Durable metadata
 also retains supplied `duration_ms`, `prompt_id` and `tool_use_id` through the existing local
-sanitizer. Direct mode keeps remaining hook fields in `metadata.hookExtras`.
+sanitizer. Direct mode keeps remaining hook fields in `metadata.hookExtras`. When reading
+older successful or failed tool completions, the transcript can also recover these metadata
+fields and the Antigravity result or error from a stored hook envelope. This happens at read
+time and preserves the stored event.
 
 ## Privacy and limits
 

@@ -1610,7 +1610,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
         if ("antigravity".equals(source)
                 && metadata.get("rawHook") instanceof Map<?, ?> raw
                 && (raw.containsKey("result") || raw.containsKey("error"))
-                && "posttooluse".equals(EventTypes.normalize(eventType))) {
+                && EventTypes.isToolCompletion(eventType)) {
             try {
                 // Only the historical hook is re-read: lifted output must retain its stored precision.
                 metadata.put("rawHook", exactLegacyHookReader.readValue(json));
