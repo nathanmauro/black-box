@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -81,6 +82,15 @@ class ProjectAliasCacheTest {
         Path other = cwd.resolve("other");
         service.discoverRecordedProject(recorded("session", other));
         verify(store).findByAliasKey(other.toString());
+    }
+
+    @Test
+    void startingAnEmptyDatabaseDoesNotReadOrPinAnEmptyAliasGraph() {
+        ProjectAliasStore store = mock(ProjectAliasStore.class);
+        ProjectAliasService service = new ProjectAliasService(store, "");
+        service.discoverVerifiedAliases();
+        verify(store, never()).findAll();
+        verify(store, never()).revision();
     }
 
     private static EventRecorded recorded(String id, Path cwd) {
