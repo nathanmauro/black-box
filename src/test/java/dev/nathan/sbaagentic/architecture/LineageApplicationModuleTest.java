@@ -14,7 +14,7 @@ import org.springframework.modulith.test.ApplicationModuleTest.BootstrapMode;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
-@ApplicationModuleTest(module = "lineage", mode = BootstrapMode.DIRECT_DEPENDENCIES)
+@ApplicationModuleTest(module = "lineage", mode = BootstrapMode.DIRECT_DEPENDENCIES, extraIncludes = "query")
 @EnableConfigurationProperties({IngestionProperties.class, TranscriptProperties.class})
 @TestPropertySource(
         properties = {
