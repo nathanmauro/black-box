@@ -349,10 +349,19 @@ counter means zero. Counts of matching bytes describe logical columns, not recov
 disk space.
 
 On a 685,173-event snapshot the audit reassembled 673,934 hook objects. Of those, 673,932
-still carried residual fields. The only stored copies of 377,530 Claude durations and
-324,398 prompt IDs were inside the hook. It found 419,021 post-tool texts equal to their
+still carried residual fields. In 377,530 Claude rows, timing was available in the hook and absent from top-level
+metadata. The same was true of 324,398 prompt IDs. It found 419,021 post-tool texts equal to their
 output (1,681,454,399 bytes), and 182,764 nonempty texts that required retention. This
 snapshot had no post-tool result stored solely under Antigravity's raw result or error
 fields. Disposable fixtures exercise that case, including a null result and false error.
 The audit leaves the source intact. A future migration still needs to prove the same
 properties against its written destination and retain any unverified original.
+
+A separate rehearsal verified the decompressed source database against its backup manifest,
+launched an offline recorder on a private copy, then closed it. Framed SHA-256 comparisons
+covered all 14 original event columns on all 685,173 rows, the 3,509 typed intent rows,
+every ordered stream position/ID pair, the generation and the last position. All matched.
+The input and output columns still held 488,420,878 and 2,826,647,883 bytes respectively.
+Both databases passed SQLite integrity and foreign-key checks. Eight fixed full-text terms
+returned the same ordered top ten row IDs. These measurements cover additive startup
+migrations on this snapshot; a later rewrite needs its own destination comparison.
