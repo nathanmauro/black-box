@@ -58,7 +58,8 @@ For a persistent installation, downloads, Windows guidance, and service setup, f
 
 The [v0.3.0 release](https://github.com/nathanmauro/black-box/releases/tag/v0.3.0) includes
 `black-box-0.3.0.jar` and `SHA256SUMS`. See the [release notes](docs/releases/v0.3.0.md) and
-[board retirement notes](docs/board-retirement.md) when upgrading from v0.2.0.
+[task-board retirement notes](docs/board-retirement.md) when upgrading from v0.2.0.
+Current source builds serve the [coordination Board](docs/project-continuity.md#board) at `/board`.
 
 ## Connect your agents
 

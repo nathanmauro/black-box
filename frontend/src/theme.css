@@ -7381,3 +7381,102 @@ a {
   gap: 8px;
   margin-block: 4px;
 }
+
+.board-page {
+  max-width: 1100px;
+  margin: 0 auto;
+}
+.board-header,
+.board-scope > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.board-header {
+  justify-content: space-between;
+  align-items: end;
+  margin-bottom: 22px;
+}
+.board-header h1,
+.board-section h2 {
+  margin: 0;
+}
+.board-scope {
+  display: grid;
+  gap: 4px;
+}
+.board-scope label,
+.board-decisions small {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.board-scope input {
+  min-width: 0;
+  width: 100%;
+}
+.board-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.board-section,
+.board-first-run {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+  min-width: 0;
+}
+.board-section h2,
+.board-first-run h2 {
+  margin-top: 0;
+  font-size: 17px;
+}
+.board-section p,
+.board-first-run p {
+  color: var(--text-dim);
+}
+.board-section .broadcast-list,
+.board-decisions {
+  margin: 12px 0;
+}
+.board-decisions {
+  display: grid;
+  gap: 12px;
+  list-style: none;
+  padding: 0;
+}
+.board-decisions li,
+.board-decisions small {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  overflow-wrap: anywhere;
+}
+.board-decisions small {
+  display: block;
+}
+.board-first-run li + li {
+  margin-top: 14px;
+}
+.board-first-run code {
+  overflow-wrap: anywhere;
+}
+.board-first-run button {
+  margin: 0 8px;
+}
+@media (max-width: 700px) {
+  .board-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .board-header {
+    display: grid;
+    justify-content: stretch;
+  }
+  .board-scope > div {
+    flex-wrap: wrap;
+  }
+  .board-scope input {
+    flex: 1;
+    min-width: 9ch;
+  }
+}
