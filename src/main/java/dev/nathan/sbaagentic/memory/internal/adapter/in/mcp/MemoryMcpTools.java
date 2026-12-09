@@ -203,15 +203,9 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
     }
 
     @Tool(
-            description = "Recall structured prior intent — decisions, handoffs, observations, projections, "
-                    + "and ideas "
-                    + "that earlier agents "
-                    + "(or an earlier you) committed — before starting work, so you do not re-decide what was "
-                    + "already settled. Returns structured fields and the full captured text, not raw search hits. "
-                    + "When the recall resolves to a project (project, or a repo path in repoOrTopic), it also "
-                    + "returns that project's live broadcasts: hazards, then tentacles, then invariants, at most "
-                    + "8 items and 1,500 characters; broadcastsOmitted counts the rest.")
-    public RecallResult recallContext(
+            description = "Recall ranked structured intent as short headlines with event IDs and live broadcasts. "
+                    + "Pass an event ID as repoOrTopic with its kind for details, or use detail=full.")
+    public Object recallContext(
             @ToolParam(
                             required = false,
                             description = "Legacy repo path, repo name, event id, or topic. Do not combine with"
@@ -234,16 +228,13 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
                     List<String> kinds,
             @ToolParam(
                             required = false,
-                            description = "Maximum number of items to return. Omit for 10, max 50. Recalled "
-                                    + "items carry full captured text, so raise this deliberately.")
+                            description = "Result limit. Defaults to 3 in the index or 10 for full detail. Maximum 50.")
                     Integer limit,
             @ToolParam(
                             required = false,
-                            description = "Upper bound on the total characters of the returned items' text fields."
-                                    + " Omit for 24000 (minimum 500). When the result overflows, the first overflowing"
-                                    + " item's Observation/Projection/Evidence body, then rationale, then headline, is cut"
-                                    + " with a visible '… (+N chars)' suffix and every later item is dropped; `truncated`"
-                                    + " reports whether anything was cut.")
+                            description =
+                                    "Explicit full-detail text budget, minimum 500 characters. "
+                                            + "Full detail defaults to 24000 characters. The index fits 2400 serialized UTF-8 bytes.")
                     Integer maxChars,
             @ToolParam(
                             required = false,
@@ -277,10 +268,59 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
                             description = "Include explicitly replaced Decisions for historical inspection. Defaults to"
                                     + " false.")
                     Boolean includeSuperseded,
+            @ToolParam(required = false, description = "index (default) or full structured items.") String detail,
+            ToolContext toolContext) {
+        boolean full = fullDetail(detail) || detail == null && (maxChars != null || isEventId(repoOrTopic));
+        if (!full && maxChars != null) {
+            throw new IllegalArgumentException("maxChars applies to full detail.");
+        }
+        Integer requested = limit == null && !full ? Integer.valueOf(3) : limit;
+        RecallResult result = rankedRecall(
+                repoOrTopic,
+                withinHours,
+                kinds,
+                requested,
+                telemetryClient,
+                telemetryPurpose,
+                telemetryProject,
+                project,
+                query,
+                includeSuperseded,
+                toolContext);
+
+        return full ? RecallResultClamp.clamp(result, clampMaxChars(maxChars)) : RecallIndex.of(result);
+    }
+
+    private static boolean isEventId(String scope) {
+        if (scope == null || scope.length() != 36) {
+
+            return false;
+        }
+        try {
+
+            return java.util.UUID.fromString(scope).toString().equalsIgnoreCase(scope);
+        } catch (IllegalArgumentException ignored) {
+
+            return false;
+        }
+    }
+
+    private RecallResult rankedRecall(
+            String repoOrTopic,
+            Integer withinHours,
+            List<String> kinds,
+            Integer limit,
+            String telemetryClient,
+            String telemetryPurpose,
+            String telemetryProject,
+            String project,
+            String query,
+            Boolean includeSuperseded,
             ToolContext toolContext) {
         try (var ignored = RecallRequestContext.open(
                 "mcp", recallClient(toolContext, telemetryClient), telemetryPurpose, telemetryProject)) {
-            RecallResult result = project == null && query == null && !Boolean.TRUE.equals(includeSuperseded)
+
+            return project == null && query == null && !Boolean.TRUE.equals(includeSuperseded)
                     ? memoryRecall.recall(repoOrTopic, withinHours == null ? 0 : withinHours, kinds, limit)
                     : memoryRecall.recall(
                             repoOrTopic,
@@ -290,8 +330,6 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
                             kinds,
                             limit,
                             Boolean.TRUE.equals(includeSuperseded));
-
-            return RecallResultClamp.clamp(result, clampMaxChars(maxChars));
         }
     }
 
@@ -306,12 +344,11 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
             String telemetryProject,
             ToolContext toolContext) {
 
-        return recallContext(
+        RecallResult result = rankedRecall(
                 repoOrTopic,
                 withinHours,
                 kinds,
                 limit,
-                maxChars,
                 telemetryClient,
                 telemetryPurpose,
                 telemetryProject,
@@ -319,6 +356,8 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
                 null,
                 null,
                 toolContext);
+
+        return RecallResultClamp.clamp(result, clampMaxChars(maxChars));
     }
 
     public RecallResult recallContext(

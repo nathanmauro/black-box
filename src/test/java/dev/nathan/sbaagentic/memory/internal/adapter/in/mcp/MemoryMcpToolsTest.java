@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.nathan.sbaagentic.memory.MemoryRecallOperations;
 import dev.nathan.sbaagentic.memory.MemorySearchOperations;
 import dev.nathan.sbaagentic.memory.RecallResult;
+import dev.nathan.sbaagentic.memory.RecalledBroadcast;
 import dev.nathan.sbaagentic.memory.RecalledItem;
 import dev.nathan.sbaagentic.memory.SearchResponse;
 import dev.nathan.sbaagentic.memory.internal.application.BroadcastService;
@@ -78,13 +79,13 @@ class MemoryMcpToolsTest {
 
     @Test
     void recallContextWithoutWithinHoursOrKindsFallsBackToServiceDefaults() {
-        when(memoryRecall.recall(eq("sba-agentic"), eq(0), isNull(), isNull()))
+        when(memoryRecall.recall(eq("sba-agentic"), eq(0), isNull(), eq(3)))
                 .thenReturn(new RecallResult("sba-agentic", 168, List.of(), 0, List.of(), "lexical"));
 
         String result = callback("recallContext").call("{\"repoOrTopic\":\"sba-agentic\"}");
 
         assertThat(result).contains("sba-agentic");
-        verify(memoryRecall).recall(eq("sba-agentic"), eq(0), isNull(), isNull());
+        verify(memoryRecall).recall(eq("sba-agentic"), eq(0), isNull(), eq(3));
     }
 
     @Test
@@ -92,7 +93,7 @@ class MemoryMcpToolsTest {
         List<RecalledItem> items = java.util.stream.IntStream.range(0, 40)
                 .mapToObj(index -> item("event-" + index, "headline-" + index, "r".repeat(3_000)))
                 .toList();
-        when(memoryRecall.recall(eq("sba-agentic"), eq(0), isNull(), isNull()))
+        when(memoryRecall.recall(eq("sba-agentic"), eq(0), isNull(), eq(3)))
                 .thenReturn(new RecallResult("sba-agentic", 168, List.of("handoff"), items.size(), items, "hybrid"));
 
         RecallResult result = recallResult(callback("recallContext").call("{\"repoOrTopic\":\"sba-agentic\"}"));
@@ -100,6 +101,31 @@ class MemoryMcpToolsTest {
         assertThat(result.truncated()).isTrue();
         assertThat(result.count()).isLessThan(40);
         assertThat(RecallResultClamp.cost(result)).isLessThanOrEqualTo(RecallResultClamp.DEFAULT_MAX_CHARS);
+    }
+
+    @Test
+    void recallIndexRanksHitsAlongsidePriorityBroadcastsInsideItsWireBudget() throws Exception {
+        String text = "🧪\u0001\n".repeat(2000);
+        List<RecalledItem> items = java.util.stream.IntStream.range(0, 40)
+                .mapToObj(i -> item("event-" + i, text, "full reason"))
+                .toList();
+        List<RecalledBroadcast> notices = java.util.stream.IntStream.range(0, 8)
+                .mapToObj(i -> new RecalledBroadcast("notice-" + i, "hazard", "warn", text, Instant.EPOCH, null, null))
+                .toList();
+        when(memoryRecall.recall(eq("/repo"), eq(0), isNull(), eq(40)))
+                .thenReturn(
+                        new RecallResult("/repo", 168, List.of("handoff"), 40, items, "lexical", false, notices, 2));
+        String reply = callback("recallContext").call("{\"repoOrTopic\":\"/repo\",\"limit\":40}");
+        assertThat(reply.getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                .hasSizeLessThanOrEqualTo(RecallIndex.MAX_BYTES);
+        var index = objectMapper.readTree(reply);
+        assertThat(index.path("items").get(0).path("eventId").asText()).isEqualTo("event-0");
+        assertThat(index.path("items").get(0).has("rationale")).isFalse();
+        assertThat(index.path("broadcasts").get(0).path("key").asText()).isEqualTo("notice-0");
+        assertThat(index.path("broadcasts").size()
+                        + index.path("broadcastsOmitted").asInt())
+                .isEqualTo(10);
+        assertThat(index.path("truncated").asBoolean()).isTrue();
     }
 
     @Test
@@ -430,12 +456,12 @@ class MemoryMcpToolsTest {
 
     @Test
     void recallContextPassesTheIdeaKind() {
-        when(memoryRecall.recall(eq("/tmp/repo"), eq(0), eq(List.of("idea")), isNull()))
+        when(memoryRecall.recall(eq("/tmp/repo"), eq(0), eq(List.of("idea")), eq(3)))
                 .thenReturn(new RecallResult("/tmp/repo", 168, List.of("idea"), 0, List.of(), "lexical"));
 
         callback("recallContext").call("{\"repoOrTopic\":\"/tmp/repo\",\"kinds\":[\"idea\"]}");
 
-        verify(memoryRecall).recall(eq("/tmp/repo"), eq(0), eq(List.of("idea")), isNull());
+        verify(memoryRecall).recall(eq("/tmp/repo"), eq(0), eq(List.of("idea")), eq(3));
     }
 
     private ToolCallback callback(String name) {
