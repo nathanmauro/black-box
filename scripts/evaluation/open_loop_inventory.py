@@ -14,13 +14,37 @@ MAX_ROWS = 10_000
 WINDOW = timedelta(days=30)
 AGE = timedelta(hours=72)
 REQUIRED = {"kind", "created_at", "updated_at", "expires_at", "follow_up_at", "cleared_at"}
-INVENTORY_COLUMNS = REQUIRED | {"ttl_explicit", "source", "client_session_id", "cleared_by"}
+ACTORS = {
+    "opening_source",
+    "opening_client_session_id",
+    "clearing_source",
+    "clearing_client_session_id",
+}
+PROOF_COLUMNS = {
+    "broadcast_id",
+    "broadcast_version",
+    "project_scope",
+    "observed_tip",
+    "resolved_at",
+}
+ALLOWED = {
+    "project_broadcasts": REQUIRED
+    | ACTORS
+    | {
+        "id",
+        "project_scope",
+        "ttl_explicit",
+        "source",
+        "client_session_id",
+        "cleared_by",
+        "closure_method",
+    },
+    "broadcast_local_ref_proofs": PROOF_COLUMNS,
+}
 
 
 def authorize_read(action, table, column, database, trigger):
-    if action == sqlite3.SQLITE_READ and (
-        table != "project_broadcasts" or column not in INVENTORY_COLUMNS
-    ):
+    if action == sqlite3.SQLITE_READ and column not in ALLOWED.get(table, set()):
         return sqlite3.SQLITE_DENY
     return sqlite3.SQLITE_OK
 
@@ -78,10 +102,21 @@ def proportion(yes, unknown, total):
 def report(rows, as_of):
     start = as_of - WINDOW
     counts = Counter()
-    for kind, created, updated, expires, follow, explicit, cleared, actor in rows:
+    for (
+        kind,
+        created,
+        updated,
+        expires,
+        follow,
+        explicit,
+        cleared,
+        actor,
+        opening_actor,
+        predicate,
+    ) in rows:
         created, updated = instant(created), instant(updated)
         cleared = instant(cleared) if cleared else None
-        if updated < created or (cleared is not None and cleared < updated):
+        if updated < created or (cleared is not None and cleared < created):
             raise ValueError("Broadcast timestamps are inconsistent")
         if created > as_of:
             continue
@@ -90,6 +125,8 @@ def report(rows, as_of):
                 counts["closures"] += 1
                 counts["tentacle_closures"] += kind == "tentacle"
                 counts[actor] += 1
+                counts["opener_" + opening_actor] += 1
+                counts["predicate_" + predicate] += 1
                 counts["revised_closures"] += updated > created
             continue
         counts["open"] += 1
@@ -117,9 +154,12 @@ def report(rows, as_of):
         "closed_in_window": closed,
         "tentacles_at_closure": counts["tentacle_closures"],
         "closed_with_recorded_revision": counts["revised_closures"],
-        # Both supported schemas lack a typed receipt and an immutable opening session.
-        "predicate_closed_share": proportion(0, closed, closed),
-        "closed_by_different_opening_session_share": proportion(0, closed, closed),
+        "predicate_closed_share": proportion(
+            counts["predicate_yes"], counts["predicate_unknown"], closed
+        ),
+        "closed_by_different_opening_session_share": proportion(
+            counts["opener_different"], counts["opener_unknown"], closed
+        ),
         "latest_setter_vs_reported_clearer": {
             key: counts[key] for key in ("same", "different", "unknown")
         },
@@ -163,15 +203,39 @@ def inventory(path, *, as_of=None, snapshot_at=None, live=False, tracking_since=
         if {"source", "client_session_id", "cleared_by"} <= columns:
             db.create_function("actor_class", 3, declared_actor, deterministic=True)
             actor = "actor_class(source, client_session_id, cleared_by)"
+        opening_actor = "'unknown'"
+        if ACTORS <= columns:
+            opening_actor = """
+                CASE WHEN b.opening_source IS NULL OR b.opening_client_session_id IS NULL
+                     OR b.clearing_source IS NULL OR b.clearing_client_session_id IS NULL THEN 'unknown'
+                     WHEN b.opening_source = b.clearing_source AND
+                          b.opening_client_session_id = b.clearing_client_session_id THEN 'same'
+                     ELSE 'different' END"""
+        method = "b.closure_method" if "closure_method" in columns else "NULL"
+        proof_schema = {
+            row[1] for row in db.execute("PRAGMA table_info(broadcast_local_ref_proofs)")
+        }
+        proof = "0"
+        if PROOF_COLUMNS <= proof_schema and {"id", "project_scope", "cleared_by"} <= columns:
+            proof = """(b.cleared_by = 'local-ref' AND b.kind = 'tentacle' AND EXISTS (
+                SELECT 1 FROM broadcast_local_ref_proofs p WHERE p.broadcast_id = b.id
+                  AND p.project_scope = b.project_scope AND p.broadcast_version = b.updated_at
+                  AND p.resolved_at = b.cleared_at AND length(p.observed_tip) IN (40,64)
+                  AND p.observed_tip NOT GLOB '*[^0-9a-f]*'))"""
+        predicate = f"""CASE WHEN {proof} THEN
+                            CASE WHEN {method} IS NULL OR {method} = 'local-ref' THEN 'yes' ELSE 'unknown' END
+                         WHEN {method} IN ('requested', 'review') THEN 'no' ELSE 'unknown' END"""
         rows = db.execute(
-            f"SELECT kind, created_at, updated_at, expires_at, follow_up_at, {explicit}, "
-            f"cleared_at, {actor} FROM project_broadcasts LIMIT ?",
+            f"SELECT b.kind, b.created_at, b.updated_at, b.expires_at, b.follow_up_at, {explicit}, "
+            f"b.cleared_at, {actor}, {opening_actor}, {predicate} FROM project_broadcasts b LIMIT ?",
             (MAX_ROWS + 1,),
         ).fetchall()
         db.rollback()
         if len(rows) > MAX_ROWS:
             raise ValueError("Broadcast inventory exceeded its bounded row limit")
         base["schema"] = "explicit_ttl" if "ttl_explicit" in columns else "legacy_ttl"
+        base["declared_actor_fields"] = ACTORS <= columns
+        base["local_ref_proof_fields"] = PROOF_COLUMNS <= proof_schema
         if tracking_since is not None:
             base["thirty_day_coverage"] = (
                 "operator_attested" if tracking_since <= as_of - WINDOW else "shorter_than_30_days"
