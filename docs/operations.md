@@ -983,6 +983,11 @@ SQLite FTS5 is rebuildable. Its triggers maintain the event index during canonic
 commits up to 512 historical rows per transaction and pauses 2 ms between batches so captures can
 use the writer. [Backfill measurements](performance/sqlite-read-pools.md#search-backfill-and-foreground-captures)
 
+If a restore preserved an old search checkpoint but omitted the FTS table, startup recreates the
+table and resets its checkpoint together. Search uses the fallback during backfill. If that
+backfill stops, the next launch resumes from its last committed batch. An intact FTS table keeps
+its existing progress.
+
 Do not run `VACUUM` on the live SQLite database without rebuilding FTS afterward: implicit event
 rowids can change. LIKE fallback uses substring matching; it is not identical to FTS5 token-prefix
 matching. See [Architecture](architecture.md#local-first-and-model-boundaries).

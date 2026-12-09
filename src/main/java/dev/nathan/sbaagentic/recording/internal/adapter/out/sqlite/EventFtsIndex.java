@@ -99,49 +99,62 @@ public class EventFtsIndex implements FullTextIndexInspector, ApplicationContext
     public void ensureFtsSchema() {
         if (!sqlite) return;
         try {
-            jdbcTemplate.execute("""
-                CREATE VIRTUAL TABLE IF NOT EXISTS event_fts
-                USING fts5(text, tool_name, extra, content='', contentless_delete=1)
-                """);
-            jdbcTemplate.execute("SELECT count(*) FROM event_fts WHERE event_fts MATCH '\"__fts_probe__\"'");
-            jdbcTemplate.execute("""
-                CREATE TRIGGER IF NOT EXISTS agent_events_fts_ai AFTER INSERT ON agent_events BEGIN
-                  INSERT INTO event_fts(rowid, text, tool_name, extra)
-                  VALUES (new.rowid, coalesce(new.text, ''), coalesce(new.tool_name, ''), %s);
-                END
-                """.formatted(extraExpression("new.")));
-            jdbcTemplate.execute("""
-                CREATE TRIGGER IF NOT EXISTS agent_events_fts_ad AFTER DELETE ON agent_events BEGIN
-                  DELETE FROM event_fts WHERE rowid = old.rowid;
-                END
-                """);
-            writes.executeWithoutResult(status -> installUpdateTrigger());
-            jdbcTemplate.execute("""
-                CREATE TABLE IF NOT EXISTS search_index_state (
-                  id TEXT PRIMARY KEY,
-                  last_rowid INTEGER NOT NULL,
-                  target_rowid INTEGER NOT NULL,
-                  complete INTEGER NOT NULL,
-                  updated_at TEXT NOT NULL
-                )
-                """);
-            // Seed the progress row once: everything ingested after this moment is trigger-covered,
-            // so the backfill's job is exactly rowids up to the target captured here.
-            jdbcTemplate.update("""
-                INSERT INTO search_index_state (id, last_rowid, target_rowid, complete, updated_at)
-                SELECT ?, 0,
-                       coalesce((SELECT max(rowid) FROM agent_events), 0),
-                       CASE WHEN coalesce((SELECT max(rowid) FROM agent_events), 0) = 0 THEN 1 ELSE 0 END,
-                       ?
-                 WHERE NOT EXISTS (SELECT 1 FROM search_index_state WHERE id = ?)
-                """, STATE_ID, clock.instant().toString(), STATE_ID);
+            backfillComplete = Boolean.TRUE.equals(writes.execute(status -> {
+                installSchema();
+
+                return stateComplete();
+            }));
             available = true;
-            backfillComplete = stateComplete();
         } catch (RuntimeException ex) {
             available = false;
             backfillComplete = false;
             log.warn("FTS5 unavailable; free-text search stays on the LIKE fallback: {}", ex.getMessage());
         }
+    }
+
+    private void installSchema() {
+        jdbcTemplate.execute("""
+            CREATE TABLE IF NOT EXISTS search_index_state (
+              id TEXT PRIMARY KEY,
+              last_rowid INTEGER NOT NULL,
+              target_rowid INTEGER NOT NULL,
+              complete INTEGER NOT NULL,
+              updated_at TEXT NOT NULL
+            )
+            """);
+        // A restored checkpoint can outlive its postings. Resolve this before CREATE
+        // makes a missing table indistinguishable from one already maintained by triggers.
+        jdbcTemplate.update("""
+            DELETE FROM search_index_state WHERE id = ? AND NOT EXISTS (
+              SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'event_fts' COLLATE NOCASE)
+            """, STATE_ID);
+        jdbcTemplate.execute("""
+            CREATE VIRTUAL TABLE IF NOT EXISTS event_fts
+            USING fts5(text, tool_name, extra, content='', contentless_delete=1)
+            """);
+        jdbcTemplate.execute("SELECT count(*) FROM event_fts WHERE event_fts MATCH '\"__fts_probe__\"'");
+        jdbcTemplate.execute("""
+            CREATE TRIGGER IF NOT EXISTS agent_events_fts_ai AFTER INSERT ON agent_events BEGIN
+              INSERT INTO event_fts(rowid, text, tool_name, extra)
+              VALUES (new.rowid, coalesce(new.text, ''), coalesce(new.tool_name, ''), %s);
+            END
+            """.formatted(extraExpression("new.")));
+        jdbcTemplate.execute("""
+            CREATE TRIGGER IF NOT EXISTS agent_events_fts_ad AFTER DELETE ON agent_events BEGIN
+              DELETE FROM event_fts WHERE rowid = old.rowid;
+            END
+            """);
+        installUpdateTrigger();
+        // Seed the progress row once: everything ingested after this moment is trigger-covered,
+        // so the backfill's job is exactly rowids up to the target captured here.
+        jdbcTemplate.update("""
+            INSERT INTO search_index_state (id, last_rowid, target_rowid, complete, updated_at)
+            SELECT ?, 0,
+                   coalesce((SELECT max(rowid) FROM agent_events), 0),
+                   CASE WHEN coalesce((SELECT max(rowid) FROM agent_events), 0) = 0 THEN 1 ELSE 0 END,
+                   ?
+             WHERE NOT EXISTS (SELECT 1 FROM search_index_state WHERE id = ?)
+            """, STATE_ID, clock.instant().toString(), STATE_ID);
     }
 
     private void installUpdateTrigger() {
