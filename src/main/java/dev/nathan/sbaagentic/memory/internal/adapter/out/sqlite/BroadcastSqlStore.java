@@ -2,6 +2,7 @@ package dev.nathan.sbaagentic.memory.internal.adapter.out.sqlite;
 
 import dev.nathan.sbaagentic.memory.internal.application.OpenTentacleLimit;
 import dev.nathan.sbaagentic.memory.internal.application.port.BroadcastStore;
+import dev.nathan.sbaagentic.memory.internal.domain.BroadcastKind;
 import jakarta.annotation.PostConstruct;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -59,7 +60,6 @@ public class BroadcastSqlStore implements BroadcastStore {
     public String scopeForKey(List<String> scopes, String requested, String key) {
         String canonical = scopes.getFirst();
         if (scopes.size() == 1) {
-
             return canonical;
         }
         // Including cleared history makes repeated clears address the same key after a project merge.
@@ -105,7 +105,6 @@ public class BroadcastSqlStore implements BroadcastStore {
                 + "AND broadcast_key = ? AND cleared_at IS NULL" + (postgres ? " FOR UPDATE" : "");
         var existing = jdbc.queryForList(kindSql, String.class, candidate.projectScope(), candidate.key());
         if (existing.contains(TENTACLE)) {
-
             return;
         }
         String sql = "SELECT broadcast_key, id, project_scope FROM project_broadcasts WHERE project_scope IN ("
@@ -217,6 +216,11 @@ public class BroadcastSqlStore implements BroadcastStore {
         if (kind != null) {
             predicates.add("kind = ?");
             args.add(kind);
+        }
+        if (visibility == Visibility.OPEN || visibility == Visibility.ACTIVE) {
+            // Apply the cap to legacy sticky/long rows before ordering, counting or limiting.
+            predicates.add("(kind <> 'hazard' OR updated_at > ?)");
+            args.add(format(now.minus(BroadcastKind.HAZARD_ATTESTATION_WINDOW)));
         }
         switch (visibility) {
             case ACTIVE -> {

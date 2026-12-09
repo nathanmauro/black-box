@@ -144,7 +144,6 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
                 limit == null ? 3 : clampLimit(limit), false, Boolean.TRUE.equals(humanOnly));
 
         if (full) {
-
             return sessions;
         }
         var entries = sessions.stream().map(SessionIndexEntry::of).toList();
@@ -179,7 +178,6 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
             java.time.Instant lastSeenAt,
             long eventCount) {
         SessionIndexEntry withAllowance(int allowance) {
-
             return new SessionIndexEntry(
                     id,
                     source,
@@ -617,7 +615,7 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
     @Tool(
             description = "Add or refresh a live broadcast for this project: something every concurrent or newly "
                     + "started session here must know right now. kind 'hazard' = active lock, dirty tree, or "
-                    + "warning (expires after 72h unless ttlHours says otherwise); 'invariant' = standing project "
+                    + "warning (expires within 48h of the last set or renewal); 'invariant' = standing project "
                     + "fact (sticky); 'tentacle' = a thread, tangent, worktree, or branch you started and have not "
                     + "finished (72h recall lease unless explicitly scheduled). Same repo + key refreshes the open row. "
                     + "Clear it the moment the condition ends.")
@@ -638,7 +636,8 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
                     String severity,
             @ToolParam(
                             required = false,
-                            description = "Hours until it drops out of recall. Omit for the kind default; 0 = sticky.")
+                            description =
+                                    "Hours until expiry. Hazards accept a shorter TTL and cap 0 or longer requests at 48h. For other kinds 0 is sticky.")
                     Integer ttlHours,
             @ToolParam(
                             required = false,

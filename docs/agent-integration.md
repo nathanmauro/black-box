@@ -434,11 +434,16 @@ when the condition ends. Cleared rows stay as history.
 
 | Kind        | Meaning                                                  | Default severity | Default TTL |
 | ----------- | -------------------------------------------------------- | ---------------- | ----------- |
-| `hazard`    | Active lock, dirty tree, live server, or warning         | `warn`           | 72 hours    |
+| `hazard`    | Active lock, dirty tree, live server, or warning         | `warn`           | 48 hours    |
 | `invariant` | Standing project fact, such as a schema or API freeze    | `info`           | sticky      |
 | `tentacle`  | Started-but-unfinished thread, tangent, worktree, branch | `info`           | 72 hours    |
 
-`severity` is `info`, `warn`, or `blocker`. `ttlHours=0` makes a broadcast sticky. Messages hold
+Each hazard needs a fresh set or renewal within 48 hours. A positive shorter TTL keeps its own
+deadline. For hazards, `ttlHours=0` and longer valid durations both request the full 48 hours.
+Older sticky or longer hazards use that same cutoff from their last attestation. Expired hazards
+remain visible in history (`includeCleared=true`), where **Renew** starts a new lease.
+
+`severity` is `info`, `warn`, or `blocker`. `ttlHours=0` is sticky for invariants and tentacles. Messages hold
 at most 280 characters; keys are slugs of at most 80 characters, unique per project among open
 broadcasts. `repo` resolves through project aliases to the canonical project.
 

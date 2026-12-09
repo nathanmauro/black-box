@@ -171,8 +171,9 @@ public class BroadcastService implements RecallBroadcastSource {
         }
         StoredBroadcast row = observed.get();
         Instant updated = now.isAfter(expected) ? now : expected.plusMillis(1);
+        Instant previousExpiry = BroadcastKind.effectiveExpiry(row.kind(), row.updatedAt(), row.expiresAt());
         Instant expires =
-                row.expiresAt() == null ? null : updated.plus(Duration.between(row.updatedAt(), row.expiresAt()));
+                previousExpiry == null ? null : updated.plus(Duration.between(row.updatedAt(), previousExpiry));
         Instant followUp = row.followUpAt();
         if (followUp != null && !followUp.isAfter(updated)) {
             followUp = updated.plus(defaultStaleAfter());
@@ -260,6 +261,8 @@ public class BroadcastService implements RecallBroadcastSource {
     }
 
     private ProjectBroadcast view(StoredBroadcast row, Instant now, Duration staleAfter) {
+        Instant expiry = BroadcastKind.effectiveExpiry(row.kind(), row.updatedAt(), row.expiresAt());
+
         return new ProjectBroadcast(
                 row.id(),
                 row.projectScope(),
@@ -271,20 +274,20 @@ public class BroadcastService implements RecallBroadcastSource {
                 row.clientSessionId(),
                 row.createdAt(),
                 row.updatedAt(),
-                row.expiresAt(),
+                expiry,
                 row.followUpAt(),
                 row.clearedAt(),
                 row.clearedBy(),
                 row.clearReason(),
-                status(row, now),
+                status(row, expiry, now),
                 stale(row, now, staleAfter));
     }
 
-    private static String status(StoredBroadcast row, Instant now) {
+    private static String status(StoredBroadcast row, Instant expiry, Instant now) {
         if (row.clearedAt() != null) {
             return ProjectBroadcast.STATUS_CLEARED;
         }
-        if (expired(row, now)) {
+        if (expiry != null && !expiry.isAfter(now)) {
             return ProjectBroadcast.STATUS_EXPIRED;
         }
 
@@ -399,10 +402,12 @@ public class BroadcastService implements RecallBroadcastSource {
             return kind.defaultTtl().map(now::plus).orElse(null);
         }
         if (ttlHours < 0 || ttlHours > MAX_TTL_HOURS) {
-            throw new IllegalArgumentException("ttlHours must be between 0 (sticky) and " + MAX_TTL_HOURS + ".");
+            throw new IllegalArgumentException("ttlHours must be between 0 and " + MAX_TTL_HOURS + ".");
         }
 
-        return ttlHours == 0 ? null : now.plus(ttlHours, ChronoUnit.HOURS);
+        Instant requested = ttlHours == 0 ? null : now.plus(ttlHours, ChronoUnit.HOURS);
+
+        return BroadcastKind.effectiveExpiry(kind.wireName(), now, requested);
     }
 
     static Instant followUpAt(String value) {
