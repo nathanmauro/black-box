@@ -128,3 +128,21 @@ the 512-row limit with gaps in SQLite rowids and verifies final search coverage.
 ```bash
 ./mvnw -Dtest=EventFtsIndexTest,EventFtsUpdateProjectionTest test
 ```
+
+### Stopping during backfill
+
+When the recorder's application context closes, the pump stops requesting batches. It checks
+again after acquiring a queued writer. A transaction already posting a batch can finish and
+commit its progress. On restart the pump resumes at that committed rowid, while incomplete-index
+search remains available through the fallback query.
+
+A packaged SQLite rehearsal sent SIGTERM while real hook traffic was active and a slow HTTP
+upload was draining. With the signal between batches, the previous worker started 29 more
+transactions during shutdown. The revised worker kept its checkpoint at row 1,024. With the
+signal inside a batch, the previous worker started 32 additional transactions. The revised
+worker committed the active batch from 512 to 1,024 and started zero further batches.
+
+The second fixture restarted with 80,001 original target rows. All four shell-hook submissions
+and the in-flight HTTP capture were acknowledged and replayed in durable order. Search worked
+before the interruption and immediately after restart. The finished index covered all 80,006
+stored events. The stop produced no backfill failure warning or premature completion message.
