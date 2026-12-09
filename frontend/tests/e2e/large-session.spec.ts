@@ -421,3 +421,115 @@ for (const width of [1440, 390]) {
     await metrics(page, width + "px restored command reading position");
   });
 }
+
+for (const width of [1440, 390]) {
+  test(`backdated commands join loaded history without moving the active reader at ${width}px`, async ({
+    page,
+    request,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const session = seedSession();
+    const pane = page.locator(".timeline-pane");
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Network.enable");
+    const frames: string[] = [];
+    cdp.on("Network.eventSourceMessageReceived", (frame) => {
+      if (frame.eventName === "event.appended") {
+        const payload = JSON.parse(frame.data) as { id: string };
+        frames.push(payload.id);
+      }
+    });
+    await page.goto("/?view=browse&session=" + session + "&project=");
+    const older = page.getByRole("button", { name: "Load older events" });
+    async function loadPage() {
+      const response = page.waitForResponse(
+        (r) =>
+          r.url().includes("/api/sessions/" + session + "/transcript?") &&
+          r.url().includes("before="),
+      );
+      await older.click();
+      expect((await response).ok()).toBeTruthy();
+      await expect(page.getByRole("button", { name: "Loading older…" })).toHaveCount(0);
+    }
+    await loadPage();
+    await loadPage();
+    await page.getByRole("button", { name: "Commands", exact: true }).click();
+    const timing = page.getByRole("group", { name: "Command timing" });
+    await expect(timing).toContainText("of 175 loaded commands");
+    await pane.evaluate((el) => el.scrollTo({ top: el.scrollHeight / 2, behavior: "instant" }));
+    const capture = () =>
+      pane.evaluate((el) => {
+        const top = el.getBoundingClientRect().top;
+        const row = [...el.querySelectorAll(".command-row")].find(
+          (r) => r.getBoundingClientRect().bottom > top + 2,
+        );
+        if (!row) throw new Error("Missing visible command");
+        return { id: row.id, y: row.getBoundingClientRect().top - top };
+      });
+    const pickVisible = () =>
+      pane.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        return [...el.querySelectorAll(".command-row")].find((row) => {
+          const rect = row.getBoundingClientRect();
+          return rect.top > box.top + 40 && rect.bottom < box.bottom;
+        })?.id;
+      });
+    await expect.poll(pickVisible).toBeTruthy();
+    const pick = await pickVisible();
+    expect(pick).toContain(session);
+    const selected = pane.locator("#" + pick + " .command-label");
+    await selected.click();
+    await expect(selected).toHaveAttribute("aria-expanded", "true");
+    const anchor = await capture();
+    await loadPage();
+    await expect(timing).toContainText("of 300 loaded commands");
+    await expect.poll(async () => (await capture()).id).toBe(anchor.id);
+    const afterPage = await capture();
+    expect(Math.abs(afterPage.y - anchor.y)).toBeLessThan(5);
+    await expect(selected).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByLabel("Connection status live")).toBeAttached();
+    const repairSizes: number[] = [];
+    page.on("request", (req) => {
+      const url = new URL(req.url());
+      if (
+        url.pathname === "/api/sessions/" + session + "/transcript" &&
+        url.searchParams.has("before")
+      ) {
+        repairSizes.push(Number(url.searchParams.get("limit")));
+      }
+    });
+    let refreshStatus: number | undefined;
+    page.on("response", (response) => {
+      const url = new URL(response.url());
+      if (
+        url.pathname === "/api/sessions/" + session + "/transcript" &&
+        !url.searchParams.has("before")
+      )
+        refreshStatus = response.status();
+    });
+    const response = await request.post("/api/events", {
+      data: {
+        source: "manual",
+        clientSessionId: session,
+        cwd: "/tmp/reader-fixture",
+        eventType: "PostToolUse",
+        role: "tool",
+        toolName: "Bash",
+        toolInput: { command: "echo late-receipt" },
+        toolOutput: { output: "Historical receipt" },
+        observedAt: new Date(Date.UTC(2020, 0, 1) + 15500_500).toISOString(),
+      },
+    });
+    expect(response.ok()).toBeTruthy();
+    const saved = await response.json();
+    expect(saved.sessionId).toBe(session);
+    await expect.poll(() => frames).toContain(saved.eventId);
+    await expect.poll(() => refreshStatus).toBe(200);
+    await expect(timing).toContainText("of 301 loaded commands", { timeout: 4000 });
+    await expect.poll(async () => (await capture()).id).toBe(anchor.id);
+    expect(repairSizes).toEqual([1]);
+    const afterLive = await capture();
+    expect(Math.abs(afterLive.y - anchor.y)).toBeLessThan(5);
+    await expect(selected).toHaveAttribute("aria-expanded", "true");
+  });
+}
