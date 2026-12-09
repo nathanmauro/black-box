@@ -8,6 +8,12 @@ outline render a window of a long session. Focus the outline and use the arrow k
 to select a turn, then press Enter to read it. Clearing a transcript search restores the loaded
 history for that session.
 
+Switch to **Commands** to see shell executions on the loaded pages. An identified tool call
+and its matching completion share one row. Open a command to see up to twelve final output
+lines and its recorded exit code. **Copy command** keeps the captured shell text, including
+line breaks. **Copy output** keeps the complete available output. When stdout and stderr were
+captured separately, the button copies their original JSON envelope so both channels survive.
+
 Run `npm --prefix frontend run e2e -- large-session.spec.ts` to measure the packaged reader in
 Chromium. The fixture creates 16,000 events in the test database, loads every cursor page and
 checks a 3,000 connected-node and 80 MiB JavaScript heap budget at desktop and phone widths.

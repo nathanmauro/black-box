@@ -1671,6 +1671,105 @@ a {
   position: relative;
   width: 100%;
 }
+.detail-last-seen {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 420px) {
+  .sessions-page .detail-kicker {
+    gap: 4px;
+    font-size: 10px;
+    white-space: nowrap;
+  }
+}
+.session-view-switch {
+  display: inline-flex;
+  gap: 5px;
+  margin-inline-start: auto;
+}
+.session-view-switch button {
+  border: 0;
+  padding: 0 3px;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  cursor: pointer;
+}
+.session-view-switch button[aria-pressed="true"] {
+  color: var(--text-bright);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.sessions-page .detail-body.detail-body--commands,
+.activity-workspace > .sessions-page .detail-body.detail-body--commands {
+  grid-template-columns: minmax(0, 1fr);
+}
+.sessions-page .detail-body.detail-body--commands .timeline-pane {
+  grid-column: 1;
+}
+.command-row {
+  max-width: 940px;
+  margin: 0 auto;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.command-label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  min-height: 26px;
+  padding: 4px 8px;
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  font-size: 12px;
+  text-align: start;
+  cursor: pointer;
+}
+.command-label:hover,
+.command-label:focus-visible {
+  background: var(--bg-hover);
+}
+.command-label code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.command-label[aria-expanded="true"] code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.command-details {
+  padding: 4px 8px 10px 26px;
+  color: var(--text-dim);
+  font: 11px var(--font-mono);
+}
+.command-details pre {
+  margin: 4px 0 8px;
+  padding: 8px;
+  background: var(--bg);
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.command-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.command-actions button {
+  min-height: 26px;
+  padding: 0 8px;
+  background: var(--bg-surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: inherit;
+  cursor: pointer;
+}
 .virtual-reader-row {
   position: absolute;
   inset: 0 0 auto;
