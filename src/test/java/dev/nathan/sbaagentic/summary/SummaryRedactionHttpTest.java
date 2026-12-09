@@ -371,13 +371,14 @@ class SummaryRedactionHttpTest {
         for (int index = 1; index <= 13; index++) {
             parts.add("MELD-PART-%02d ".formatted(index) + "ordinary build output line\n".repeat(1_800));
         }
-        capture(
-                client,
-                cwd,
-                "PostToolUse",
-                "Bash",
-                null,
-                object("stdout", parts.get(0), "parts", parts.subList(1, parts.size()), "stderr", ""));
+        // Model a row from before command tails. The read path still owes this row its full
+        // historical behavior; new receipts cannot generate a stored output of this length.
+        String id = capture(client, cwd, "PostToolUse", "Bash", null, null);
+        jdbc.update(
+                "UPDATE agent_events SET tool_output_json = ? WHERE id = ?",
+                json.writeValueAsString(
+                        object("stdout", parts.get(0), "parts", parts.subList(1, parts.size()), "stderr", "")),
+                id);
         Files.deleteIfExists(requests);
 
         var preview = http.postForEntity(

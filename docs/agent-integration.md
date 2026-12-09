@@ -266,8 +266,21 @@ The bridge skips `PostToolUse` responses from Black Box's own MCP namespaces bef
 enqueue. It recognizes the `sba-agentic` and `black-box` server names, their underscore forms,
 the Black Box context connector, and Antigravity's `call_mcp_tool` server and tool fields.
 Structured captures written by those MCP tools retain their canonical events.
-SQLite feed search covers the first 6,000 characters of structured tool output. An event read
-returns the full stored output within the existing redaction and scalar limits.
+SQLite feed search covers the first 6,000 characters of stored structured tool output.
+
+For new shell results, the recorder emits `metadata.commandReceipt`. Version 1 records
+`sha256` and `outputBytes` over the UTF-8 JSON serialization of the redacted result. When a
+sender provides a distinct status, the hashed object contains both `toolOutput` and `message`.
+Results over 2,048 serialized bytes set `truncated` and keep up to 2,048 UTF-8 bytes of display
+text across the output tail and separate status. A text-only sender keeps its tail in `text`.
+The receipt reports `captureLimited` when an earlier scan limit marked some source unavailable.
+For that receipt, the hash, byte count and tail describe the redacted material available at capture.
+
+This policy covers Bash, Shell, exec_command, shell_command, run_command and run_terminal_command
+completion and failure events, including the `functions.` spelling. Existing event rows keep
+their original payloads. The optional [durable outbox](durable-capture.md) transports sanitized
+events to the recorder before the recorder computes receipts. An unacknowledged queue entry can
+therefore contain more than the canonical tail until delivery succeeds.
 
 `GET /api/sessions/{id}/transcript` omits repeated event `text` when it equals the decoded
 canonical `toolOutputJson` string after trimming surrounding whitespace. This projection works

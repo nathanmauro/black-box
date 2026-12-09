@@ -2127,6 +2127,21 @@ class OutboxTest(unittest.TestCase):
             self.assertEqual(normalized["toolOutput"], {"stdout": "preferred"})
         self.assertEqual(self.rows(), [])
 
+    def test_failed_command_keeps_the_error_through_durable_delivery(self):
+        server = self.server()
+        self.hook(
+            {"session_id": "failed-command", "hook_event_name": "post_tool_use_failure",
+             "tool_name": "Bash", "tool_use_id": "call", "error": "fixture failed"},
+            server.origin,
+            source="claude",
+        )
+        event = json.loads(server.received[-1][1])["event"]
+        self.assertEqual(event["role"], "tool")
+        self.assertEqual(event["toolOutput"], {"error": "fixture failed"})
+        self.assertEqual(event["metadata"], {"tool_use_id": "call"})
+        self.assertIsNone(event["text"])
+        self.assertEqual(self.rows(), [])
+
     def test_post_tool_output_preserves_results_and_provenance_without_queueing_raw_fields(self):
         server = self.server()
         for source, output_fields, expected in (

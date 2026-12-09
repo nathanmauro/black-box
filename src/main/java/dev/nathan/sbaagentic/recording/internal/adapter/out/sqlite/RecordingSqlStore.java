@@ -23,8 +23,10 @@ import dev.nathan.sbaagentic.recording.RecordingCatalog;
 import dev.nathan.sbaagentic.recording.SessionHeader;
 import dev.nathan.sbaagentic.recording.StorageStats;
 import dev.nathan.sbaagentic.recording.TitleRank;
+import dev.nathan.sbaagentic.recording.Titles;
 import dev.nathan.sbaagentic.recording.TurnFollowup;
 import dev.nathan.sbaagentic.recording.internal.application.port.RecordingStore;
+import dev.nathan.sbaagentic.recording.internal.domain.CommandOutputReceipt;
 import jakarta.annotation.PostConstruct;
 import java.time.Clock;
 import java.time.Instant;
@@ -216,6 +218,14 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     @Override
     public RecordingStore.Persisted persistEvent(
             EventIngestRequest request, Instant observedAt, String title, int titleRank) {
+        CommandOutputReceipt receipt = CommandOutputReceipt.from(request, this::toJson);
+        if (receipt != null) {
+            request = receipt.event();
+            if (titleRank == TitleRank.TEXT) {
+                title = Titles.sanitize(request.toolName() + " via " + request.eventType());
+                titleRank = TitleRank.TOOL;
+            }
+        }
         AgentSession session = findOrCreateSession(request, observedAt, title, titleRank);
         AgentEvent event = saveEvent(request, session, observedAt);
         AgentSession updated = findSessionById(session.id()).orElse(session);
