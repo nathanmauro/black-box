@@ -35,7 +35,7 @@ commands, hooks, and the bundled skill via `./scripts/blackbox init` (`--apply` 
 | `captureIdea`        | Capture an idea someone proposed that is not being acted on now (a human's aside or an agent's suggestion)              |
 | `captureEvidence`    | Capture a verifiable fact with provenance and optional support or refute links                                          |
 | `recallIdea`         | Return an idea with supporting and refuting Evidence across revisions                                                   |
-| `setBroadcast`       | Add or refresh a live project broadcast by key: `hazard`, `invariant`, or `tentacle`                                    |
+| `setBroadcast`       | Add or refresh a keyed hazard, invariant or tentacle. Each project has seven open tentacle slots.                       |
 | `clearBroadcast`     | Subtract a broadcast once its condition ends; idempotent, keeps history                                                 |
 | `listBroadcasts`     | List a project's broadcasts, or stale tentacles across every project with `allProjects` and `staleOnly`                 |
 | `recallContext`      | Recall Decisions, Handoffs, Observations, Ideas, and Evidence lexically or semantically; Projections are lexical-only   |
@@ -412,6 +412,14 @@ when the condition ends. Cleared rows stay as history.
 `severity` is `info`, `warn`, or `blocker`. `ttlHours=0` makes a broadcast sticky. Messages hold
 at most 280 characters; keys are slugs of at most 80 characters, unique per project among open
 broadcasts. `repo` resolves through project aliases to the canonical project.
+
+Each project can open up to seven tentacles across its aliases. An overdue tentacle occupies a
+slot until an explicit clear or a change of kind. Refreshing an existing tentacle is always
+allowed. Changing a hazard or invariant into a tentacle requires a free slot.
+At capacity, an eighth request receives HTTP 409 (`open_tentacle_limit`) or an MCP tool error
+naming the three oldest open keys by creation time. HTTP also returns their IDs and stored scopes
+in `error.oldest`. Clear a finished key and retry, or update an existing thread. Projects already
+above seven keep their open records and can create a new thread once fewer than seven remain.
 
 A tentacle has a 72-hour automatic recall lease by default. A scheduled `followUpAt` replaces
 the default deadline. An explicit finite `ttlHours` also limits recall, and the earlier of the

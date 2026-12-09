@@ -1,6 +1,8 @@
 package dev.nathan.sbaagentic.memory.internal.adapter.out.sqlite;
 
+import dev.nathan.sbaagentic.memory.internal.application.OpenTentacleLimit;
 import dev.nathan.sbaagentic.memory.internal.application.port.BroadcastStore;
+import jakarta.annotation.PostConstruct;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
@@ -12,6 +14,8 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -21,6 +25,7 @@ import org.springframework.stereotype.Repository;
  * accept an upsert whose conflict target names the partial unique index over uncleared rows.
  */
 @Repository
+@DependsOnDatabaseInitialization
 public class BroadcastSqlStore implements BroadcastStore {
 
     /** Fixed width keeps text order equal to time order, which the expiry predicates rely on. */
@@ -35,13 +40,52 @@ public class BroadcastSqlStore implements BroadcastStore {
     private static final String TENTACLE = "tentacle";
 
     private final JdbcTemplate jdbc;
+    private final boolean postgres;
 
-    public BroadcastSqlStore(JdbcTemplate jdbc) {
+    public BroadcastSqlStore(JdbcTemplate jdbc, @Value("${sba.storage.backend:sqlite}") String backend) {
         this.jdbc = jdbc;
+        this.postgres = "postgres".equals(backend);
+    }
+
+    @PostConstruct
+    void indexEstablishedKeys() {
+        // The open-key uniqueness index excludes cleared versions that identify a historical alias.
+        jdbc.execute("CREATE INDEX IF NOT EXISTS idx_project_broadcasts_key_history "
+                + "ON project_broadcasts (broadcast_key, project_scope)");
     }
 
     @Override
-    public StoredBroadcast upsert(StoredBroadcast candidate) {
+    public String scopeForKey(List<String> scopes, String requested, String key) {
+        String canonical = scopes.getFirst();
+        if (scopes.size() == 1) {
+
+            return canonical;
+        }
+        // Including cleared history makes repeated clears address the same key after a project merge.
+        List<String> args = new ArrayList<>(scopes);
+        Collections.addAll(args, key, requested, canonical);
+        String sql = "SELECT project_scope FROM project_broadcasts WHERE project_scope IN ("
+                + placeholders(scopes.size()) + ") AND broadcast_key = ? "
+                + "ORDER BY CASE project_scope WHEN ? THEN 0 WHEN ? THEN 1 ELSE 2 END, project_scope LIMIT 1";
+
+        return jdbc.queryForList(sql, String.class, args.toArray()).stream()
+                .findFirst()
+                .orElse(canonical);
+    }
+
+    @Override
+    public StoredBroadcast upsert(StoredBroadcast candidate, List<String> scopeGroup) {
+        // SQLite's capture transaction already owns its writer. PostgreSQL otherwise permits
+        // concurrent inserts for different keys, even when both see only six existing threads.
+        if (postgres) {
+            jdbc.query(
+                    "SELECT pg_advisory_xact_lock(hashtext('blackbox/broadcasts'), hashtext(?))",
+                    rs -> null,
+                    scopeGroup.getFirst());
+        }
+        if (TENTACLE.equals(candidate.kind())) {
+            checkOpenSlots(candidate, scopeGroup);
+        }
         Instant version = candidate.updatedAt();
         // More than one agent may refresh the same key in a single millisecond. A review
         // timestamp must never identify two different versions of that row.
@@ -53,6 +97,28 @@ public class BroadcastSqlStore implements BroadcastStore {
 
         return openRow(candidate.projectScope(), candidate.key())
                 .orElseThrow(() -> new IllegalStateException("Broadcast upsert left no open row."));
+    }
+
+    private void checkOpenSlots(StoredBroadcast candidate, List<String> scopes) {
+        String kindSql = "SELECT kind FROM project_broadcasts WHERE project_scope = ? "
+                + "AND broadcast_key = ? AND cleared_at IS NULL" + (postgres ? " FOR UPDATE" : "");
+        var existing = jdbc.queryForList(kindSql, String.class, candidate.projectScope(), candidate.key());
+        if (existing.contains(TENTACLE)) {
+
+            return;
+        }
+        String sql = "SELECT broadcast_key, id, project_scope FROM project_broadcasts WHERE project_scope IN ("
+                + placeholders(scopes.size()) + ") AND kind = 'tentacle' AND cleared_at IS NULL "
+                + "ORDER BY created_at, broadcast_key, project_scope, id LIMIT ?";
+        List<Object> args = new ArrayList<>(scopes);
+        args.add(OpenTentacleLimit.MAX_OPEN);
+        var open = jdbc.query(
+                sql,
+                (rs, i) -> new OpenTentacleLimit.Existing(rs.getString(1), rs.getString(2), rs.getString(3)),
+                args.toArray());
+        if (open.size() == OpenTentacleLimit.MAX_OPEN) {
+            throw new OpenTentacleLimit(open.subList(0, 3));
+        }
     }
 
     private int writeIfNewer(StoredBroadcast candidate, Instant version) {
@@ -156,11 +222,11 @@ public class BroadcastSqlStore implements BroadcastStore {
         switch (visibility) {
             case ACTIVE -> {
                 predicates.add("""
-                        cleared_at IS NULL AND (expires_at IS NULL OR expires_at > ?)
-                        AND (kind <> 'tentacle' OR ((follow_up_at IS NULL OR follow_up_at > ?)
-                             AND (follow_up_at IS NOT NULL OR expires_at IS NOT NULL
-                                  OR COALESCE(ttl_explicit, FALSE) OR updated_at > ?)))
-                        """);
+                    cleared_at IS NULL AND (expires_at IS NULL OR expires_at > ?)
+                    AND (kind <> 'tentacle' OR ((follow_up_at IS NULL OR follow_up_at > ?)
+                         AND (follow_up_at IS NOT NULL OR expires_at IS NOT NULL
+                              OR COALESCE(ttl_explicit, FALSE) OR updated_at > ?)))
+                    """);
                 args.add(format(now));
                 args.add(format(now));
                 args.add(format(staleCutoff));
@@ -172,11 +238,11 @@ public class BroadcastSqlStore implements BroadcastStore {
             }
             case STALE -> {
                 predicates.add("""
-                        kind = 'tentacle' AND cleared_at IS NULL AND (
-                            expires_at <= ? OR follow_up_at <= ? OR
-                            (follow_up_at IS NULL AND NOT COALESCE(ttl_explicit, expires_at IS NOT NULL)
-                             AND updated_at <= ?))
-                        """);
+                    kind = 'tentacle' AND cleared_at IS NULL AND (
+                        expires_at <= ? OR follow_up_at <= ? OR
+                        (follow_up_at IS NULL AND NOT COALESCE(ttl_explicit, expires_at IS NOT NULL)
+                         AND updated_at <= ?))
+                    """);
                 args.add(format(now));
                 args.add(format(now));
                 args.add(format(staleCutoff));
@@ -191,10 +257,10 @@ public class BroadcastSqlStore implements BroadcastStore {
         // Match the digest order before LIMIT: a recent flood of low-priority or stale rows
         // cannot hide an older hazard, or keep a due tentacle out of the review queue.
         String order = visibility == Visibility.STALE ? "updated_at ASC, broadcast_key ASC, id DESC" : """
-                CASE kind WHEN 'hazard' THEN 0 WHEN 'tentacle' THEN 1 ELSE 2 END,
-                CASE severity WHEN 'blocker' THEN 0 WHEN 'warn' THEN 1 ELSE 2 END,
-                updated_at DESC, broadcast_key ASC, id DESC
-                """;
+            CASE kind WHEN 'hazard' THEN 0 WHEN 'tentacle' THEN 1 ELSE 2 END,
+            CASE severity WHEN 'blocker' THEN 0 WHEN 'warn' THEN 1 ELSE 2 END,
+            updated_at DESC, broadcast_key ASC, id DESC
+            """;
         // List callers only need their bounded page. Recall also reports how many eligible
         // rows were omitted, from the same read snapshot as the displayed items.
         String count = visibility == Visibility.ACTIVE ? "COUNT(*) OVER ()" : "0";
@@ -232,9 +298,9 @@ public class BroadcastSqlStore implements BroadcastStore {
     public Optional<StoredBroadcast> renew(
             String id, Instant expected, Instant updatedAt, Instant expiresAt, Instant followUpAt) {
         int changed = jdbc.update("""
-                UPDATE project_broadcasts SET updated_at = ?, expires_at = ?, follow_up_at = ?
-                 WHERE id = ? AND updated_at = ? AND cleared_at IS NULL
-                """, format(updatedAt), format(expiresAt), format(followUpAt), id, format(expected));
+            UPDATE project_broadcasts SET updated_at = ?, expires_at = ?, follow_up_at = ?
+             WHERE id = ? AND updated_at = ? AND cleared_at IS NULL
+            """, format(updatedAt), format(expiresAt), format(followUpAt), id, format(expected));
 
         return changed == 1 ? byId(id) : Optional.empty();
     }
@@ -242,9 +308,9 @@ public class BroadcastSqlStore implements BroadcastStore {
     @Override
     public Optional<StoredBroadcast> clearReviewed(String id, Instant expected, Instant now, String reason) {
         int changed = jdbc.update("""
-                UPDATE project_broadcasts SET cleared_at = ?, cleared_by = 'manual', clear_reason = ?
-                 WHERE id = ? AND updated_at = ? AND cleared_at IS NULL
-                """, format(now), reason, id, format(expected));
+            UPDATE project_broadcasts SET cleared_at = ?, cleared_by = 'manual', clear_reason = ?
+             WHERE id = ? AND updated_at = ? AND cleared_at IS NULL
+            """, format(now), reason, id, format(expected));
 
         return changed == 1 ? byId(id) : Optional.empty();
     }

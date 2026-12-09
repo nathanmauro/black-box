@@ -10,6 +10,7 @@ import dev.nathan.sbaagentic.memory.internal.application.BroadcastClearResult;
 import dev.nathan.sbaagentic.memory.internal.application.BroadcastListQuery;
 import dev.nathan.sbaagentic.memory.internal.application.BroadcastService;
 import dev.nathan.sbaagentic.memory.internal.application.BroadcastUpsert;
+import dev.nathan.sbaagentic.memory.internal.application.OpenTentacleLimit;
 import dev.nathan.sbaagentic.memory.internal.domain.BroadcastDigest;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -20,13 +21,19 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** The broadcast service over a real SQLite file, with a clock the test moves by hand. */
 class BroadcastSqlStoreTest {
@@ -45,7 +52,13 @@ class BroadcastSqlStoreTest {
     void setUp() throws Exception {
         DataSource source = initializedDatabase();
         jdbc = new JdbcTemplate(source);
-        service = new BroadcastService(new BroadcastSqlStore(jdbc), scope -> List.of(scope), clock, published::add);
+        service = new BroadcastService(
+                new BroadcastSqlStore(jdbc, backend()), scope -> List.of(scope), clock, published::add);
+    }
+
+    protected String backend() {
+
+        return "sqlite";
     }
 
     protected DataSource initializedDatabase() throws Exception {
@@ -58,6 +71,95 @@ class BroadcastSqlStoreTest {
         new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(dataSource);
 
         return dataSource;
+    }
+
+    protected DataSource independentWriter() throws Exception {
+        var source = (DriverManagerDataSource) jdbc.getDataSource();
+
+        return new DriverManagerDataSource(source.getUrl() + "?transaction_mode=IMMEDIATE&busy_timeout=10000");
+    }
+
+    @Test
+    void competingWritersCanFillOnlyOneRemainingSlot() throws Exception {
+        for (int i = 0; i < 6; i++) {
+            service.set(broadcast(BLACK_BOX, "old-" + i, "tentacle", "Already open", null));
+        }
+        var connections = List.of(independentWriter(), independentWriter());
+        var start = new CyclicBarrier(8);
+        List<Callable<Boolean>> writes = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            String key = "race-" + i;
+            var source = connections.get(i % 2);
+            var write = new TransactionTemplate(new DataSourceTransactionManager(source));
+            var peer = new BroadcastService(
+                    new BroadcastSqlStore(new JdbcTemplate(source), backend()),
+                    scope -> List.of(scope),
+                    clock,
+                    event -> {});
+            writes.add(() -> {
+                start.await(10, TimeUnit.SECONDS);
+                try {
+                    write.executeWithoutResult(
+                            status -> peer.set(broadcast(BLACK_BOX, key, "tentacle", "New thread", null)));
+
+                    return true;
+                } catch (OpenTentacleLimit full) {
+                    assertThat(full.oldest()).hasSize(3);
+
+                    return false;
+                }
+            });
+        }
+        int created = 0;
+        try (var executor = Executors.newFixedThreadPool(8)) {
+            for (var result : executor.invokeAll(writes)) {
+                if (result.get()) {
+                    created++;
+                }
+            }
+        }
+        assertThat(created).isOne();
+        assertThat(rowCount()).isEqualTo(7);
+    }
+
+    @Test
+    void mergedProjectsRetainTheirOldKeysAndOverCapHistoryIncludingStaleThreads() {
+        List<String> originals = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            String scope = i % 2 == 0 ? BLACK_BOX : CATALOG;
+            var row = service.set(broadcast(scope, "old-" + i, "tentacle", "Before alias", null));
+            originals.add(row.id());
+            clock.advance(Duration.ofSeconds(1));
+        }
+        clock.advance(Duration.ofDays(5));
+        var merged = new BroadcastService(
+                new BroadcastSqlStore(jdbc, backend()), ignored -> List.of(BLACK_BOX, CATALOG), clock, published::add);
+        assertThatThrownBy(() -> merged.set(broadcast(CATALOG, "new", "tentacle", "Over cap", null)))
+                .isInstanceOfSatisfying(
+                        OpenTentacleLimit.class,
+                        error -> assertThat(error.oldest())
+                                .extracting(OpenTentacleLimit.Existing::key)
+                                .containsExactly("old-0", "old-1", "old-2"));
+        assertThat(rowCount()).isEqualTo(10);
+        var refreshed = merged.set(broadcast(BLACK_BOX, "old-1", "tentacle", "After alias", null));
+        assertThat(refreshed.id()).isEqualTo(originals.get(1));
+        assertThat(refreshed.projectScope()).isEqualTo(CATALOG);
+        var hazard = merged.set(hazard(CATALOG, "spare", "Unrelated notice"));
+        assertThat(hazard.projectScope()).isEqualTo(BLACK_BOX);
+        assertThatThrownBy(() -> merged.set(broadcast(BLACK_BOX, "spare", "tentacle", "Promotion", null)))
+                .isInstanceOf(OpenTentacleLimit.class);
+        for (int i = 0; i < 3; i++) {
+            var clear = new BroadcastClear("manual", "test", BLACK_BOX, "old-" + i, "done");
+            assertThat(merged.clear(clear).cleared()).isTrue();
+            assertThat(merged.clear(clear).cleared()).isFalse();
+        }
+        assertThatThrownBy(() -> merged.set(broadcast(BLACK_BOX, "new", "tentacle", "Still full", null)))
+                .isInstanceOf(OpenTentacleLimit.class);
+        merged.set(hazard(BLACK_BOX, "old-3", "Now a hazard"));
+        assertThat(merged.set(broadcast(CATALOG, "new", "tentacle", "Space available", null))
+                        .projectScope())
+                .isEqualTo(BLACK_BOX);
+        assertThat(rowCount()).isEqualTo(12);
     }
 
     @Test
@@ -177,12 +279,12 @@ class BroadcastSqlStoreTest {
         clock.advance(Duration.ofHours(1));
         String now = BroadcastSqlStore.format(clock.instant());
         jdbc.update("""
-                WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 2200)
-                INSERT INTO project_broadcasts
-                  (id, project_scope, broadcast_key, kind, message, severity, source, created_at, updated_at, follow_up_at)
-                SELECT 'noise-' || n, ?, 'noise-' || n, 'tentacle', 'Fixture', 'info', 'manual', ?, ?,
-                       CASE WHEN n % 2 = 0 THEN ? ELSE NULL END FROM seq
-                """, BLACK_BOX, now, now, now);
+            WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 2200)
+            INSERT INTO project_broadcasts
+              (id, project_scope, broadcast_key, kind, message, severity, source, created_at, updated_at, follow_up_at)
+            SELECT 'noise-' || n, ?, 'noise-' || n, 'tentacle', 'Fixture', 'info', 'manual', ?, ?,
+                   CASE WHEN n % 2 = 0 THEN ? ELSE NULL END FROM seq
+            """, BLACK_BOX, now, now, now);
 
         var digest = service.digestFor(List.of(BLACK_BOX));
         assertThat(digest.items().getFirst().key()).isEqualTo("old-lock");

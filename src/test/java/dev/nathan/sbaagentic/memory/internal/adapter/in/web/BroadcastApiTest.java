@@ -45,6 +45,64 @@ class BroadcastApiTest {
     ToolCallbackProvider callbacks;
 
     @Test
+    void capFollowsAliasMergesAndDuplicateHistoricalKeysStayIndividuallyAddressable() throws Exception {
+        String root = uniqueRepo();
+        String alias = uniqueRepo();
+        set(root, "shared", "tentacle", "Root thread");
+        set(alias, "shared", "tentacle", "Alias thread");
+        for (int i = 0; i < 5; i++) {
+            set(i % 2 == 0 ? root : alias, "thread-" + i, "tentacle", "Existing thread");
+        }
+        mockMvc.perform(put("/api/project-aliases")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("aliasKey", alias, "canonicalKey", root))))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/broadcasts")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body(alias, "eighth", "tentacle", "New thread")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.oldest[0].key").value("shared"))
+                .andExpect(jsonPath("$.error.oldest[1].key").value("shared"));
+        mockMvc.perform(delete("/api/broadcasts").param("repo", alias).param("key", "shared"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cleared").value(true))
+                .andExpect(jsonPath("$.projectScope").value(alias));
+        mockMvc.perform(delete("/api/broadcasts").param("repo", alias).param("key", "shared"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cleared").value(false));
+        set(root, "eighth", "tentacle", "New thread");
+        mockMvc.perform(get("/api/broadcasts").param("project", alias))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.count").value(7));
+    }
+
+    @Test
+    void eighthTentacleReportsThreeOldestAndAllowsRefreshClearAndRetry() throws Exception {
+        String repo = uniqueRepo();
+        for (int i = 0; i < 7; i++) {
+            set(repo, "loop-" + i, "tentacle", "Open thread " + i);
+        }
+        set(repo, "loop-0", "tentacle", "Refreshed oldest thread");
+        set(repo, "outside-limit", "hazard", "Separate notice");
+        set(uniqueRepo(), "separate", "tentacle", "Different project");
+
+        mockMvc.perform(put("/api/broadcasts")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body(repo, "eighth", "tentacle", "Another thread")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.type").value("open_tentacle_limit"))
+                .andExpect(jsonPath("$.error.oldest.length()").value(3))
+                .andExpect(jsonPath("$.error.oldest[0].key").value("loop-0"))
+                .andExpect(jsonPath("$.error.oldest[1].key").value("loop-1"))
+                .andExpect(jsonPath("$.error.oldest[2].key").value("loop-2"));
+
+        mockMvc.perform(delete("/api/broadcasts").param("repo", repo).param("key", "loop-2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cleared").value(true));
+        set(repo, "eighth", "tentacle", "Another thread");
+    }
+
+    @Test
     void putAndPostUpsertByKeyAndGetListsTheOpenSet() throws Exception {
         String repo = uniqueRepo();
 

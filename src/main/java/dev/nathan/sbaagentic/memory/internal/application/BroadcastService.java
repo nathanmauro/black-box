@@ -75,10 +75,12 @@ public class BroadcastService implements RecallBroadcastSource {
         BroadcastSeverity severity = BroadcastSeverity.parseOrDefault(command.severity(), kind.defaultSeverity());
 
         Instant followUp = followUpAt(command.followUpAt());
+        List<String> scopes = requiredScopes(command.repo());
+        String key = key(command.key());
         StoredBroadcast candidate = new StoredBroadcast(
                 UUID.randomUUID().toString(),
-                canonicalScope(command.repo()),
-                key(command.key()),
+                store.scopeForKey(scopes, ProjectKey.of(command.repo()).value(), key),
+                key,
                 kind.wireName(),
                 message(command.message()),
                 severity.wireName(),
@@ -93,7 +95,7 @@ public class BroadcastService implements RecallBroadcastSource {
                 null,
                 null);
 
-        ProjectBroadcast saved = view(store.upsert(candidate), now, defaultStaleAfter());
+        ProjectBroadcast saved = view(store.upsert(candidate, scopes), now, defaultStaleAfter());
         announce(saved, BroadcastChanged.CHANGE_SET);
 
         return saved;
@@ -105,8 +107,9 @@ public class BroadcastService implements RecallBroadcastSource {
             throw new IllegalArgumentException("Clear request is required.");
         }
         Instant now = now();
-        String scope = canonicalScope(command.repo());
+        List<String> scopes = requiredScopes(command.repo());
         String key = key(command.key());
+        String scope = store.scopeForKey(scopes, ProjectKey.of(command.repo()).value(), key);
         String clearedBy = clearedBy(command.source(), command.clientSessionId());
         String reason = bounded(command.reason(), MAX_REASON_CHARS, "reason");
 
@@ -295,26 +298,16 @@ public class BroadcastService implements RecallBroadcastSource {
         return row.expiresAt() != null && !row.expiresAt().isAfter(now);
     }
 
-    private String canonicalScope(String repo) {
-        if (repo == null || repo.isBlank()) {
-            throw new IllegalArgumentException("repo is required: the working directory or project alias.");
-        }
-        List<String> resolved = projects.scopesFor(repo.strip());
-        String canonical = resolved == null || resolved.isEmpty() ? repo.strip() : resolved.getFirst();
-
-        return ProjectKey.of(canonical).value();
-    }
-
     private List<String> requiredScopes(String project) {
         if (project == null || project.isBlank()) {
-            throw new IllegalArgumentException("project is required unless allProjects is true.");
+            throw new IllegalArgumentException("repo or project is required unless allProjects is true.");
         }
         Set<String> scopes = new LinkedHashSet<>();
-        scopes.add(ProjectKey.of(project).value());
         List<String> resolved = projects.scopesFor(project.strip());
         if (resolved != null) {
             resolved.forEach(scope -> scopes.add(ProjectKey.of(scope).value()));
         }
+        scopes.add(ProjectKey.of(project).value());
 
         return List.copyOf(scopes);
     }
