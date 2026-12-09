@@ -327,3 +327,32 @@ lane and is not claimed by these portable tests.
 
 See the [backup rehearsal plan](superpowers/plans/2026-10-02-database-backup-rehearsal.md) for the work
 boundary and verification record.
+
+## Audit historical hook payloads
+
+Before changing historical event storage, run the aggregate audit on a closed, standalone
+SQLite snapshot. The command opens it in immutable read-only mode, refuses journal or WAL
+sidecars and prints counts and UTF-8 byte totals. It never emits event content or IDs.
+
+```bash
+python3 -B scripts/storage/audit_hook_payloads.py --snapshot /path/to/closed-snapshot.db
+```
+
+For each readable `metadata_json.rawHook` object the audit compares input/output fields
+with their stored columns, separates `result`, `error`, `duration_ms` and `prompt_id`, and
+reassembles the original object with its remaining fields. Comparison preserves numeric
+spellings, JSON types, empty values and explicit nulls. Malformed or duplicate JSON keys,
+non-object hooks and rows larger than 16 MiB are counted for verbatim preservation. A
+conflicting top-level field needs separate storage for its raw value. Text that is neither
+the exact output column nor its decoded string is counted for preservation. A missing
+counter means zero. Counts of matching bytes describe logical columns, not recoverable
+disk space.
+
+On a 685,173-event snapshot the audit reassembled 673,934 hook objects. Of those, 673,932
+still carried residual fields. The only stored copies of 377,530 Claude durations and
+324,398 prompt IDs were inside the hook. It found 419,021 post-tool texts equal to their
+output (1,681,454,399 bytes), and 182,764 nonempty texts that required retention. This
+snapshot had no post-tool result stored solely under Antigravity's raw result or error
+fields. Disposable fixtures exercise that case, including a null result and false error.
+The audit leaves the source intact. A future migration still needs to prove the same
+properties against its written destination and retain any unverified original.
