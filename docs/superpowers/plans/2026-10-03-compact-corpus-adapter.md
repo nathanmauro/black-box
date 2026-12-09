@@ -1,12 +1,12 @@
-# Compact Canonical Corpus Adapter (NAT-319)
+# Compact Canonical Corpus Adapter
 
-> Development infrastructure only. No model run, efficacy claim, NAT-7 gate change or runner wiring.
+> Development infrastructure only. No model run, efficacy claim, evaluation gate change or runner wiring.
 
 **Goal:** Serve the existing `history_search(query)` delivery contract from the canonical
-`GET /api/search/compact?mode=canonical` API (NAT-320) over a frozen, hash-validated corpus that a
+`GET /api/search/compact?mode=canonical` API over a frozen, hash-validated corpus that a
 private, throwaway Black Box server holds, without changing the frozen `literal-v1` adapter.
 
-**Prerequisite:** NAT-320 (typed literal terms, keyset pagination). Contract inspected read-only:
+**Prerequisite:** typed literal terms and keyset pagination. Contract inspected read-only:
 repeated case-sensitive `term` values ANDed across event text, tool name and stored metadata JSON;
 `projectExact`, internal `sessionId`, inclusive nanosecond `until`, opaque `before`; at most 16
 terms, 512 code points each and 2,048 UTF-8 bytes in aggregate; `limit` 1–50; `maxBytes`
@@ -20,8 +20,8 @@ In: `compact_backend.py`, `compact_server.py`, `compact_history_search.py`, thei
 and the two protocol/benchmark docs. A pure move of the existing stdin/stdout stream loop in
 `history_search.py` into a reusable function, proven byte-identical.
 
-Out: Java/API/frontend, frozen fixtures, the literal parser/ranking/`source_ref`, NAT-7 gates,
-model runners, Maven, real product servers, packaged-JAR acceptance (root runs it after NAT-320
+Out: Java/API/frontend, frozen fixtures, the literal parser/ranking/`source_ref`, evaluation gates,
+model runners, Maven, real product servers, packaged-JAR acceptance (root runs it after literal pagination
 merges), Git publication.
 
 ## Safety contract

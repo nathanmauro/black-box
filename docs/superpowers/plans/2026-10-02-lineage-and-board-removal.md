@@ -1,6 +1,4 @@
-# NAT-243: Preserve Lineage, Retire Board And Runner
-
-Owner-approved scope: [NAT-243](https://linear.app/nathanmauro/issue/NAT-243).
+# Preserve Lineage, Retire Board And Runner
 
 ## Safety And Completion Contract
 

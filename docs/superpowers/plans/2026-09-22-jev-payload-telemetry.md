@@ -18,7 +18,7 @@ response passed validation; persistence remains a separate check via event IDs.
 - [x] Deploy only after local collector routing and retention are verified.
 - [x] Verify a new approved call in HyperDX and against persisted judgment IDs.
 
-The paired private collector/view change belongs to Cockpit. Local operations must
+The paired collector and view are maintained separately. Local operations must
 verify its actual destinations before enabling content telemetry. Ordinary source
 logs may retain content longer than the telemetry database; the database TTL is
 not an end-to-end retention guarantee. No push, PR, or branch integration is part

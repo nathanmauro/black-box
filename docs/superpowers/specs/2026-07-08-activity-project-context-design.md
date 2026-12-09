@@ -80,7 +80,7 @@ Example:
 
 ```text
 sba-agentic
-/Users/nathan/Developer/proj/sba-agentic
+/Users/example/projects/sba-agentic
 ```
 
 Fuzzy matching should search both the short name and full canonical path. The picker should rank

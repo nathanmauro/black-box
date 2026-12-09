@@ -15,7 +15,7 @@ Default to normal prose: concise, direct, professional, and complete.
 
 ## Working here
 
-- Treat this as a product repo, not the Cockpit private control-plane repo.
+- Keep machine-specific operations and private integrations outside this product repository.
 - Keep public docs honest: semantic/vector recall currently surfaces structured intent
   (`Decision`, `Handoff`, `Observation`, `Idea`, `Evidence`) only. The memory index also stores
   session-summary vectors for backfill/future retrieval, but recall does not return summaries
@@ -87,7 +87,7 @@ or live services.
 
 8. Document and close
    - Repo behavior, commands, tests, architecture, and agent instructions belong in repo docs.
-   - Durable human-facing knowledge belongs in the Obsidian vault when Nathan says "update my docs".
+   - Durable human-facing knowledge belongs in the designated private vault.
    - Concrete actions belong in Linear, not in Black Box.
    - Decisions, handoffs, observations, and parked tangents belong in Black Box.
    - If future work remains, leave a concise handoff with current state, verification, open loops,
@@ -153,15 +153,12 @@ disposable verification. Normal Maven builds intentionally have no formatting ga
 
 ## Agent skills
 
-The workflow skills (`/grill-with-docs`, `/to-spec`, `/to-tickets`, `tdd`, `diagnosing-bugs`,
-`domain-modeling` and the rest) come from the Cockpit-owned pack in
-`~/Developer/proj/cockpit/agents/shared/skills/`, which carries its own Linear and Black Box
-rules. This repo adds only what is specific to it.
+Use the project workflow above. Keep operator-specific skills outside this repository.
 
 ### Issue tracker
 
-Linear, project `Black Box` in team `Nathanmauro` (`NAT-<n>`); the pack resolves it from the repo
-name. Specs are `Spec: <name>` issues with sub-issue tickets. Roles are statuses, not labels.
+The maintainers track specs and implementation tickets in Linear. Record the project and title
+when an issue reference belongs in private operations notes.
 
 ### Domain docs
 
@@ -170,12 +167,12 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root, created lazily. 
 
 ## Docs routing
 
-When Nathan says "update my docs", default to the Obsidian vault at `~/Notes/obsidian`. Still update
+Keep operator documentation in the designated private vault. Update
 repo docs automatically when version-controlled behavior, commands, setup, tests, architecture, or
 agent instructions change. The vault and in-repo docs are complementary.
 
 Keep public-facing repo docs product-focused and machine-neutral. Keep private machine-operation
-notes in Cockpit or Obsidian unless this repo owns the behavior.
+notes in the private operator workspace.
 
 ## Commit style
 

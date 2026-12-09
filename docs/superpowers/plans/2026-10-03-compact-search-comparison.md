@@ -1,10 +1,10 @@
-# Shared comparison delivery budgets (NAT-321)
+# Shared comparison delivery budgets
 
 ## Selected scope
 
-NAT-319 investigated a compact-search comparison backend. Source inspection showed that the
+An earlier comparison investigated a compact-search comparison backend. Source inspection showed that the
 current endpoint cannot establish complete deterministic retrieval for the accepted corpus and
-query domain. Its actual backend and server qualification were not built. NAT-320 owns the
+query domain. Its actual backend and server qualification were not built. The pagination work defines the
 separate additive product API prerequisite. This preparatory slice extracts the existing literal
 ranking behind a small trusted, controller-owned backend interface and preserves the shared
 delivery contract. No arbitrary backend/plugin loading, model runner, live data or API changes.
@@ -49,7 +49,7 @@ qualified fixtures and two qualified members of the 17-candidate inventory.
 
 No Git writes, Maven builds, Java processes, servers, provider/model calls, live databases or
 transcripts were used by the implementation lane. All results remain infrastructure-only;
-NAT-7 is not cleared, and the actual compact backend remains open under NAT-319.
+the evaluation and the compact backend remain open.
 
 After integration, all 125 combined benchmark tests passed on Python 3.9. Independent review
 compared the entire seven-session trace against the pre-seam source and confirmed 101,838

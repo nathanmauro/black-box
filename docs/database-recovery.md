@@ -182,13 +182,11 @@ compatible extensions and roles. Compare native typed records and application be
 restore and after restart. Never use a broad cleanup against a shared cluster to make a rehearsal
 pass. This change intentionally provides no production restore command.
 
-## Nightly encrypted offsite backup (installed service)
+## Scheduled encrypted offsite backups
 
-`com.nathan.sba-agentic-backup` runs
-[`nightly-drive-backup.sh`](../scripts/storage/nightly-drive-backup.sh) at 03:30 local time. It
-calls [`blackbox_offsite_backup.py`](../scripts/storage/blackbox_offsite_backup.py) for two
-databases: the Black Box database (`blackbox-nightly`) and the Job Scout database
-(`jobscout-nightly`). For each one the tool:
+The [backup wrapper](../scripts/storage/nightly-drive-backup.sh) takes a Black Box snapshot and
+can include a second SQLite database. It calls the [offsite backup
+tool](../scripts/storage/blackbox_offsite_backup.py), which performs the following steps for each database.
 
 1. Takes a snapshot with the backup CLI above, so rows that live only in the WAL are included.
 2. Runs `PRAGMA integrity_check` on the snapshot and counts the rows of every ordinary table.
@@ -216,46 +214,41 @@ failure on one database does not skip the next: every database is attempted, and
 each failure. The local directory may not be the offsite directory or inside it, because the
 plaintext snapshot is staged there.
 
-The offsite directory is any local directory. The installed job points it at Google Drive for
-desktop (`My Drive/Data/Backups/black-box/`), which uploads it; a temporary directory works the
-same way, so the whole path is testable without credentials. The tool never creates the offsite
-directory: a missing one usually means the drive is not mounted.
-
-The manifest is not encrypted. It holds table names and row counts, never row content or a
-source path. A failure is sent to Slack through `todo notify --route alerts` as a stable error
-code. The log is `~/Library/Logs/sba-agentic-backup.log`.
+The offsite directory can be a mounted drive or a folder managed by a sync client. The wrapper
+checks that the mount root exists before creating any directories. A manifest contains unencrypted
+table names and row counts. An optional failure hook receives a stable error message.
 
 ### One-time setup
 
-The job fails closed with `passphrase_file_missing` until a passphrase exists. Create one that
-only your account can read, and keep a second copy somewhere that is not this disk (a password
-manager): without it the archives cannot be restored. The passphrase is the file's first line
-without its newline. A carriage return, a NUL or more than 1023 bytes fail with
-`passphrase_invalid`, because `openssl -pass file:` would read different bytes than the manifest
-check.
+Create a private passphrase file on the host and keep a second copy somewhere you can reach after
+disk loss. The passphrase is the first line without its newline. A carriage return, a NUL, or more
+than 1023 bytes gives `passphrase_invalid`.
+
+Set the following variables in the environment or a private shell configuration file. The wrapper
+reads `$HOME/.config/blackbox/nightly-backup.env` if present. Set `SBA_BACKUP_CONFIG` to use a
+different file. Restrict write access to your account because the shell sources this file.
+
+| Variable | Value |
+| --- | --- |
+| `SBA_BACKUP_SOURCE` | Black Box SQLite path. Defaults to `~/.local/share/sba-agentic/sba-agentic.db`. |
+| `SBA_BACKUP_LOCAL_DIR` | Local staging and retention directory. Defaults to `~/.local/share/sba-agentic/backups/nightly`. |
+| `SBA_BACKUP_REMOTE_DIR` | Required offsite directory. |
+| `SBA_BACKUP_DRIVE_ROOT` | Directory that must already exist. Defaults to the offsite directory. |
+| `SBA_BACKUP_PASSPHRASE_FILE` | Required path to the private passphrase file. |
+| `SBA_BACKUP_EXTRA_SOURCE` / `SBA_BACKUP_EXTRA_LABEL` | Optional second SQLite path and archive label. The label defaults to `additional-nightly`. |
+| `SBA_BACKUP_KEEP_REMOTE` / `SBA_BACKUP_KEEP_LOCAL` | Retained verified sets per database. Defaults to 3 and 1. |
+| `SBA_BACKUP_FAILURE_HOOK` | Optional executable that accepts one error message as its argument. |
+| `SBA_BACKUP_DRY_RUN` | Set to `1` to print the plan without taking a snapshot. |
+
+Verify the configured paths before scheduling the command:
 
 ```bash
-mkdir -p ~/.config/blackbox
-openssl rand -base64 48 > ~/.config/blackbox/backup-passphrase
-chmod 600 ~/.config/blackbox/backup-passphrase
-
-cp scripts/storage/com.nathan.sba-agentic-backup.plist ~/Library/LaunchAgents/
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.nathan.sba-agentic-backup.plist
-launchctl kickstart gui/$(id -u)/com.nathan.sba-agentic-backup   # run now
+SBA_BACKUP_DRY_RUN=1 scripts/storage/nightly-drive-backup.sh
 ```
 
-| Variable                                           | Default                                                                         |
-| -------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `SBA_BACKUP_SOURCE`                                | `~/.local/share/sba-agentic/sba-agentic.db`                                     |
-| `SBA_BACKUP_JOBS_SOURCE`                           | `~/Developer/proj/job-scout/state/jobs.sqlite3`; set it empty to skip Job Scout |
-| `SBA_BACKUP_PASSPHRASE_FILE`                       | `~/.config/blackbox/backup-passphrase`                                          |
-| `SBA_BACKUP_LOCAL_DIR`                             | `~/.local/share/sba-agentic/backups/nightly`                                    |
-| `SBA_BACKUP_DRIVE_ROOT` / `SBA_BACKUP_REMOTE_DIR`  | Google Drive for desktop, `Data/Backups/black-box`                              |
-| `SBA_BACKUP_KEEP_REMOTE` / `SBA_BACKUP_KEEP_LOCAL` | `3` / `1`                                                                       |
-| `SBA_BACKUP_DRY_RUN`                               | `0`; `1` prints the plan and touches nothing                                    |
-
-Earlier versions of this job uploaded unencrypted `blackbox-nightly-*.db.zst` files. The job no
-longer writes or prunes them; remove the old ones from Drive by hand once an encrypted set exists.
+On macOS, copy the [example launch agent](../scripts/storage/blackbox-backup.plist.example) to
+`~/Library/LaunchAgents/local.blackbox.backup.plist`. Set its absolute executable path and desired
+schedule, then load it with `launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/local.blackbox.backup.plist`.
 
 ### Checking backup health from the service
 
@@ -276,7 +269,7 @@ newer one. Without `--execute` it prints the plan only.
 ```bash
 python3 scripts/storage/blackbox_offsite_backup.py restore-test \
   --manifest "<offsite dir>/blackbox-nightly-<stamp>.manifest.json" \
-  --passphrase-file ~/.config/blackbox/backup-passphrase \
+  --passphrase-file "<your private passphrase file>" \
   --scratch-dir /tmp/blackbox-restore-test \
   --keep-restored --execute
 ```

@@ -2,7 +2,7 @@
 
 ## Scope and evidence
 
-NAT-226's Ideas view links each row to its capturing session. With the sticky **My turns** filter
+The Ideas view links each row to its capturing session. With the sticky **My turns** filter
 on, an Idea-only session is excluded from ordinary session selection, so that session-only link
 can redirect to an unrelated human session. A read-only browser fixture on main reproduced the
 redirect; the existing exact-event route preserved and focused the original Idea as a control.

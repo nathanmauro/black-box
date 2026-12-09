@@ -1,4 +1,4 @@
-# Capture acknowledgement offline fixture qualification (NAT-322)
+# Capture acknowledgement offline fixture qualification
 
 ## Scope and safety contract
 
@@ -54,7 +54,7 @@ so the fix is a small reuse. It is not evidence of hard recovery or recall benef
 qualifies only the service persistence/commit boundary; the inventory's broader REST/MCP
 acknowledgement claim remains unverified by it. Completing it adds one distinct inventory cluster
 (`capture-acknowledgement`) as a third qualified inventory member; it is not a held-out trial or a
-model run. The source inventory stays at 17 candidates in 12 clusters. NAT-7 gates (20 candidates,
+model run. The source inventory stays at 17 candidates in 12 clusters. Evaluation gates (20 candidates,
 5 tasks, 70% useful, <10% stale/duplicate, 3 human-accepted actions) remain unchanged and
 `not_cleared`.
 
@@ -106,7 +106,7 @@ boundary on SQLite only; REST/MCP acknowledgement, PostgreSQL, lost-response ide
 listener completion are not qualified. By construction (not separately mutation-tested), a
 candidate publishing inside the store transaction would fail the visibility/active-transaction
 assertions, and one swallowing persistence errors would fail the rejection assertions. The inventory remains 17 candidates in 12 clusters, now with three qualified
-members; NAT-7 remains `not_cleared`, with no model runs, held-out status, difficulty or accepted
+members; the evaluation remains `not_cleared`, with no model runs, held-out status, difficulty or accepted
 actions. No services, live data, providers or Git publication were used; the coordinator owns Git.
 
 ## Coordinator acceptance

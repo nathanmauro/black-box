@@ -1,6 +1,6 @@
 # Bounded lineage metadata reads
 
-NAT-622 removes the per-edge session reads from the links and one-hop DAG views. These views need
+Batching lineage reads removes the per-edge session reads from the links and one-hop DAG views. These views need
 session ID, title, and source, but previously loaded full session rows, including summaries and first
 human turns. The DAG also hydrated duplicate peers before `putIfAbsent` discarded them.
 

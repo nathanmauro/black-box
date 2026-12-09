@@ -51,8 +51,7 @@ All notable changes to this project will be documented in this file.
   alignment. Previously only a Base64 stream holding exactly the value was masked. New stress tests
   cover adversarial regex input at the full scan budget, throughput, concurrency, idempotence, and
   deep nesting.
-- The nightly backup now covers the Black Box and Job Scout databases and encrypts what leaves the
-  machine. `scripts/storage/blackbox_offsite_backup.py` takes a WAL-safe snapshot, runs
+- The nightly backup encrypts the Black Box database and an optional second SQLite database. `scripts/storage/blackbox_offsite_backup.py` takes a WAL-safe snapshot, runs
   `PRAGMA integrity_check`, records per-table row counts and SHA-256 hashes in an authenticated
   manifest, and restores the offsite copy into a scratch directory to verify it. A set that fails
   its restore test is withdrawn, an incomplete set left by a killed run never counts toward
@@ -73,7 +72,7 @@ All notable changes to this project will be documented in this file.
   mode reveals the assistant and tool turns that followed it.
 - Claude `Stop` hook captures preserve assistant turn text cleanly across full-text search and
   transcript merges, and `scripts/storage/nightly-drive-backup.sh` wraps single-step live SQLite
-  snapshots with Slack failure alerts.
+  snapshots with an optional failure notification.
 - Redaction recognizes credentials in displayed and written service configuration before storage
   and export. Covered: `=>` pairs from `plutil -p` (also with `=\u003e`), including
   `{length = …, bytes = 0x…}` data values and quoted values that hold unescaped quotes, and from

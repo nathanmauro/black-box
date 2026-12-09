@@ -1,4 +1,4 @@
-# SQLite snapshot destination safety (NAT-314)
+# SQLite snapshot destination safety
 
 ## Contract
 

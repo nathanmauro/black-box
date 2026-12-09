@@ -1,4 +1,4 @@
-# Saved braids reader (NAT-304)
+# Saved braids reader
 
 ## Contract and scope
 
@@ -70,5 +70,5 @@ Implemented and verified after coordinator integration of backend commit `1b21bf
 
 Source-only handoff in `codex/saved-braids-reader`; the coordinator owns review, Git, PR, CI and
 merge. No worker commit, publication, deployment, database migration or Constellate change.
-The separate NAT-306 MCP tool addition will require its own retirement-test count update; this
+The separate MCP discovery tool will require its own retirement-test count update; this
 reader slice deliberately leaves that expectation unchanged.

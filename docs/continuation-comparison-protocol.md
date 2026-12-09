@@ -1,7 +1,7 @@
 # Continuation comparison: evidence and proposed protocol
 
 > **Audience and status:** maintainer evaluation design, not user documentation. Nothing here is a
-> shipped feature. `NAT-` identifiers are the maintainer's internal tracker references.
+> shipped feature.
 
 Protocol preparation and offline qualification, 2026-10-03. No new model comparison has run.
 The [development inventory](evaluation-candidates/2026-10-03-development-pool.json) records
@@ -185,7 +185,7 @@ corpus, `no_handoff` when items exist but none is a handoff, and otherwise `ok`.
 `str.casefold()`; whitespace runs collapse to one space. No Unicode normalization or stemming is
 applied, so NFC and NFD spellings differ. Query terms are whitespace-separated folded tokens,
 de-duplicated in first-seen order, with punctuation kept, so `src/export/SummaryWriter.java` and
-`NAT-315` stay single terms. A term matches as a substring of an item's folded text or folded
+`ISSUE-123` stay single terms. A term matches as a substring of an item's folded text or folded
 source reference; the exact full query is the token sequence joined by single spaces. Ranking:
 exact full-query match, then distinct matched-term count, then newer `observed_at`, then smaller
 ID. At most 20 ranked results are rendered per search. Matches beyond that ceiling and results
@@ -261,7 +261,7 @@ that literal delivery bytes and accounting stayed identical: seven scripted sess
 case-fold expansion, deep excerpt anchors, clipping, both budget closes, invalid requests,
 `no_handoff` and `no_history`.
 
-A `compact-search-v1` backend over the original `GET /api/search/compact` was evaluated (NAT-319)
+A `compact-search-v1` backend over the original `GET /api/search/compact` was evaluated
 and **not built**. It would have been a compact-search arm only, not the full, hybrid or semantic Black Box arm.
 That API could not satisfy this envelope for useful corpora without a product change:
 
@@ -279,12 +279,12 @@ That API could not satisfy this envelope for useful corpora without a product ch
 
 Restricting corpus size, timestamp ties or query characters would selectively abort otherwise valid
 trials and bias paired outcomes. Such restrictions do not satisfy the shared corpus/query contract. The prerequisite was a separate read-only product
-API slice with typed literal terms and exact keyset pagination (NAT-320, `mode=canonical`). The
+API slice with typed literal terms and exact keyset pagination (`mode=canonical`). The
 adapter below uses that slice. No model comparison or accepted-action result exists. The usefulness gate stays not_cleared.
 
 ## Compact canonical adapter
 
-`compact_history_search.py`, `compact_server.py` and `compact_backend.py` (NAT-319) serve the
+`compact_history_search.py`, `compact_server.py` and `compact_backend.py` serve the
 unchanged `history_search` session from `GET /api/search/compact?mode=canonical`. Standard library,
 Python 3.9. **Status:** fake contracts and independent packaged-JAR qualification passed. The
 [qualification report](evaluation-results/2026-10-03-compact-corpus-qualification.json) records
@@ -437,7 +437,7 @@ match every item.
 
 ## Frozen snapshot corpus builder
 
-`history_corpus_build.py` (NAT-325) converts one hash-pinned standalone Black Box SQLite snapshot
+`history_corpus_build.py` converts one hash-pinned standalone Black Box SQLite snapshot
 into the unchanged `blackbox.history-corpus/v1` manifest and `blackbox.history-items/v1` items file
 that both adapters load. Standard library, Python 3.9. **Status:** synthetic-snapshot qualification through both adapters,
 including four fresh packaged-server runs; see the

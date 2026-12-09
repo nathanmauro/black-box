@@ -2,7 +2,7 @@
 
 ## Safety and scope
 
-Integrate NAT-227's reviewed draft into current Black Box. Keep Board/runner retired, preserve
+Integrate the evidence feature's reviewed draft into current Black Box. Keep Board/runner retired, preserve
 canonical append-only capture, SQLite default, default recall kinds, current timestamp ordering,
 project aliases, Idea revision inheritance, validation/redaction and Observation/Projection bodies.
 Evidence adds capture/list/explicit recall and Idea detail with typed supports/refutes provenance.

@@ -258,7 +258,7 @@ export default defineConfig({
 
 **Interfaces:** Produces `timeAgo(iso: string, now?: number): string`, `truncatePath(cwd: string): string` (`/Users/<u>/...`→`~/...`), `sourceColor(source: string): string` (maps to the per-source CSS var/hex; unknown→neutral), `sourceLabel(source): string`.
 
-- [ ] **Step 1:** Tests — `timeAgo` for 30s→"30s", 3h→"3h", 2d→"2d"; `truncatePath('/Users/nathan/Developer/proj/x')` → `~/Developer/proj/x`; `sourceColor('codex')` non-empty and `sourceColor('???')` returns the neutral value.
+- [ ] **Step 1:** Tests — `timeAgo` for 30s→"30s", 3h→"3h", 2d→"2d"; `truncatePath('/Users/example/projects/x')` → `~/projects/x`; `sourceColor('codex')` non-empty and `sourceColor('???')` returns the neutral value.
 - [ ] **Step 2:** Implement; pure functions, no DOM.
 - [ ] **Step 3:** Run `npm run test -- format` → PASS.
 - [ ] **Step 4:** Commit `feat: formatting helpers (time-ago, path, source color)`.

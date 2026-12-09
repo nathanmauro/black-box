@@ -1,7 +1,7 @@
 # Project Continuation Prompts
 
-Date: 2026-10-15. Branch: `claude/continuation-prompts`. Linear: NAT-370 (related to NAT-255).
-Companion slice: Stream query composition (NAT-369, branch `claude/stream-next`).
+Date: 2026-10-15. Branch: `claude/continuation-prompts`.
+Companion slice: Stream query composition (branch `claude/stream-next`).
 
 ## Goal
 

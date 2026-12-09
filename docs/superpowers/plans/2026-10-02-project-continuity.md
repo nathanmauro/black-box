@@ -36,7 +36,7 @@ Choose a logical project, ask a separate question, inspect grounded structured e
 
 ## Execution notes
 
-- Base is c523a0c in an isolated checkout. Other unintegrated work includes NAT-243 board removal, later cloud-spec amendments, and the menu-bar helper. Do not merge/publish unrelated branches or modify those checkouts. Preserve the relevant menu-bar deep-link behavior in the new flow.
+- Base is c523a0c in an isolated checkout. Other unintegrated work includes board removal, later cloud-spec amendments, and the menu-bar helper. Do not merge/publish unrelated branches or modify those checkouts. Preserve the relevant menu-bar deep-link behavior in the new flow.
 - JetBrains is open on another project; native Maven validation applies here.
 - Previous continuation evaluation has a negative result. This work establishes functional behavior, not productivity improvement.
 

@@ -1,4 +1,4 @@
-# NAT-195: projectless saved braids
+# Projectless saved braids
 
 ## Contract and ownership
 

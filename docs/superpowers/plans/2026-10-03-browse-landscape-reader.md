@@ -1,6 +1,6 @@
 # Browse at compact landscape heights
 
-NAT-291 follows the synthetic mobile reader measurement: at 844×390, stacked Activity/session
+This change follows the synthetic mobile reader measurement: at 844×390, stacked Activity/session
 controls left approximately 16px of visible transcript. The packaged regression with memory
 controls present reproduced a stronger case: its 38px pane had zero visible height. Production CSS
 was changed only after that failing assertion and screenshot.

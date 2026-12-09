@@ -1,4 +1,4 @@
-# Event chronology offline fixture qualification (NAT-316)
+# Event chronology offline fixture qualification
 
 ## Scope and safety contract
 
@@ -50,12 +50,12 @@ PostgreSQL behavior, provider execution, or application startup/migration perfor
    `ae29350d56eeefb749215a4badac33d8208681534a1fbe60357d93480313b48a`.
    Retain contaminated-caller and missing-cache controls where execution is affected.
 5. Format only the new Java grader with the repository's pinned formatter. Update
-   only the selected inventory entry/count and dated result; leave NAT-315 prose
+   only the selected inventory entry/count and dated result; leave the comparison documentation
    documents to their owner. Freeze the eight owned paths and hashes for coordinator
    review and Git publication.
 
 All results remain `infrastructure_only` and `not_cleared`: no model run, benefit,
-accepted action, held-out status, or relaxed NAT-7 threshold is implied. A successful
+accepted action, held-out status, or relaxed evaluation threshold is implied. A successful
 run makes this the second qualified member of the 17-candidate inventory;
 structured-redaction is an older development fixture outside that inventory.
 
@@ -112,9 +112,9 @@ calls, or Git publication were used.
 
 The inventory still contains 17 familiar development candidates; two are now
 qualified, with historical corpus unstaged and human acceptance unobserved.
-Structured-redaction remains outside that inventory. NAT-7 remains `not_cleared`;
+Structured-redaction remains outside that inventory. The evaluation remains `not_cleared`;
 this result is infrastructure evidence only. Coordinator owns fresh review, the
-separate NAT-315 documentation reconciliation, and all Git/PR/CI/Linear finishing.
+separate reconciliation of the offline search documentation, and release coordination and review.
 
 ## Coordinator acceptance
 

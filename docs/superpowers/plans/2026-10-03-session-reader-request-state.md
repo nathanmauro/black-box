@@ -2,7 +2,7 @@
 
 ## Scope and reproduction
 
-NAT-317 fixes two reproduced Browse request-ownership races. The actual SessionsPage component
+The session reader fixes two reproduced Browse request-ownership races. The actual SessionsPage component
 in an isolated fixture showed session A's clickable lineage beneath session B's loaded reader
 while B's DAG request was pending. A second fixture held A's older-page request, selected B and
 observed B's pagination disabled with “Loading older…” despite B's first page being ready.

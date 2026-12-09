@@ -1,4 +1,4 @@
-# Saved meld ingestion redaction (NAT-307)
+# Saved meld ingestion redaction
 
 ## Contract
 

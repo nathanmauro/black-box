@@ -1,6 +1,6 @@
 # Cross-Environment Capture Contract Plan
 
-Status: definitional slice written 2026-09-24 for Linear NAT-201; no runtime behavior changed.
+Status: definitional slice written 2026-09-24; no runtime behavior changed.
 
 Scope:
 

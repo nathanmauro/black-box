@@ -3,7 +3,7 @@
 > **Historical development paths:** workstation paths in this record describe the original
 > development context. Use your own checkout and the [current documentation](../../README.md) for setup.
 
-> NAT-243 update (2026-10-02): session lineage now belongs to `dev.nathan.sbaagentic.lineage`; the board, task/spec APIs, and runner are retired. Earlier workflow/runner package names and task tables in this dated design are historical, not current implementation instructions. See [retirement notes](../../board-retirement.md).
+> Update (2026-10-02): session lineage now belongs to `dev.nathan.sbaagentic.lineage`; the board, task/spec APIs, and runner are retired. Earlier workflow/runner package names and task tables in this dated design are historical, not current implementation instructions. See [retirement notes](../../board-retirement.md).
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -1576,7 +1576,7 @@ describe("subagent lineage API helpers", () => {
 });
 ```
 
-- [ ] Run it and watch it fail: `cd /Users/nathan/Developer/proj/sba-agentic/frontend && npx vitest run src/lib/api.test.ts` — expected failure: the whole file errors with `SyntaxError: The requested module ... does not provide an export named 'getSessionChildCounts'` (import of a not-yet-existing export).
+- [ ] Run it and watch it fail: `cd /Users/example/projects/sba-agentic/frontend && npx vitest run src/lib/api.test.ts` — expected failure: the whole file errors with `SyntaxError: The requested module ... does not provide an export named 'getSessionChildCounts'` (import of a not-yet-existing export).
 
 - [ ] Minimal implementation in `frontend/src/lib/api.ts`. Replace the `AgentSession` type (lines 1-11) with:
 
@@ -1614,7 +1614,7 @@ export function getSessionChildCounts(ids: string[]): Promise<Record<string, num
 }
 ```
 
-- [ ] Run again: `cd /Users/nathan/Developer/proj/sba-agentic/frontend && npx vitest run src/lib/api.test.ts` — expected: all tests in the file pass, including the 4 new ones.
+- [ ] Run again: `cd /Users/example/projects/sba-agentic/frontend && npx vitest run src/lib/api.test.ts` — expected: all tests in the file pass, including the 4 new ones.
 
 - [ ] Commit: `git add frontend/src/lib/api.ts frontend/src/lib/api.test.ts && git commit -m "Add Subagent Lineage API Helpers"`
 
@@ -1687,8 +1687,8 @@ And in `beforeEach` (after the `getSessionDag` resets at 145-146) add:
     );
     expect(getSessionChildCounts).toHaveBeenCalledWith(["session-1", "session-2"]);
     expect(getSessions).toHaveBeenCalledWith(2_000);
-    const cockpitRow = within(rail).getByText("Cockpit cleanup").closest(".session-row-block") as HTMLElement;
-    expect(within(cockpitRow).queryByRole("button", { name: /subagent sessions/ })).not.toBeInTheDocument();
+    const consoleRow = within(rail).getByText("Console cleanup").closest(".session-row-block") as HTMLElement;
+    expect(within(consoleRow).queryByRole("button", { name: /subagent sessions/ })).not.toBeInTheDocument();
     expect(getSessionLinks).not.toHaveBeenCalled();
   });
 
@@ -1717,7 +1717,7 @@ And in `beforeEach` (after the `getSessionDag` resets at 145-146) add:
 
 (Note the parent-only rail assertion rides here: the frontend must keep calling `getSessions(2_000)` with no `includeChildren` argument — the server filters children by default. The server clamps limit to 250 (EventController.safeLimit); 2_000 is the pre-existing client value, kept to avoid churn — the effective rail size is 250 parents. Raising the clamp is out of scope.)
 
-- [ ] Run it and watch it fail: `cd /Users/nathan/Developer/proj/sba-agentic/frontend && npx vitest run src/pages/__tests__/SessionsPage.test.tsx` — expected: the two new tests fail with `TestingLibraryElementError: Unable to find an accessible element with the role "button" and name "Toggle 2 subagent sessions"` (findByRole timeout); all pre-existing tests still pass.
+- [ ] Run it and watch it fail: `cd /Users/example/projects/sba-agentic/frontend && npx vitest run src/pages/__tests__/SessionsPage.test.tsx` — expected: the two new tests fail with `TestingLibraryElementError: Unable to find an accessible element with the role "button" and name "Toggle 2 subagent sessions"` (findByRole timeout); all pre-existing tests still pass.
 
 - [ ] Implement in `frontend/src/pages/SessionsPage.tsx`. Replace the api import block (lines 8-18) with:
 
@@ -1912,7 +1912,7 @@ Add to `beforeEach` (after the `getSessionEvents` reset at line 116):
 
 (The `getSessionDag` entry is inert now and required by the next task's un-gated lineage fetch.)
 
-- [ ] Run again: `cd /Users/nathan/Developer/proj/sba-agentic/frontend && npx vitest run src/pages/__tests__/SessionsPage.test.tsx src/pages/__tests__/ActivityPage.test.tsx` — expected: all pass, including the two new rail tests.
+- [ ] Run again: `cd /Users/example/projects/sba-agentic/frontend && npx vitest run src/pages/__tests__/SessionsPage.test.tsx src/pages/__tests__/ActivityPage.test.tsx` — expected: all pass, including the two new rail tests.
 
 - [ ] Commit: `git add frontend/src/pages/SessionsPage.tsx frontend/src/pages/__tests__/SessionsPage.test.tsx frontend/src/pages/__tests__/ActivityPage.test.tsx frontend/src/theme.css && git commit -m "Nest Subagent Children In The Session Rail"`
 
@@ -1965,7 +1965,7 @@ Add to `beforeEach` (after the `getSessionEvents` reset at line 116):
 
 (The existing "lazily fetches and renders the selected session DAG from the tendril header" test at line 189 stays untouched and now also proves the `?task=` path suppresses the eager lineage fetch: it asserts `getSessionDag` is not called before the toggle click.)
 
-- [ ] Run it and watch it fail: `cd /Users/nathan/Developer/proj/sba-agentic/frontend && npx vitest run src/pages/__tests__/SessionsPage.test.tsx` — expected: "shows the lineage DAG..." fails with `Unable to find an element with the text: code-reviewer` (findByText timeout) and "keeps the lineage DAG hidden..." fails at `waitFor(...getSessionDag...)` timeout because nothing calls `getSessionDag` without a task param yet.
+- [ ] Run it and watch it fail: `cd /Users/example/projects/sba-agentic/frontend && npx vitest run src/pages/__tests__/SessionsPage.test.tsx` — expected: "shows the lineage DAG..." fails with `Unable to find an element with the text: code-reviewer` (findByText timeout) and "keeps the lineage DAG hidden..." fails at `waitFor(...getSessionDag...)` timeout because nothing calls `getSessionDag` without a task param yet.
 
 - [ ] Minimal implementation in `frontend/src/pages/SessionsPage.tsx`. Directly after the existing `sessionDag` resource (lines 113-116) add:
 
@@ -2008,7 +2008,7 @@ In the selected-session detail JSX, insert between the `.detail-header` closing 
 .session-lineage { display: flex; flex-direction: column; gap: 6px; padding: 12px 20px; border-bottom: 1px solid var(--border); }
 ```
 
-- [ ] Run again: `cd /Users/nathan/Developer/proj/sba-agentic/frontend && npx vitest run src/pages/__tests__/SessionsPage.test.tsx src/components/DagView.test.tsx src/pages/__tests__/ActivityPage.test.tsx` — expected: all pass (ActivityPage's `getSessionDag` mock from the previous task absorbs the new eager fetch).
+- [ ] Run again: `cd /Users/example/projects/sba-agentic/frontend && npx vitest run src/pages/__tests__/SessionsPage.test.tsx src/components/DagView.test.tsx src/pages/__tests__/ActivityPage.test.tsx` — expected: all pass (ActivityPage's `getSessionDag` mock from the previous task absorbs the new eager fetch).
 
 - [ ] Commit: `git add frontend/src/pages/SessionsPage.tsx frontend/src/pages/__tests__/SessionsPage.test.tsx frontend/src/theme.css && git commit -m "Surface Session Lineage DAG Beyond The Task Gate"`
 
@@ -2024,11 +2024,11 @@ In the selected-session detail JSX, insert between the `.detail-header` closing 
 
 **Steps:**
 
-- [ ] Run the full frontend suite: `cd /Users/nathan/Developer/proj/sba-agentic/frontend && npx vitest run` — expected: every test file passes (`Test Files N passed`, 0 failed), including the extended `api.test.ts`, `SessionsPage.test.tsx`, `ActivityPage.test.tsx`, and the untouched `DagView.test.tsx`.
+- [ ] Run the full frontend suite: `cd /Users/example/projects/sba-agentic/frontend && npx vitest run` — expected: every test file passes (`Test Files N passed`, 0 failed), including the extended `api.test.ts`, `SessionsPage.test.tsx`, `ActivityPage.test.tsx`, and the untouched `DagView.test.tsx`.
 
-- [ ] Rebuild the committed bundle: `cd /Users/nathan/Developer/proj/sba-agentic/frontend && npm run build` — expected: `tsc --noEmit` silent, then `vite build` reports the emitted `../src/main/resources/static/assets/index-*.js` and `index-*.css` and exits 0. If it fails on missing dev deps, run `npm ci` in `frontend/` and retry.
+- [ ] Rebuild the committed bundle: `cd /Users/example/projects/sba-agentic/frontend && npm run build` — expected: `tsc --noEmit` silent, then `vite build` reports the emitted `../src/main/resources/static/assets/index-*.js` and `index-*.css` and exits 0. If it fails on missing dev deps, run `npm ci` in `frontend/` and retry.
 
-- [ ] Inspect exactly what changed: `cd /Users/nathan/Developer/proj/sba-agentic && git status --short src/main/resources/static` — expected: modified `index.html` plus deleted old-hash / added new-hash files under `assets/` (from `emptyOutDir`), and nothing outside that directory.
+- [ ] Inspect exactly what changed: `cd /Users/example/projects/sba-agentic && git status --short src/main/resources/static` — expected: modified `index.html` plus deleted old-hash / added new-hash files under `assets/` (from `emptyOutDir`), and nothing outside that directory.
 
 - [ ] Commit the regenerated bundle: `git add -A src/main/resources/static && git commit -m "Rebuild Static Frontend For Subagent Lineage"`
 

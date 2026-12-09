@@ -566,7 +566,7 @@ import { parseApplyPatch, patchFileStubs } from "./patch";
 
 const UPDATE_PATCH = [
   "*** Begin Patch",
-  "*** Update File: /Users/nathan/Developer/proj/sba-agentic/README.md",
+  "*** Update File: /Users/example/projects/sba-agentic/README.md",
   "@@",
   " intro line",
   "-old line",
@@ -595,7 +595,7 @@ describe("parseApplyPatch", () => {
   it("parses an update patch into hunks with add/del/context kinds", () => {
     const files = parseApplyPatch(UPDATE_PATCH);
     expect(files).toHaveLength(1);
-    expect(files![0]).toMatchObject({ op: "update", path: "/Users/nathan/Developer/proj/sba-agentic/README.md" });
+    expect(files![0]).toMatchObject({ op: "update", path: "/Users/example/projects/sba-agentic/README.md" });
     const kinds = files![0].hunks[0].lines.map((line) => `${line.kind}:${line.text}`);
     expect(kinds).toEqual(["context:intro line", "del:old line", "add:new line"]);
   });
@@ -1203,13 +1203,13 @@ function readEvent(overrides: Partial<AgentEvent>): AgentEvent {
 describe("readPresenter", () => {
   it("headlines the home-shortened path as a file link with a line range", () => {
     const event = readEvent({
-      toolInputJson: JSON.stringify({ file_path: "/Users/nathan/Developer/proj/x/a.ts", offset: 10, limit: 40 }),
+      toolInputJson: JSON.stringify({ file_path: "/Users/example/projects/x/a.ts", offset: 10, limit: 40 }),
       toolOutputJson: JSON.stringify({ output: "const x = 1;" }),
     });
     const presentation = readPresenter(event);
-    expect(headlineText(presentation)).toBe("~/Developer/proj/x/a.ts:10–50");
-    expect(presentation.headline[0]).toMatchObject({ kind: "fileLink", file: { path: "/Users/nathan/Developer/proj/x/a.ts", line: 10 } });
-    expect(presentation.refs).toEqual([{ path: "/Users/nathan/Developer/proj/x/a.ts", line: 10 }]);
+    expect(headlineText(presentation)).toBe("~/projects/x/a.ts:10–50");
+    expect(presentation.headline[0]).toMatchObject({ kind: "fileLink", file: { path: "/Users/example/projects/x/a.ts", line: 10 } });
+    expect(presentation.refs).toEqual([{ path: "/Users/example/projects/x/a.ts", line: 10 }]);
     expect(presentation.kindPill).toEqual({ label: "Read", tone: "read" });
   });
 
@@ -1341,21 +1341,21 @@ function toolEvent(toolName: string, inputJson: string): AgentEvent {
 describe("editPresenter", () => {
   it("emits a lazy diff block carrying the raw old and new strings", () => {
     const event = toolEvent("Edit", JSON.stringify({
-      file_path: "/Users/nathan/Developer/proj/x/a.ts",
+      file_path: "/Users/example/projects/x/a.ts",
       old_string: "const a = 1;",
       new_string: "const a = 2;",
     }));
     const presentation = editPresenter(event);
     expect(presentation.kindPill).toEqual({ label: "Edit", tone: "write" });
-    expect(headlineText(presentation)).toBe("~/Developer/proj/x/a.ts");
+    expect(headlineText(presentation)).toBe("~/projects/x/a.ts");
     expect(presentation.blocks).toEqual([{
       kind: "diff",
-      file: { path: "/Users/nathan/Developer/proj/x/a.ts" },
+      file: { path: "/Users/example/projects/x/a.ts" },
       oldText: "const a = 1;",
       newText: "const a = 2;",
       label: "Diff (12 → 12 chars)",
     }]);
-    expect(presentation.refs).toEqual([{ path: "/Users/nathan/Developer/proj/x/a.ts" }]);
+    expect(presentation.refs).toEqual([{ path: "/Users/example/projects/x/a.ts" }]);
   });
 
   it("falls back to generic when old or new strings are missing", () => {
@@ -1492,11 +1492,11 @@ function patchEvent(command: string): AgentEvent {
 
 describe("applyPatchPresenter", () => {
   it("headlines the first patched file and counts the rest", () => {
-    const command = "*** Begin Patch\n*** Update File: /Users/nathan/Developer/proj/x/a.ts\n@@\n+x\n*** Add File: /tmp/b.txt\n+y\n*** End Patch";
+    const command = "*** Begin Patch\n*** Update File: /Users/example/projects/x/a.ts\n@@\n+x\n*** Add File: /tmp/b.txt\n+y\n*** End Patch";
     const presentation = applyPatchPresenter(patchEvent(command));
     expect(presentation.kindPill).toEqual({ label: "Patch", tone: "write" });
-    expect(headlineText(presentation)).toBe("Patch ~/Developer/proj/x/a.ts +1 more");
-    expect(presentation.refs).toEqual([{ path: "/Users/nathan/Developer/proj/x/a.ts" }, { path: "/tmp/b.txt" }]);
+    expect(headlineText(presentation)).toBe("Patch ~/projects/x/a.ts +1 more");
+    expect(presentation.refs).toEqual([{ path: "/Users/example/projects/x/a.ts" }, { path: "/tmp/b.txt" }]);
     const [block] = presentation.blocks;
     expect(block.kind).toBe("patch");
     if (block.kind === "patch") {
@@ -2039,7 +2039,7 @@ Tool events now render through the presenter layer; everything else is untouched
       toolName: "Bash",
       toolInputJson: JSON.stringify({
         command: "npm test\nnpm run build",
-        cwd: "/Users/nathan/Developer/proj/sba-agentic/frontend",
+        cwd: "/Users/example/projects/sba-agentic/frontend",
         timeout: 30_000,
       }),
       toolOutputJson: JSON.stringify("Exit code: 0\nWall time: 1.2 seconds\nOutput:\n42 tests passed"),
@@ -2086,14 +2086,14 @@ And append a new test to the same `describe("EventRow")`:
   });
 ```
 
-Also **replace the body of** `"summarizes patch commands by their target file"` — its `getByText("Patch ~/Developer/proj/sba-agentic/README.md")` requires the full string inside one element, but the presenter headline is now split across a text span and a file-link button. Keep the same event literal; replace the render/assert lines with (and add `eventHeadline` to the `./EventRow` import at the top of the file):
+Also **replace the body of** `"summarizes patch commands by their target file"` — its `getByText("Patch ~/projects/sba-agentic/README.md")` requires the full string inside one element, but the presenter headline is now split across a text span and a file-link button. Keep the same event literal; replace the render/assert lines with (and add `eventHeadline` to the `./EventRow` import at the top of the file):
 
 ```tsx
     const { container } = render(() => <EventRow event={event} />);
 
     expect(container.querySelector(".tone-pill")?.textContent).toBe("Patch");
-    expect(screen.getByRole("button", { name: "~/Developer/proj/sba-agentic/README.md" })).toBeInTheDocument();
-    expect(eventHeadline(event)).toBe("Patch ~/Developer/proj/sba-agentic/README.md");
+    expect(screen.getByRole("button", { name: "~/projects/sba-agentic/README.md" })).toBeInTheDocument();
+    expect(eventHeadline(event)).toBe("Patch ~/projects/sba-agentic/README.md");
 ```
 
 (`eventHeadline` still returns the joined plain string — that is what collapsed StreamRows show.)
@@ -2537,7 +2537,7 @@ git add docs/superpowers/plans/2026-07-28-stream-perf-notes.md NEXT.md
 git commit -m "Ship Slice 1: Stream Presenters And The Expand Toggle"
 ```
 
-Then capture a Black Box `Handoff` (via `mcp__sba-agentic__captureHandoff`) scoped to `/Users/nathan/Developer/proj/sba-agentic`: branch, HEAD SHA, files/areas changed, gate result, perf numbers, live-service state, and next action (slice 2).
+Then capture a Black Box `Handoff` (via `mcp__sba-agentic__captureHandoff`) scoped to `/Users/example/projects/sba-agentic`: branch, HEAD SHA, files/areas changed, gate result, perf numbers, live-service state, and next action (slice 2).
 
 ---
 

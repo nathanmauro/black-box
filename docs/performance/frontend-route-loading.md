@@ -1,6 +1,6 @@
 # Frontend route loading
 
-NAT-623 replaces eager page imports with on-demand route modules. The application shell stays
+Lazy route loading replaces eager page imports with on-demand route modules. The application shell stays
 mounted while Solid loads a page. A shared route wrapper shows module loading and reload recovery
 without putting the existing page resources inside a new Suspense boundary.
 

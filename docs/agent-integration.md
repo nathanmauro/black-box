@@ -257,7 +257,7 @@ The direct and durable capture hooks store new `PostToolUse` results once in `to
 The event's `text` holds a separate prompt or status message when supplied. Antigravity's
 `result` and `error` are members of the output object, including explicit nulls. An independently
 supplied output is retained alongside them. Hook-provided `duration_ms`, `prompt_id` and
-`tool_use_id` travel in metadata. Direct capture retains replay provenance in `cockpit_capture`
+`tool_use_id` travel in metadata. Direct capture retains replay provenance in event metadata
 and remaining hook fields in `hookExtras`. Durable capture queues only projected fields.
 SQLite feed search covers the first 6,000 characters of structured tool output. An event read
 returns the full stored output within the existing redaction and scalar limits.

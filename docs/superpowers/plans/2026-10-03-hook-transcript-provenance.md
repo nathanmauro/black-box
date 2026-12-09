@@ -6,7 +6,7 @@ Project a canonical top-level `metadata.transcript_path` from explicit hook fiel
 use only transcript_path/transcriptPath; derived child sessions use only
 agent_transcript_path/agentTranscriptPath. Keep lineage and legacy rawHook behavior, while durable
 capture continues excluding rawHook. No hook path inference/file reads, live wiring or Java
-production changes. Selected issue: [NAT-312](https://linear.app/nathanmauro/issue/NAT-312/preserve-safe-transcript-provenance-through-durable-hook-capture).
+production changes.
 
 Select the first nonblank string, snake case before camel case. Preserve its bytes/characters
 exactly; omit a selected locator longer than 4,096 characters or containing NUL rather than trying
@@ -47,11 +47,11 @@ rules. Legacy keeps its existing server-side redaction behavior and does not gai
 
 This is source-only verification. No Git publication, deployment, PostgreSQL rerun or duplicate
 full backend suite was performed in this lane. Existing server root/identity checks remain
-unchanged. NAT-244 live wiring and transcript completeness remain separate and unverified.
+unchanged. Live hook wiring and transcript completeness remain separate and unverified.
 
 Coordinator handoff: the seven owned files cover the two normalization/sanitization sources,
 Python and shell regressions, the existing HTTP controller test, durable-capture documentation and
-this plan. The next action is coordinator review, exact-path commit and CI/publication for NAT-312.
+this plan. The next action is coordinator review, exact-path commit and CI/publication for this change.
 
 ## Coordinator acceptance
 
@@ -60,5 +60,5 @@ shell smoke and all 67 outbox tests, plus all 29 HTTP controller tests with no s
 the implementation. Root strengthened the main/child loop regressions to require one newly queued
 row for every invocation, preventing a previous matching row from hiding accidental capture loss;
 those loops explicitly exercise the Claude source. Final hook verification after that test-only
-change passed. The selected repository slice leaves NAT-244's live wiring and completeness checks
+change passed. The selected repository slice leaves the hook integration's live wiring and completeness checks
 open; installed hooks and services remain unchanged.

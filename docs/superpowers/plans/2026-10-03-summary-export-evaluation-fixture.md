@@ -1,4 +1,4 @@
-# NAT-311: qualify a second fixed Java repository fixture
+# Qualify a second fixed Java repository fixture
 
 ## Safety and scope
 
@@ -32,7 +32,7 @@ Java 21 and the existing Maven cache in offline mode. Re-run the original fixtur
 cache/tooling, compile errors, skipped/zero/unexpected tests and altered source/build/grader files.
 Verify Python 3.9, contamination isolation and owned-process/temp-tree cleanup. No dependency downloads,
 installation, model calls or arbitrary candidate execution. Every result remains infrastructure_only,
-not_cleared, zero model runs and zero accepted actions; existing NAT-7 gates are unchanged.
+not_cleared, zero model runs and zero accepted actions; existing evaluation gates are unchanged.
 
 The worker owns only source/test/docs in this isolated managed checkout. Root owns all Git,
 publication, integration and Linear. No other checkout or existing study protocol/inventory is edited.
@@ -68,7 +68,7 @@ run path, study protocol or candidate inventory changed. No server, live notes/d
 model continuation, dependency installation or Git mutation was performed. Root owns independent
 review, integration with the protocol documentation, Git publication and Linear reconciliation.
 The result remains `infrastructure_only` and `not_cleared`, with zero model runs and zero observed
-accepted actions; all original NAT-7 thresholds and the development gate remain unchanged.
+accepted actions; all original evaluation thresholds and the development gate remain unchanged.
 
 ## Coordinator integration
 

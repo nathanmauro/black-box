@@ -858,7 +858,7 @@ uses [`schema-postgres.sql`](../src/main/resources/schema-postgres.sql) and skip
 FTS5 initialization, and native-extension loading. This is not a versioned migration history,
 rollback facility, or database synchronization mechanism.
 
-NAT-243 adds an idempotent, opt-in retirement migration for both database profiles. Fresh schemas
+The board retirement adds an idempotent, opt-in retirement migration for both database profiles. Fresh schemas
 omit the board; existing databases preserve legacy data unless `SBA_RETIRE_WORKFLOW=true`
 (`sba.storage.retire-workflow=true`) is explicitly set. With that flag, startup removes `specs`,
 `tasks`, and `task_events` and nulls/drops `session_links.task_id`, while retaining session links

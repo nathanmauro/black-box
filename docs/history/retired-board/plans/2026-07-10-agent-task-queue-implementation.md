@@ -1,6 +1,6 @@
 # Agent Task Queue Implementation Plan
 
-> Historical archive — the task board and runner were retired by NAT-243 on 2026-10-02. This document preserves the earlier design and verification record; its commands, APIs, paths, and implementation instructions are no longer current. See [retirement and upgrade notes](../../../board-retirement.md).
+> Historical archive — the task board and runner were retired on 2026-10-02. This document preserves the earlier design and verification record; its commands, APIs, paths, and implementation instructions are no longer current. See [retirement and upgrade notes](../../../board-retirement.md).
 
 - **Date:** 2026-07-10
 - **Status:** Implemented; integrated release validation pending

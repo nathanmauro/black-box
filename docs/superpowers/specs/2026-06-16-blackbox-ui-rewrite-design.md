@@ -3,7 +3,7 @@
 **Date:** 2026-06-16
 **Status:** Approved direction; spec under review
 **Owner:** Nathan
-**Inspiration:** `~/Developer/proj/agent-observatory` frontend
+**Inspiration:** the Agent Observatory frontend
 
 ## 1. Why
 
@@ -97,7 +97,7 @@ UI, with two priorities the user named explicitly:
     `--red #f87171`, `--blue #60a5fa`, `--orange #f59e0b`
   - `--radius 6px`, fast `0.15s` hover transitions, compact data density.
 - **Per-source dot colors** (the data has 7 sources): claude=`#7c5cfc`,
-  codex=`#34d399`, cursor=`#60a5fa`, raycast=`#f59e0b`, cockpit=`#e879f9`,
+  codex=`#34d399`, cursor=`#60a5fa`, raycast=`#f59e0b`,
   cli=`#9ca3af`, manual=`#6b7280` (palette finalizable during build).
 
 ## 4. Information architecture & navigation

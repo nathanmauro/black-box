@@ -2564,6 +2564,6 @@ git add docs/companion.md CLAUDE.md
 git commit -m "Document The Ambient Companion"
 ```
 
-- [ ] **Step 5: Capture the Black Box handoff** (MCP `captureHandoff`, repo `/Users/nathan/Developer/proj/sba-agentic`): branch `companion-first-slice`, worktree path, commit list, verification run (vitest count, e2e result and screenshot paths, swift test count, self-test PNG path, manual live check observations), the Linear issue identifier from Task 0, what was not done (not pushed, no PR), and the next action: "Nathan reviews the branch and decides whether to push and open a PR."
+- [ ] **Step 5: Capture the Black Box handoff** (MCP `captureHandoff`, repo `/Users/example/projects/sba-agentic`): branch `companion-first-slice`, worktree path, commit list, verification run (vitest count, e2e result and screenshot paths, swift test count, self-test PNG path, manual live check observations), the Linear issue identifier from Task 0, what was not done (not pushed, no PR), and the next action: "Nathan reviews the branch and decides whether to push and open a PR."
 
 - [ ] **Step 6: Report** in the session: branch state (`git log --oneline 2026-09-24-iterate..companion-first-slice`), verification summary, and the exact manual steps for Nathan: `cd companion/macos && swift run BlackBoxCompanion`.

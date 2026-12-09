@@ -3,7 +3,7 @@
 > **Historical development paths:** workstation paths in this record describe the original
 > development context. Use your own checkout and the [current documentation](../../README.md) for setup.
 
-> NAT-243 update (2026-10-02): session lineage now belongs to `dev.nathan.sbaagentic.lineage`; the board, task/spec APIs, and runner are retired. Earlier workflow/runner package names and task tables in this dated design are historical, not current implementation instructions. See [retirement notes](../../board-retirement.md).
+> Update (2026-10-02): session lineage now belongs to `dev.nathan.sbaagentic.lineage`; the board, task/spec APIs, and runner are retired. Earlier workflow/runner package names and task tables in this dated design are historical, not current implementation instructions. See [retirement notes](../../board-retirement.md).
 
 **Date:** 2026-07-28
 **Status:** Design, awaiting approval
@@ -23,7 +23,7 @@ the one job it is now used for. Three complaints, in his words:
 
 Behind those sits a broader one: *"there are too many disjointed things in blackbox right now…
 I really need to polish and make what is good good."* And a stated direction: bring the good parts
-of **Agent Observatory** (`~/Developer/proj/agent-observatory`) into Black Box, then expose Black
+of **Agent Observatory** into Black Box, then expose Black
 Box's APIs to other tools (`ask-my-history`, and others).
 
 ## 2. What the survey found
@@ -280,7 +280,7 @@ CodeReference { projectKey, relativePath, line?, column?, commit? }
    (which lives at `~/.local/bin/cursor`) would fail in production while passing in `mvn
    spring-boot:run` dev runs.
 
-**Config:** `sba.editor.command` (default `/Users/nathan/.local/bin/cursor`),
+**Config:** `sba.editor.command` (an absolute editor executable path),
 `sba.editor.allowlist` (absolute paths for `cursor`, `code`, `idea`, `zed`),
 `sba.editor.enabled` (default true).
 

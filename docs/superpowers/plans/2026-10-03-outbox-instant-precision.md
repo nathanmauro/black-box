@@ -4,7 +4,7 @@
 
 The actual normalized enqueue CLI on supported Python 3.9.6 accepts only three or six
 fractional digits. Canonical UTC observedAt values with 1, 2, 4, 5, 7, 8 or 9 digits exit zero
-with `invalid_capture` before queue creation. This was discovered while refreshing NAT-6's
+with `invalid_capture` before queue creation. This was discovered while refreshing capture validation's
 actual hook-to-Java outage/lost-acknowledgement/restart proof; the hook itself emits whole seconds.
 
 Repair only canonical UTC `YYYY-MM-DDTHH:MM:SS[.fraction]Z` validation for 1–9 digits. Pad or

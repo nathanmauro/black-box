@@ -1,6 +1,6 @@
 # Recall return state
 
-NAT-327 restores a completed Recall result when the reader follows a result into Browse and comes
+Recall return state restores a completed Recall result when the reader follows a result into Browse and comes
 back. Recall result links route to Browse, and Back remounted Recall with no result and no `run`
 marker, so the reader lost the result. Backend, suggestions, launcher intent and visual design stay
 unchanged.

@@ -93,5 +93,5 @@ already-present commit objects plus cached dependencies; ordinary CI discovers t
 Codex worker /root/continuity_backend leaves seven owned source/fixture/document paths uncommitted
 on codex/repository-evaluation-fixture for the coordinator's review and Git publication. Existing
 benchmark run paths and verdicts are unchanged. This published development repair is familiar and
-not held out; no task-difficulty or continuation-usefulness result follows. NAT-7 remains not_cleared.
+not held out; no task-difficulty or continuation-usefulness result follows. The evaluation remains not_cleared.
 No live process or database was modified, and no temporary test process was left running.

@@ -3,7 +3,7 @@
 > **Audience and status:** maintainer evaluation harness, not a product feature or setup step. It
 > needs Docker and a signed-in Codex CLI, and real runs send the synthetic task prompts and supplied
 > history to the Codex model provider. Results are synthetic and are not a general productivity
-> claim. `NAT-` identifiers below are the maintainer's internal tracker references.
+> claim.
 
 The Docker benchmark compares a fixed Codex agent on the same synthetic coding tasks with three
 different context conditions. It evaluates existing capture and recall. It does not implement
@@ -502,7 +502,7 @@ Independent [packaged-JAR qualification](evaluation-results/2026-10-03-compact-c
 passed 26 fresh server runs and 10 pre-launch rejection checks. Every repeated batch had identical
 delivery bytes; exact metadata/text/timestamp readback, exhaustive search, query and delivery limits,
 and owned cleanup passed. The integrated Python 3.9 suite passed all 185 tests. This is synthetic
-development infrastructure evidence; no model comparison or NAT-7 gate has been cleared.
+development infrastructure evidence; no model comparison or evaluation gate has been cleared.
 
 ### Frozen snapshot corpus builder (development)
 

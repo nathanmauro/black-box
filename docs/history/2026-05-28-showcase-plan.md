@@ -1,6 +1,6 @@
 > Historical record, written 2026-05-28 for the first public showcase pass and kept as-is.
 
-> Historical showcase plan. NAT-243 retired the Board screenshot, task board, and runner in October 2026. The implementation list below records earlier work; see [retirement notes](../board-retirement.md).
+> Historical showcase plan. The October 2026 update retired the Board screenshot, task board, and runner. The implementation list below records earlier work; see [retirement notes](../board-retirement.md).
 > Class names, counts, and "not yet" items reflect that date; see the README and
 > [Evolution](../evolution.md) for the current state.
 

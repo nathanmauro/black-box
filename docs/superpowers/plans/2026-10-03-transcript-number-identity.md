@@ -2,7 +2,7 @@
 
 ## Scope
 
-NAT-308 fixes frontend transcript identity only. Distinct numeric JSON payloads must not collapse
+This change fixes frontend transcript identity only. Distinct numeric JSON payloads must not collapse
 when Browse combines search results or older pages. Stored captures, timestamps, occurrence
 windows, exact IDs and backend behavior remain unchanged.
 

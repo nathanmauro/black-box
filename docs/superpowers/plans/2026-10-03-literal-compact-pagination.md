@@ -1,4 +1,4 @@
-# Literal compact pagination (NAT-320)
+# Literal compact pagination
 
 Status: implemented on `codex/compact-search-pagination` (integrated base `073e78a8`); root owns packaged HTTP,
 PostgreSQL acceptance, CI and merge.

@@ -1,6 +1,6 @@
 # Handoff — 2026-09-19 (verified local recovery and capture)
 
-> NAT-243 update (2026-10-02): session lineage now has its own module; the task board and runner described in the September checkpoint below are retired. See [retirement and upgrade notes](docs/board-retirement.md). Historical verification counts below apply to that dated checkpoint.
+> Update (2026-10-02): session lineage now has its own module; the task board and runner described in the September checkpoint below are retired. See [retirement and upgrade notes](docs/board-retirement.md). Historical verification counts below apply to that dated checkpoint.
 
 Current reviewed implementation is on local branch `codex/2026-09-19-blackbox-improvements`,
 through `15ff1c5`, based on `6045d70`. The server candidate was deployed to the existing local

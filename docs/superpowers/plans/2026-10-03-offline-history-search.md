@@ -1,4 +1,4 @@
-# Offline handoff and literal-search comparator (NAT-315)
+# Offline handoff and literal-search comparator
 
 ## Authorized scope and completion contract
 
@@ -140,6 +140,6 @@ Production code is unchanged. The test now uses:
 The request-side deep fixture was already malformed (3,000 `[`, 1,000 `]`) and stays portable.
 Local results, no installs: 28 focused, 97 benchmark and 20 evaluation tests pass on Python
 3.9.6, 3.11.15, 3.12.14 and 3.13.15. On 3.14.7 the focused and benchmark suites pass; one
-pre-existing evaluation test outside NAT-315 (`test_resumption_eval`, `24:00:00` timestamp
+pre-existing evaluation test outside the offline search comparison (`test_resumption_eval`, `24:00:00` timestamp
 accepted by the newer runtime) fails. `scripts/evaluation` is unchanged since the base commit and
 is not in this slice's ownership.

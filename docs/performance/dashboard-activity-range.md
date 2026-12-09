@@ -1,6 +1,6 @@
 # Dashboard Activity Range
 
-NAT-624 avoids scanning historical events for the SQLite dashboard's recent-activity chart.
+The activity query avoids scanning historical events for the SQLite dashboard's recent-activity chart.
 The other dashboard counts and the PostgreSQL query are unchanged.
 
 ## Change

@@ -1,6 +1,6 @@
 # Keep human-only session pickers consistent
 
-NAT-225 acceptance audit reproduced sticky My turns → Browse fetching an unfiltered session list,
+The human-turn filter acceptance audit reproduced sticky My turns → Browse fetching an unfiltered session list,
 selecting the newest machine-only session and displaying an empty reader despite an older human
 aside. The actual human-only sessions API already returned the correct list. Reproduction used
 only synthetic HTTP captures and a disposable packaged app; no live corpus was copied or queried.

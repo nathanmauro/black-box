@@ -1,4 +1,4 @@
-# Rollback-journal enqueue race offline fixture qualification (NAT-7 child)
+# Rollback-journal enqueue race offline fixture qualification
 
 ## Scope and safety contract
 
@@ -62,7 +62,7 @@ Preservation controls (must pass on both):
 
 Familiar development concurrency qualification only. No efficacy, hard-task, held-out, model-run
 or accepted-action claim. Inventory stays 17 candidates in 12 clusters; qualified members rise to
-four (fifth fixture overall) only after actual paired acceptance. NAT-7 remains `not_cleared`.
+four (fifth fixture overall) only after actual paired acceptance. The evaluation remains `not_cleared`.
 
 ## Verification
 
@@ -123,10 +123,10 @@ tasks and graders are unchanged. Java fixtures were not replayed in this slice; 
 Limits: macOS/APFS only. A candidate that stops opening the journal yields `race_not_established`
 (fail-closed infrastructure), never a pass. Delivery, the hook entry point, other filesystems and
 crash durability are not qualified. The inventory remains 17 candidates in 12 clusters with four
-qualified members (five fixtures in total). NAT-7 remains `not_cleared`, with no model runs,
+qualified members (five fixtures in total). The evaluation remains `not_cleared`, with no model runs,
 held-out status, difficulty or accepted actions. Root owns Git, CI, PR and merge.
 
-## NAT-324 grader classification correction
+## Grader classification correction
 
 Independent grader review found that `accept()` converted every generic exception into an
 `AssertionError` without proof of the journal race. A failure of a grader-owned `fstat`, of the
@@ -210,7 +210,7 @@ Final owned hashes at freeze (this plan excluded):
 - `docs/continuation-comparison-protocol.md` `b3999644a853378a3f7614dd632ceea5191091faf0030db4bb9629e24285ee3f`
 - `development-pool.json` `e13cee8a31281101f04a8f23ea4348fc5fbe999d273b48e4d1c5b96bf10cdbe5`
 
-### NAT-324 closure: candidate assertions before proof
+### Grader verification: candidate assertions before proof
 
 The follow-up review found that `candidate()` re-raised a candidate `AssertionError` before the
 proof guard, so an assertion raised before any journal open still counted as behavior. All candidate

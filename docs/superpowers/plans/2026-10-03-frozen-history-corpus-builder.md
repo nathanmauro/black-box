@@ -1,4 +1,4 @@
-# Frozen SQLite snapshot to history text corpus (NAT-325)
+# Frozen SQLite snapshot to history text corpus
 
 ## Contract
 
@@ -238,4 +238,4 @@ start loopback test servers; the authorized isolated rerun passed. Neither requi
 
 See the machine-neutral [qualification report](../../evaluation-results/2026-10-03-frozen-corpus-builder-qualification.json)
 for source, fixture, runner and packaged-JAR hashes. No authentic history was staged and no model
-comparison or NAT-7 gate was cleared.
+comparison or evaluation gate was cleared.

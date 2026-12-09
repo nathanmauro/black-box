@@ -165,7 +165,7 @@ session_meld_inputs (
 The metadata JSON can store selected event IDs, evidence pointers, bundle character counts,
 degradation notes, and source prompt/bundle hashes. The schema should avoid storing full
 duplicate raw session transcripts in metadata. `POST /api/melds` accepts a metadata JSON object
-with null values at any depth. As amended by NAT-307, new saves apply configured ingestion redaction
+with null values at any depth. As amended by meld redaction, new saves apply configured ingestion redaction
 before persistence and return the accepted sanitized values through save/read/list responses.
 Ordinary metadata types, nulls and order are retained; default secret-named members replace their
 entire value, and enabled redaction applies Unicode-safe clipping at the 50,000 UTF-16 scalar scan

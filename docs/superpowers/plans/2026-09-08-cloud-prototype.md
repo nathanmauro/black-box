@@ -144,7 +144,7 @@ to a shared product. That correction supersedes the original single-host target.
   streams, database reachability, durable redeployment and CloudFormation support.
 - Linear preview/publish CLI passes 24 offline end-to-end tests. Three current,
   source-backed actions have been reviewed. A new Linear project awaits a separate
-  approval following automatic review; three selected team issues (NAT-5, NAT-6, NAT-7) are now published and read back; exact repeat returned already-published for all three without another create.
+  approval following automatic review; three selected team issues are now published and read back; exact repeat returned already-published for all three without another create.
 - A reusable prototype/SDLC skill has been installed and exercised through native
   Codex discovery. The separate AgentCore task produced a verified in8 investigation
   and local fixture proof; no AgentCore model execution has occurred.

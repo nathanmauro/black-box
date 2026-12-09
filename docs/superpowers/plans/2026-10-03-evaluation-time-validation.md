@@ -2,7 +2,7 @@
 
 ## Scope
 
-NAT-318 fixes the resumption evaluation timestamp preflight only. `instant_epoch` in
+Timestamp validation fixes the resumption evaluation timestamp preflight only. `instant_epoch` in
 `scripts/evaluation/resumption_eval.py` must refuse invalid calendar/clock fields identically on
 Python 3.9 through 3.14. Offset checks, exact `Decimal` nanoseconds, original timestamp strings,
 cutoff semantics, lookback, known-event selection, scoring and the usefulness gate are unchanged.

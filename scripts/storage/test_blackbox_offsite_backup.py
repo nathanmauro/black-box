@@ -53,7 +53,7 @@ class OffsiteBackupTest(unittest.TestCase):
         self.passphrase.chmod(0o600)
 
         self.blackbox = self.root / "sba-agentic.db"
-        self.jobs = self.root / "jobs.sqlite3"
+        self.jobs = self.root / "secondary.sqlite3"
 
     def cli(self, *args, success=True):
         result = subprocess.run(
@@ -295,25 +295,25 @@ class OffsiteBackupTest(unittest.TestCase):
             db.executemany("INSERT INTO jobs(title) VALUES (?)", [("job",)] * 7)
             db.commit()
 
-        data = self.backup(databases={"blackbox": self.blackbox, "jobscout": self.jobs})
+        data = self.backup(databases={"blackbox": self.blackbox, "additional": self.jobs})
 
-        self.assertEqual([entry["label"] for entry in data["databases"]], ["blackbox", "jobscout"])
+        self.assertEqual([entry["label"] for entry in data["databases"]], ["blackbox", "additional"])
         self.assertEqual({entry["restore_test"] for entry in data["databases"]}, {"verified"})
-        self.assertEqual(self.manifest_body(label="jobscout")["database"]["tables"], {"jobs": 7})
-        self.assertEqual(self.restore(self.manifest("jobscout"), "--execute")["total_rows"], 7)
+        self.assertEqual(self.manifest_body(label="additional")["database"]["tables"], {"jobs": 7})
+        self.assertEqual(self.restore(self.manifest("additional"), "--execute")["total_rows"], 7)
 
     def test_a_failed_database_names_itself_and_keeps_earlier_ones(self):
         self.seed_wal(self.blackbox)
 
         data = self.backup(
-            databases={"blackbox": self.blackbox, "jobscout": self.jobs}, success=False
+            databases={"blackbox": self.blackbox, "additional": self.jobs}, success=False
         )
 
         self.assertEqual(data["error"], "invalid_sqlite_source")
-        self.assertEqual(data["database"], "jobscout")
+        self.assertEqual(data["database"], "additional")
         self.assertEqual(data["completed"], ["blackbox"])
         self.assertTrue(self.manifest().exists())
-        self.assertEqual(list(self.offsite.glob("jobscout-*")), [])
+        self.assertEqual(list(self.offsite.glob("additional-*")), [])
         self.assertEqual(list(self.local.glob(".*")), [])
 
     def test_tampered_archive_is_rejected_before_decryption(self):
@@ -675,14 +675,14 @@ class OffsiteBackupTest(unittest.TestCase):
             db.commit()
 
         data = self.backup(
-            databases={"blackbox": self.root / "missing.db", "jobscout": self.jobs},
+            databases={"blackbox": self.root / "missing.db", "additional": self.jobs},
             success=False,
         )
 
         self.assertEqual(data["database"], "blackbox")
-        self.assertEqual(data["completed"], ["jobscout"])
+        self.assertEqual(data["completed"], ["additional"])
         self.assertEqual(data["failures"], [{"database": "blackbox", "error": data["error"]}])
-        self.assertTrue(self.manifest(label="jobscout").exists())
+        self.assertTrue(self.manifest(label="additional").exists())
         self.assertEqual(list(self.offsite.glob("blackbox-*")), [])
 
     def test_local_directory_inside_the_offsite_directory_is_refused(self):
@@ -737,16 +737,16 @@ class NightlyScriptTest(unittest.TestCase):
 
         bindir = self.root / "bin"
         bindir.mkdir()
-        todo = bindir / "todo"
-        todo.write_text('#!/bin/sh\nprintf \'%s\\n\' "$*" >>"$ALERT_LOG"\n')
-        todo.chmod(0o700)
+        notifier = bindir / "notify"
+        notifier.write_text('#!/bin/sh\nprintf \'%s\\n\' "$*" >>"$ALERT_LOG"\n')
+        notifier.chmod(0o700)
 
         self.passphrase = self.root / "passphrase"
         self.passphrase.write_text("fixture-passphrase-not-a-real-secret\n")
         self.passphrase.chmod(0o600)
 
         self.databases = {}
-        for name in ("sba-agentic.db", "jobs.sqlite3"):
+        for name in ("sba-agentic.db", "secondary.sqlite3"):
             path = self.root / name
             db = sqlite3.connect(path)
             db.execute("PRAGMA journal_mode=WAL")
@@ -762,13 +762,15 @@ class NightlyScriptTest(unittest.TestCase):
             HOME=str(self.root / "home"),
             PATH=str(bindir) + os.pathsep + os.environ["PATH"],
             ALERT_LOG=str(self.alerts),
+            SBA_BACKUP_FAILURE_HOOK=str(notifier),
+            SBA_BACKUP_REMOTE_DIR=str(self.drive / "archives"),
             SBA_BACKUP_SOURCE=str(self.databases["sba-agentic.db"]),
-            SBA_BACKUP_JOBS_SOURCE=str(self.databases["jobs.sqlite3"]),
+            SBA_BACKUP_EXTRA_SOURCE=str(self.databases["secondary.sqlite3"]),
             SBA_BACKUP_LOCAL_DIR=str(self.root / "local"),
             SBA_BACKUP_DRIVE_ROOT=str(self.drive),
             SBA_BACKUP_PASSPHRASE_FILE=str(self.passphrase),
         )
-        self.remote = self.drive / "Data" / "Backups" / "black-box"
+        self.remote = self.drive / "archives"
 
     def run_script(self, **env):
         return subprocess.run(
@@ -787,10 +789,10 @@ class NightlyScriptTest(unittest.TestCase):
         summary = json.loads(result.stdout.strip().splitlines()[-1].split(" done ", 1)[1])
         self.assertEqual(
             [(entry["label"], entry["restore_test"]) for entry in summary["databases"]],
-            [("blackbox-nightly", "verified"), ("jobscout-nightly", "verified")],
+            [("blackbox-nightly", "verified"), ("additional-nightly", "verified")],
         )
         self.assertEqual(len(list(self.remote.glob("blackbox-nightly-*.enc"))), 1)
-        self.assertEqual(len(list(self.remote.glob("jobscout-nightly-*.enc"))), 1)
+        self.assertEqual(len(list(self.remote.glob("additional-nightly-*.enc"))), 1)
         self.assertEqual(len(list(self.remote.glob("*.manifest.json"))), 2)
         for archive in self.remote.glob("*.enc"):
             self.assertNotIn(MARKER.encode(), archive.read_bytes())
@@ -806,12 +808,28 @@ class NightlyScriptTest(unittest.TestCase):
         self.assertFalse((self.root / "absent").exists())
         self.assertEqual(list(self.drive.iterdir()), [])
 
-    def test_empty_jobs_source_skips_job_scout(self):
-        result = self.run_script(SBA_BACKUP_JOBS_SOURCE="")
+    def test_private_config_supplies_a_custom_secondary_label(self):
+        config = self.root / "backup.env"
+        config.write_text("SBA_BACKUP_EXTRA_LABEL=fixture-data\n")
+        result = self.run_script(SBA_BACKUP_CONFIG=str(config), SBA_BACKUP_DRY_RUN="1")
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        plan = json.loads(result.stdout.split(" dry run ", 1)[1])
+        self.assertEqual([db["label"] for db in plan["databases"]], ["blackbox-nightly", "fixture-data"])
+
+    def test_explicit_missing_config_fails_before_backup(self):
+        result = self.run_script(SBA_BACKUP_CONFIG=str(self.root / "missing.env"))
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("backup_config_missing", result.stderr)
+        self.assertFalse(self.remote.exists())
+
+    def test_empty_extra_source_skips_optional_database(self):
+        result = self.run_script(SBA_BACKUP_EXTRA_SOURCE="")
 
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(len(list(self.remote.glob("blackbox-nightly-*.enc"))), 1)
-        self.assertEqual(list(self.remote.glob("jobscout-nightly-*")), [])
+        self.assertEqual(list(self.remote.glob("additional-nightly-*")), [])
 
     def test_failure_alerts_with_a_stable_code_only(self):
         self.passphrase.unlink()
@@ -820,7 +838,7 @@ class NightlyScriptTest(unittest.TestCase):
 
         self.assertEqual(result.returncode, 1)
         alert = self.alerts.read_text()
-        self.assertIn("notify --route alerts Black Box nightly backup failed:", alert)
+        self.assertIn("Black Box nightly backup failed:", alert)
         self.assertIn("passphrase_file_missing", alert)
         self.assertNotIn(str(self.root), alert)
         self.assertEqual(list(self.remote.glob("*")), [])

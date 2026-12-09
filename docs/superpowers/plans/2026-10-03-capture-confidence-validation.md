@@ -2,7 +2,7 @@
 
 ## Scope and evidence
 
-NAT-159's original required-field/no-write/Handoff acceptance is already met and remains separate.
+The capture contract's original required-field/no-write/Handoff acceptance is already met and remains separate.
 A disposable real HTTP/MCP probe confirmed Decision and Projection confidence -0.1 and 1.1 were
 accepted and persisted despite their documented 0..1 meaning. Reject supplied non-finite/out-of-range
 confidence before persistence, with a field-specific message; keep omission/null and 0/1 valid.
@@ -47,6 +47,6 @@ added that would inadvertently validate an intentionally discarded Projection pa
 Codex worker /root/continuity_backend leaves five owned paths uncommitted on
 codex/capture-confidence-validation for the coordinator's independent review and authorized Git
 finish. The new HTTP context closes and its temporary SQLite database is removed. No provider,
-private configuration, live service/database, deployment, Git or Linear state was changed. NAT-159's
+private configuration, live service/database, deployment, Git or Linear state was changed. The capture contract's
 original required-field acceptance remains separate from this confidence correction. Existing stored
 captures are not rewritten, and generic event-ingest metadata remains outside this structured API rule.

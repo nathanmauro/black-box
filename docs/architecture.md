@@ -147,7 +147,7 @@ The hook bridge continues deriving Claude subagent session identities from the p
 and agent ID. `SubagentLinkListener` turns recorded subagent events into `spawned` links; the
 recording module remains independent of lineage.
 
-The board retirement (internal tracker issue NAT-243) removed task/spec REST endpoints, workflow MCP tools, task-specific DAG reads, and the
+The board retirement removed task/spec REST endpoints, workflow MCP tools, task-specific DAG reads, and the
 runner. Historical Handoff events remain ordinary recallable captures. See
 [retirement and upgrade notes](board-retirement.md) for schema and client migration boundaries.
 

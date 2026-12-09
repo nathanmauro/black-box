@@ -3,7 +3,7 @@
 > **Historical development paths:** workstation paths in this record describe the original
 > development context. Use your own checkout and the [current documentation](../../../README.md) for setup.
 
-> Historical archive — the task board and runner were retired by NAT-243 on 2026-10-02. This document preserves the earlier design and verification record; its commands, APIs, paths, and implementation instructions are no longer current. See [retirement and upgrade notes](../../../board-retirement.md).
+> Historical archive — the task board and runner were retired on 2026-10-02. This document preserves the earlier design and verification record; its commands, APIs, paths, and implementation instructions are no longer current. See [retirement and upgrade notes](../../../board-retirement.md).
 
 Date: 2026-07-15
 Status: approved for build
@@ -44,7 +44,7 @@ A story is a spec whose body is markdown with YAML frontmatter carrying machine 
 ```yaml
 ---
 story: v1
-repo: /Users/nathan/Developer/proj/<name>   # absolute path to target checkout
+repo: /Users/example/projects/<name>   # absolute path to target checkout
 mode: full_auto                              # full_auto | sdlc (sdlc reserved)
 verify: "mvn test"                           # optional; gate derives if absent
 push: true                                   # story intent; runner config can veto
@@ -137,7 +137,7 @@ task is cancelled. (A "revise & resubmit" prefill on blocked cards is a stretch 
   ],
   "notify": "terminal-notifier -title 'Black Box' -message {msg}",
   "repos": [
-    {"path": "/Users/nathan/Developer/proj/sba-agentic", "push": true, "auto_merge": true,
+    {"path": "/Users/example/projects/sba-agentic", "push": true, "auto_merge": true,
      "verify": "mvn test", "danger": ""}
   ]
 }
@@ -251,7 +251,7 @@ non-goal.
   scheme already leave room).
 - MCP tools for annotations/links/DAG; auth; multi-node; priority aging; automatic
   follow-up story creation; Claude-hook subagent lineage capture (stretch);
-  replacing the cockpit codex-fleet (it gains its own FULL_AUTO mode separately).
+  replacing external agent orchestration.
 
 ## Slices
 

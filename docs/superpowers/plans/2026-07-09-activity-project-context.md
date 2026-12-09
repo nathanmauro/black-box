@@ -656,17 +656,17 @@ import {
 const projects: ProjectSummary[] = [
   {
     projectKey: "sba-key",
-    canonicalKey: "/Users/nathan/Developer/proj/sba-agentic",
-    label: "~/Developer/proj/sba-agentic",
+    canonicalKey: "/Users/example/projects/sba-agentic",
+    label: "~/projects/sba-agentic",
     sessionCount: 4,
     eventCount: 120,
     savedMeldCount: 0,
     lastSeenAt: "2026-07-08T20:00:00Z",
   },
   {
-    projectKey: "cockpit-key",
-    canonicalKey: "/Users/nathan/Developer/proj/cockpit",
-    label: "~/Developer/proj/cockpit",
+    projectKey: "console-key",
+    canonicalKey: "/Users/example/projects/console",
+    label: "~/projects/console",
     sessionCount: 2,
     eventCount: 40,
     savedMeldCount: 0,
@@ -678,16 +678,16 @@ describe("project helpers", () => {
   it("derives short names and searchable text", () => {
     expect(projectShortName(projects[0])).toBe("sba-agentic");
     expect(projectSearchText(projects[0])).toContain("sba-agentic");
-    expect(projectSearchText(projects[0])).toContain("/users/nathan/developer/proj/sba-agentic");
+    expect(projectSearchText(projects[0])).toContain("/users/example/projects/sba-agentic");
   });
 
   it("ranks recent fuzzy matches by short name and path", () => {
     expect(rankProjects(projects, "sba").map((p) => p.projectKey)).toEqual(["sba-key"]);
-    expect(rankProjects(projects, "proj").map((p) => p.projectKey)).toEqual(["cockpit-key", "sba-key"]);
+    expect(rankProjects(projects, "proj").map((p) => p.projectKey)).toEqual(["console-key", "sba-key"]);
   });
 
   it("matches sessions by canonical project path", () => {
-    const session = { cwd: "/Users/nathan/Developer/proj/sba-agentic/" } as AgentSession;
+    const session = { cwd: "/Users/example/projects/sba-agentic/" } as AgentSession;
     expect(projectMatchesSession(projects[0], session)).toBe(true);
     expect(projectMatchesSession(projects[1], session)).toBe(false);
   });
@@ -802,17 +802,17 @@ import ProjectPicker from "./ProjectPicker";
 const projects: ProjectSummary[] = [
   {
     projectKey: "sba-key",
-    canonicalKey: "/Users/nathan/Developer/proj/sba-agentic",
-    label: "~/Developer/proj/sba-agentic",
+    canonicalKey: "/Users/example/projects/sba-agentic",
+    label: "~/projects/sba-agentic",
     sessionCount: 4,
     eventCount: 120,
     savedMeldCount: 0,
     lastSeenAt: "2026-07-08T20:00:00Z",
   },
   {
-    projectKey: "cockpit-key",
-    canonicalKey: "/Users/nathan/Developer/proj/cockpit",
-    label: "~/Developer/proj/cockpit",
+    projectKey: "console-key",
+    canonicalKey: "/Users/example/projects/console",
+    label: "~/projects/console",
     sessionCount: 2,
     eventCount: 40,
     savedMeldCount: 0,
@@ -830,7 +830,7 @@ describe("ProjectPicker", () => {
 
     const listbox = screen.getByRole("listbox", { name: "Project results" });
     expect(within(listbox).getByText("sba-agentic")).toBeInTheDocument();
-    expect(within(listbox).getByText("~/Developer/proj/sba-agentic")).toBeInTheDocument();
+    expect(within(listbox).getByText("~/projects/sba-agentic")).toBeInTheDocument();
 
     fireEvent.click(within(listbox).getByRole("option", { name: /sba-agentic/ }));
     expect(onSelect).toHaveBeenCalledWith("sba-key");
@@ -1036,17 +1036,17 @@ Mock `getProjects`:
 getProjects: vi.fn(async () => [
   {
     projectKey: "sba-key",
-    canonicalKey: "/Users/nathan/Developer/proj/sba-agentic",
-    label: "~/Developer/proj/sba-agentic",
+    canonicalKey: "/Users/example/projects/sba-agentic",
+    label: "~/projects/sba-agentic",
     sessionCount: 1,
     eventCount: 4,
     savedMeldCount: 0,
     lastSeenAt: "2026-06-22T20:10:00Z",
   },
   {
-    projectKey: "cockpit-key",
-    canonicalKey: "/Users/nathan/Developer/proj/cockpit",
-    label: "~/Developer/proj/cockpit",
+    projectKey: "console-key",
+    canonicalKey: "/Users/example/projects/console",
+    label: "~/projects/console",
     sessionCount: 1,
     eventCount: 8,
     savedMeldCount: 0,
@@ -1259,8 +1259,8 @@ render(() => (
   <StreamPage
     project={{
       projectKey: "sba-key",
-      canonicalKey: "/Users/nathan/Developer/proj/sba-agentic",
-      label: "~/Developer/proj/sba-agentic",
+      canonicalKey: "/Users/example/projects/sba-agentic",
+      label: "~/projects/sba-agentic",
       sessionCount: 1,
       eventCount: 1,
       savedMeldCount: 0,
@@ -1270,7 +1270,7 @@ render(() => (
 await screen.findByRole("link", { name: /Make stream default/ });
 expect(getEventFeed).toHaveBeenCalledWith({
   limit: 100,
-  q: "project:/Users/nathan/Developer/proj/sba-agentic",
+  q: "project:/Users/example/projects/sba-agentic",
   meaningful: true,
 });
 ```
@@ -1283,8 +1283,8 @@ it("passes selected project as a hidden search facet", async () => {
     <SearchPage
       project={{
         projectKey: "sba-key",
-        canonicalKey: "/Users/nathan/Developer/proj/sba-agentic",
-        label: "~/Developer/proj/sba-agentic",
+        canonicalKey: "/Users/example/projects/sba-agentic",
+        label: "~/projects/sba-agentic",
         sessionCount: 1,
         eventCount: 1,
         savedMeldCount: 0,
@@ -1294,7 +1294,7 @@ it("passes selected project as a hidden search facet", async () => {
   fireEvent.input(screen.getByLabelText("Search query"), { target: { value: "kind:Decision" } });
   fireEvent.click(screen.getByRole("button", { name: "Search" }));
   await waitFor(() =>
-    expect(search).toHaveBeenLastCalledWith("kind:Decision project:/Users/nathan/Developer/proj/sba-agentic", 120),
+    expect(search).toHaveBeenLastCalledWith("kind:Decision project:/Users/example/projects/sba-agentic", 120),
   );
 });
 ```
@@ -1346,8 +1346,8 @@ it("uses a flat session rail scoped to the selected project", async () => {
     <SessionsPage
       project={{
         projectKey: "sba-key",
-        canonicalKey: "/Users/nathan/Developer/proj/sba-agentic",
-        label: "~/Developer/proj/sba-agentic",
+        canonicalKey: "/Users/example/projects/sba-agentic",
+        label: "~/projects/sba-agentic",
         sessionCount: 1,
         eventCount: 4,
         savedMeldCount: 0,
@@ -1358,7 +1358,7 @@ it("uses a flat session rail scoped to the selected project", async () => {
 
   const rail = document.querySelector(".session-list-pane") as HTMLElement;
   expect(await within(rail).findByText("Focused session")).toBeInTheDocument();
-  expect(within(rail).queryByText("Cockpit cleanup")).not.toBeInTheDocument();
+  expect(within(rail).queryByText("Console cleanup")).not.toBeInTheDocument();
   expect(rail.querySelector(".session-group")).not.toBeInTheDocument();
 });
 ```
@@ -1665,7 +1665,7 @@ FINAL_SHA="$(git rev-parse HEAD)"
 jq -n \
   --arg source "codex" \
   --arg clientSessionId "${CODEX_THREAD_ID:-manual-codex-session}" \
-  --arg repo "/Users/nathan/Developer/proj/sba-agentic" \
+  --arg repo "/Users/example/projects/sba-agentic" \
   --arg toAgent "future-codex" \
   --arg contextSummary "Activity project context implementation completed at ${FINAL_SHA}. Verification run: mvn test; cd frontend && npm run test; cd frontend && npm run build; git diff --check; live browser proof against localhost:8766 after deploy-local. Nothing pushed by this handoff step." \
   --arg nextAction "Review the verified implementation in the browser and decide whether to push or open a PR." \

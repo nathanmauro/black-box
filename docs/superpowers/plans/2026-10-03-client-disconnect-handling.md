@@ -2,7 +2,7 @@
 
 ## Scope
 
-NAT-328 changes `ApiExceptionHandler` only. A client that closes the socket mid-response, such as
+Client disconnect handling changes `ApiExceptionHandler` only. A client that closes the socket mid-response, such as
 a companion popup closed during a `font/woff2` download, raised Tomcat's `ClientAbortException`.
 The generic handler logged it at ERROR and returned the JSON `ApiError` under the preset font
 content type, so the converter failed again with `HttpMessageNotWritableException`. The existing

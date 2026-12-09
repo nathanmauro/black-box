@@ -1,7 +1,7 @@
 # Stream Query Composition
 
-Date: 2026-10-15. Branch: `claude/stream-next`. Linear: NAT-369. Companion slice: project
-continuation prompts (NAT-370, branch `claude/continuation-prompts`).
+Date: 2026-10-15. Branch: `claude/stream-next`. Companion slice: project
+continuation prompts (branch `claude/continuation-prompts`).
 
 ## Goal
 

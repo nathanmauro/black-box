@@ -1,4 +1,4 @@
-# NAT-306: bounded saved-braid discovery for agents
+# Bounded saved-braid discovery for agents
 
 ## Contract
 

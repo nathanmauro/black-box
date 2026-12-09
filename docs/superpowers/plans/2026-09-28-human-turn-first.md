@@ -1,7 +1,6 @@
 # Human turn first
 
 **Status:** built and verified on branch `claude/human-turn-first`, not merged or deployed.
-Linear: NAT-225.
 
 **Origin:** hunting for a forgotten one-line aside across every transcript showed that Black Box
 leads with the wrong thing. Session titles such as `<system-reminder>`, `claude RawText`, and

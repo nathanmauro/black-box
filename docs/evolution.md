@@ -1,6 +1,6 @@
 # How Black Box evolved
 
-> Current boundary (2026-10-02): NAT-243 retired the task board and runner after extracting the retained lineage module. Board/runner references below describe historical behavior; their designs now live in the [retired archive](history/retired-board/README.md). See [upgrade notes](board-retirement.md).
+> Current boundary (2026-10-02): The October update retired the task board and runner after extracting the retained lineage module. Board/runner references below describe historical behavior; their designs now live in the [retired archive](history/retired-board/README.md). See [upgrade notes](board-retirement.md).
 
 This is a curated history through `1833e07` (2026-09-17), not a roadmap. The dated designs and
 implementation plans under [docs/superpowers](superpowers/) are the primary sources. They preserve

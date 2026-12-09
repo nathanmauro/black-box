@@ -18,7 +18,7 @@ local-only: commit it, deploy it to `:8766`, and do not push or open a PR.
 The closest live user path was reproduced on `:8766` before implementation:
 
 - a real `Read` event for
-  `/Users/nathan/Developer/proj/opensource/t3code/packages/client-runtime/src/authorization/service.ts`
+  `/Users/example/projects/opensource/t3code/packages/client-runtime/src/authorization/service.ts`
   renders an expanded headline button;
 - invoking the real click handler writes that raw absolute path to the clipboard;
 - it sends no request, opens no editor, changes no URL, and reports no success or failure;
@@ -31,7 +31,7 @@ must stay untouched until the final deploy.
 ## Safety contract
 
 The existing `/api/projects` response is an observational catalog, not an authorization list. The
-live catalog has 234 groups and includes `/`, `/Users/nathan`, and `__no_project__`; a naive
+live catalog has 234 groups and includes `/`, `/Users/example`, and `__no_project__`; a naive
 longest-prefix match would authorize nearly every absolute path on the machine.
 
 This slice therefore adds a **code-scope projection** of the existing catalog. A scope is eligible
@@ -75,7 +75,7 @@ target from an event or browser request.
    defines no browser transport. A plain browser cannot safely reveal through `file://`; the narrow
    endpoint reuses the same `CodeReference` resolver and a fixed `/usr/bin/open -R` argv.
 4. **Use the direct Cursor application CLI by default.** The spec's
-   `/Users/nathan/.local/bin/cursor` is a PATH-scanning shim. The live launchd service has only
+   `/Users/example/.local/bin/cursor` is a PATH-scanning shim. The live launchd service has only
    `/usr/bin:/bin:/usr/sbin:/sbin`, so that shim exits with “No Cursor IDE installation found.”
    The verified production default is
    `/Applications/Cursor.app/Contents/Resources/app/bin/code`.
@@ -373,7 +373,7 @@ Live closeout on `:8766`:
 - deployed launchd PID `27496`; `/api/status` healthy with Elasticsearch and local AI reachable;
 - served `index-XHqOdHft.js` and `index-D-8V2GB4.css`;
 - exposed 188 eligible code scopes, including the exact T3 Code checkout key and excluding `/`,
-  `/Users/nathan`, and `__no_project__`;
+  `/Users/example`, and `__no_project__`;
 - returned typed `409 project_unresolved`, `403 outside_project_root` for traversal and absolute
   input, and `404 file_missing`, without changing Cursor PID `12766` or Finder PID `645`;
 - the real Stream action for

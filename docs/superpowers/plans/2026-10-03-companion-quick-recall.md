@@ -94,5 +94,5 @@ private storage and the owned project symlink were removed. Port 8766 retained i
 The private driver did not inspect the installed database.
 
 Closing a browser popup during a static download also reproduced an existing server-side
-client-disconnect error cascade. It is tracked separately as NAT-328; these UI changes do not
+client-disconnect error cascade. It is tracked separately; these UI changes do not
 change the API exception handler. No installed app, global shortcut or provider configuration changed.

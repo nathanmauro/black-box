@@ -1,6 +1,6 @@
 # Honest numeric tool previews
 
-NAT-310 makes numeric precision loss visible in generic Browse tool Input/Result previews and
+Tool previews now show numeric precision loss in generic Browse tool Input/Result previews and
 provides lazy access to the exact captured payload, including small payloads. Keep existing parser
 return values, specialized presenters, canonical storage and transcript identity behavior unchanged.
 
@@ -21,7 +21,7 @@ return values, specialized presenters, canonical storage and transcript identity
   actual HTTP, read both canonical Input/Result strings back exactly, and failed because Browse
   offered no Original input disclosure. A prior isolated EventRow fixture confirmed that the
   visible integer had rounded from `9007199254740993` to `9007199254740992`.
-- The shared scanner retains NAT-308's numeric identity policy; a missing numeric token now fails
+- The shared scanner preserves exact numeric identity; a missing numeric token now fails
   conservatively, and negative zero is separately reported for display only. Transcript identity
   still uses a 32,768-character bound. Preview diagnostics use 131,072 UTF-16 code units per
   successfully decoded layer, without expanding powers of ten or unbounded exponent arithmetic.
@@ -33,7 +33,7 @@ return values, specialized presenters, canonical storage and transcript identity
   verification passed 794 tests across 62 files. Lint/format/TypeScript checks passed with the
   existing 68 warnings and no rule exemptions.
 - Nine packaged journeys passed together with zero retries: new desktop/narrow keyboard Original
-  access for Input and Result, direct and double encoding, safe-number controls, NAT-308 search and
+  access for Input and Result, direct and double encoding, safe-number controls, transcript identity search and
   pagination, and saved-braid linked-source navigation. Event API readback confirmed captured
   strings stayed unchanged. The normal frontend and packaged Maven builds regenerated assets.
 - Desktop and 390px screenshots were inspected: warning text and original controls stay contained;

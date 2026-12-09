@@ -1,6 +1,6 @@
 # Retired task board and runner
 
-These specifications and implementation plans are historical evidence. NAT-243 removed the
+These specifications and implementation plans are historical evidence. The board retirement removed the
 unused board, task/spec queue, and runner after extracting session lineage into its own module.
 Do not follow these documents as current setup or implementation instructions.
 
