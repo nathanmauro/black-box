@@ -203,8 +203,10 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
     }
 
     @Tool(
-            description = "Recall ranked structured intent as short headlines with event IDs and live broadcasts. "
-                    + "Pass an event ID as repoOrTopic with its kind for details, or use detail=full.")
+            description =
+                    "Recall ranked structured intent as short headlines with event IDs and live broadcasts. Pass ids"
+                            + " from recall or search to fetch exact canonical text. Use detail=full for ranked structured"
+                            + " fields.")
     public Object recallContext(
             @ToolParam(
                             required = false,
@@ -233,8 +235,8 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
             @ToolParam(
                             required = false,
                             description =
-                                    "Explicit full-detail text budget, minimum 500 characters. "
-                                            + "Full detail defaults to 24000 characters. The index fits 2400 serialized UTF-8 bytes.")
+                                    "Explicit full-detail text budget, minimum 500 characters. Full detail defaults to"
+                                            + " 24000 characters. The index fits 2400 serialized UTF-8 bytes.")
                     Integer maxChars,
             @ToolParam(
                             required = false,
@@ -269,7 +271,22 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
                                     + " false.")
                     Boolean includeSuperseded,
             @ToolParam(required = false, description = "index (default) or full structured items.") String detail,
+            @ToolParam(
+                            required = false,
+                            description =
+                                    "Fetch one to five exact event IDs in request order. Use without ranking filters."
+                                            + " Returns canonical text within 6000 serialized bytes.")
+                    List<String> ids,
             ToolContext toolContext) {
+        if (ids != null) {
+            if (java.util.stream.Stream.of(
+                            repoOrTopic, withinHours, kinds, limit, maxChars, project, query, includeSuperseded, detail)
+                    .anyMatch(java.util.Objects::nonNull)) {
+                throw new IllegalArgumentException("Use ids without ranking filters, detail or maxChars.");
+            }
+
+            return RecallFetch.load(recordingCatalog, ids);
+        }
         boolean full = fullDetail(detail) || detail == null && (maxChars != null || isEventId(repoOrTopic));
         if (!full && maxChars != null) {
             throw new IllegalArgumentException("maxChars applies to full detail.");

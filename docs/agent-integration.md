@@ -516,6 +516,10 @@ use a result's Browse link to open its exact source event.
 | REST `POST /api/continuations/synthesize` | Off by default; at most one loopback local-model call per request, 512 output tokens, 4,000-character reply, validated citations                    |
 
 The default MCP index retains rank, event and session IDs, decision lineage and live broadcasts.
+Pass `{"ids":["<event-id>","<other-id>"]}` to the same tool for the canonical recorded text.
+Fetch accepts up to five IDs from recall or search and returns up to 6,000 serialized UTF-8 bytes.
+It preserves first-requested order, lists missing IDs, and marks clipped text. An exact fetch
+also works for an older event outside the ranking window.
 Use `detail=full` to return the structured fields. Requests supplying the legacy `maxChars` or
 an exact UUID in `repoOrTopic` retain the detailed view. An explicit `detail=index` selects the
 index for an ID query. The REST recall response keeps its existing shape.

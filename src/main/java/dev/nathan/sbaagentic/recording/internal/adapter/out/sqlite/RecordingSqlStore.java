@@ -16,6 +16,7 @@ import dev.nathan.sbaagentic.recording.EventFacetCounts;
 import dev.nathan.sbaagentic.recording.EventFeedItem;
 import dev.nathan.sbaagentic.recording.EventFeedResponse;
 import dev.nathan.sbaagentic.recording.EventIngestRequest;
+import dev.nathan.sbaagentic.recording.EventTextExcerpt;
 import dev.nathan.sbaagentic.recording.EventTypes;
 import dev.nathan.sbaagentic.recording.HumanTurns;
 import dev.nathan.sbaagentic.recording.RecordingCatalog;
@@ -477,6 +478,53 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
         }
 
         return Map.copyOf(headers);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<String, EventTextExcerpt> eventTextExcerpts(List<String> ids, int maxCodePoints) {
+        if (ids.isEmpty()) {
+
+            return Map.of();
+        }
+        if (ids.size() > 5 || maxCodePoints < 1 || maxCodePoints > 6001) {
+            throw new IllegalArgumentException("Event excerpt request exceeds the read limit.");
+        }
+        String placeholders = String.join(", ", Collections.nCopies(ids.size(), "?"));
+        List<Object> parameters = new ArrayList<>();
+        // SQLite text substr stops at an embedded NUL. A bounded blob slice keeps the suffix,
+        // and casting back lets SQLite use this database's own text encoding.
+        String prefix = postgres ? "substr(text, 1, ?)" : "CAST(substr(CAST(text AS BLOB), 1, ?) AS TEXT)";
+        parameters.add(postgres ? maxCodePoints : maxCodePoints * 4);
+        parameters.addAll(ids);
+        var rows = jdbcTemplate.query(
+                """
+                SELECT id, session_id, source, event_type, observed_at, %s AS excerpt
+                  FROM agent_events WHERE id IN (%s)
+                """.formatted(prefix, placeholders),
+                (row, n) -> new EventTextExcerpt(
+                        row.getString("id"),
+                        row.getString("session_id"),
+                        row.getString("source"),
+                        row.getString("event_type"),
+                        row.getString("observed_at"),
+                        limitCodePoints(row.getString("excerpt"), maxCodePoints)),
+                parameters.toArray());
+        Map<String, EventTextExcerpt> byId = new HashMap<>();
+        for (EventTextExcerpt row : rows) {
+            byId.put(row.eventId(), row);
+        }
+
+        return byId;
+    }
+
+    private static String limitCodePoints(String value, int max) {
+        if (value == null || value.length() <= max || value.codePointCount(0, value.length()) <= max) {
+
+            return value;
+        }
+
+        return value.substring(0, value.offsetByCodePoints(0, max));
     }
 
     public Optional<AgentEvent> findEventById(String id) {

@@ -292,7 +292,8 @@ class DatabaseRestoreContractTest {
                 null,
                 eventId);
         sql.update(
-                "INSERT INTO event_judgments(event_id,session_id,beat_id,judge,model,version,answers_json,judged_at) VALUES (?,?,?,?,?,?,?,?)",
+                "INSERT INTO event_judgments(event_id,session_id,beat_id,judge,model,version,answers_json,judged_at)"
+                        + " VALUES (?,?,?,?,?,?,?,?)",
                 eventId,
                 parent,
                 "fixture-beat",
@@ -302,7 +303,8 @@ class DatabaseRestoreContractTest {
                 " { \"salience\" : 0.75 } ",
                 stamp);
         sql.update(
-                "INSERT INTO memory_embeddings(target_kind,target_id,model,dimensions,vector,content_hash,embedded_at) VALUES (?,?,?,?,?,?,?)",
+                "INSERT INTO memory_embeddings(target_kind,target_id,model,dimensions,vector,content_hash,embedded_at)"
+                        + " VALUES (?,?,?,?,?,?,?)",
                 "event",
                 eventId,
                 "fixture-model",
@@ -311,7 +313,8 @@ class DatabaseRestoreContractTest {
                 "fixture-content-hash",
                 stamp);
         sql.update(
-                "INSERT INTO memory_embeddings(target_kind,target_id,model,dimensions,vector,content_hash,embedded_at) VALUES (?,?,?,?,?,?,?)",
+                "INSERT INTO memory_embeddings(target_kind,target_id,model,dimensions,vector,content_hash,embedded_at)"
+                        + " VALUES (?,?,?,?,?,?,?)",
                 "session_summary",
                 parent,
                 "fixture-model",
@@ -328,7 +331,8 @@ class DatabaseRestoreContractTest {
         sql.update("INSERT INTO task_events VALUES (?,?,?)", "legacy-transition", "legacy-task", null);
         sql.update("UPDATE session_links SET task_id=?", "legacy-task");
         sql.execute(
-                "CREATE TABLE fixture_archive (id TEXT PRIMARY KEY, note TEXT, empty_text TEXT, number_value INTEGER, raw_bytes "
+                "CREATE TABLE fixture_archive (id TEXT PRIMARY KEY, note TEXT, empty_text TEXT, number_value INTEGER,"
+                        + " raw_bytes "
                         + (app.database.postgres() ? "BYTEA" : "BLOB") + ", observed_at TEXT)");
         sql.update(
                 "INSERT INTO fixture_archive VALUES (?,?,?,?,?,?)",
@@ -404,8 +408,10 @@ class DatabaseRestoreContractTest {
                                 .path("supersededByEventId")
                                 .asText())
                         .isEqualTo(fixture.replacement());
-                JsonNode discovery =
-                        app.call("searchContext", Map.of("query", "session:" + fixture.parent() + " evidence"));
+                // Verify all restored matches, including the source beyond the short discovery page.
+                JsonNode discovery = app.call(
+                        "searchContext",
+                        Map.of("query", "session:" + fixture.parent() + " evidence", "limit", 10, "maxBytes", 24000));
                 assertThat(find(discovery.path("items"), "eventId", fixture.eventId())
                                 .path("sourceReference")
                                 .path("eventPath")
@@ -494,7 +500,8 @@ class DatabaseRestoreContractTest {
         assertThat(queryScalar(connection, "SELECT complete FROM search_index_state WHERE id='event_fts_backfill'"))
                 .isEqualTo("1");
         try (var statement = connection.prepareStatement(
-                "SELECT count(*) FROM event_fts JOIN agent_events e ON e.rowid=event_fts.rowid WHERE event_fts MATCH 'restore' AND e.id=?")) {
+                "SELECT count(*) FROM event_fts JOIN agent_events e ON e.rowid=event_fts.rowid WHERE event_fts MATCH"
+                        + " 'restore' AND e.id=?")) {
             statement.setString(1, eventId);
             try (ResultSet result = statement.executeQuery()) {
                 assertThat(result.next()).isTrue();
@@ -505,7 +512,8 @@ class DatabaseRestoreContractTest {
 
     private static URI checkedPostgresUri(String url) {
         String error =
-                "PostgreSQL restore fixtures require an explicit host/database URL without query, fragment or user information";
+                "PostgreSQL restore fixtures require an explicit host/database URL without query, fragment or user"
+                        + " information";
         URI uri;
         try {
             if (url == null || !url.startsWith("jdbc:postgresql://")) throw new IllegalArgumentException();
@@ -618,8 +626,9 @@ class DatabaseRestoreContractTest {
             values.put(name, new Table(columns, data));
         }
         String objects = database.postgres()
-                ? "SELECT 'relation',relname,relkind::text,CASE WHEN relkind='v' THEN pg_get_viewdef(c.oid,true) WHEN relkind='i' THEN pg_get_indexdef(c.oid) ELSE '' END "
-                        + "FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='"
+                ? "SELECT 'relation',relname,relkind::text,CASE WHEN relkind='v' THEN pg_get_viewdef(c.oid,true) WHEN"
+                        + " relkind='i' THEN pg_get_indexdef(c.oid) ELSE '' END FROM pg_class c JOIN pg_namespace n ON"
+                        + " n.oid=c.relnamespace WHERE n.nspname='"
                         + database.schema()
                         + "' UNION ALL SELECT 'constraint',conname,contype::text,pg_get_constraintdef(c.oid,true) "
                         + "FROM pg_constraint c JOIN pg_namespace n ON n.oid=c.connamespace WHERE n.nspname='"
