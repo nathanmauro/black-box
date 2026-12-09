@@ -207,6 +207,10 @@ class WireContractFixtureTest {
             }
             updates.put(type, objectMapper.treeToValue(fixture, recordClasses().get(type)));
         }
+        var handoff = (com.fasterxml.jackson.databind.node.ObjectNode)
+                records.path("CaptureHandoffRequest").deepCopy();
+        handoff.put("branch", "topic/fixture");
+        updates.put("CaptureHandoffRequest", objectMapper.treeToValue(handoff, CaptureHandoffRequest.class));
         var evidence = new EvidenceView(
                 "event-2",
                 "session-1",
