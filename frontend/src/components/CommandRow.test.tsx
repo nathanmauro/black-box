@@ -1,3 +1,4 @@
+import { createSignal } from "solid-js";
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentEvent } from "../lib/api";
@@ -20,9 +21,16 @@ const event: AgentEvent = {
 function show(receipt?: Record<string, unknown>, fields: Partial<AgentEvent> = {}) {
   const result = { ...event, ...fields, metadata: receipt ? { commandReceipt: receipt } : {} };
 
-  return render(() => (
-    <CommandRow row={{ id: "pre", source: { ...event, id: "pre" }, command: "pwd", result }} />
-  ));
+  return render(() => {
+    const [expanded, setExpanded] = createSignal(false);
+    return (
+      <CommandRow
+        row={{ id: "pre", source: { ...event, id: "pre" }, command: "pwd", result }}
+        expanded={expanded()}
+        onToggle={() => setExpanded((value) => !value)}
+      />
+    );
+  });
 }
 
 describe("command output receipts", () => {

@@ -15,7 +15,7 @@ import {
   untrack,
 } from "solid-js";
 import CommandRow from "../components/CommandRow";
-import { sessionCommands } from "../lib/sessionCommands";
+import { sessionCommands, type SessionCommand } from "../lib/sessionCommands";
 import VirtualReaderList, { type ReaderScroll } from "../components/VirtualReaderList";
 import ConversationNavigator, {
   type ConversationNavigatorTurn,
@@ -72,6 +72,9 @@ type PromptTurn = {
   events: AgentEvent[];
 };
 
+type ReaderMode = "turns" | "commands";
+type ReaderAnchor = { id: string; top: number };
+type ReadingPositions = Partial<Record<ReaderMode, ReaderAnchor>>;
 type ReaderGroup = {
   id: string;
   turnId: string;
@@ -141,10 +144,18 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
   let timelinePane!: HTMLDivElement;
   const [virtualScroll, setVirtualScroll] = createSignal<ReaderScroll>();
   const [visibleTurn, setVisibleTurn] = createSignal("");
-  const [readerMode, setReaderMode] = createSignal<"turns" | "commands">("turns");
+  const [readerMode, setReaderMode] = createSignal<ReaderMode>("turns");
+  const [expandedCommands, setExpandedCommands] = createSignal(new Set<string>());
+  const [pendingSearchRestore, setPendingSearchRestore] = createSignal<{
+    anchor: ReaderAnchor;
+    mode: ReaderMode;
+    interaction: number;
+  }>();
   const commandsMode = () => readerMode() === "commands";
-  let readingPositions: Partial<Record<"turns" | "commands", { id: string; top: number }>> = {};
-  function switchReaderMode(mode: "turns" | "commands") {
+  let readingPositions: ReadingPositions = {};
+  let positionsBeforeSearch: ReadingPositions | undefined;
+
+  function switchReaderMode(mode: ReaderMode) {
     if (mode === readerMode()) return;
     interruptAnchorRestore();
     readingPositions[readerMode()] =
@@ -592,7 +603,11 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
     const nextSessionId = selectedId();
     if (searchSessionId && nextSessionId !== searchSessionId) {
       setReaderMode("turns");
+      interruptAnchorRestore();
       readingPositions = {};
+      positionsBeforeSearch = undefined;
+      setPendingSearchRestore(undefined);
+      setExpandedCommands(new Set<string>());
       setTranscriptQuery("");
       setDebouncedTranscriptQuery("");
       setActiveSearchTurnId("");
@@ -716,6 +731,41 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
     } else queueMicrotask(reveal);
   });
 
+  function renderCommand(row: SessionCommand) {
+    // Either half can arrive first as cursor pages and live completions populate a command.
+    const expanded = () =>
+      expandedCommands().has(row.id) ||
+      Boolean(row.result && expandedCommands().has(row.result.id));
+
+    const toggle = () => {
+      const wasExpanded = expanded();
+      const next = new Set(expandedCommands());
+
+      for (const id of [row.id, row.result?.id]) {
+        if (!id) {
+          continue;
+        }
+
+        if (wasExpanded) {
+          next.delete(id);
+        } else {
+          next.add(id);
+        }
+      }
+
+      setExpandedCommands(next);
+    };
+
+    return (
+      <CommandRow
+        row={row}
+        expanded={expanded()}
+        current={activeSearchTurnId() === row.id}
+        onToggle={toggle}
+      />
+    );
+  }
+
   function scrollToTurn(id: string, align: "start" | "center") {
     interruptAnchorRestore();
     const scroll = virtualScroll();
@@ -743,11 +793,51 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
   }
 
   function updateTranscriptQuery(value: string) {
-    readingPositions = {};
+    const mode = readerMode();
+
+    if (value.trim()) {
+      if (!transcriptQuery().trim()) {
+        positionsBeforeSearch = {
+          ...readingPositions,
+          [mode]: (timelinePane && captureReaderAnchor(timelinePane)) || undefined,
+        };
+      }
+
+      readingPositions = {};
+      setPendingSearchRestore(undefined);
+    } else if (positionsBeforeSearch) {
+      readingPositions = positionsBeforeSearch;
+      positionsBeforeSearch = undefined;
+      const anchor = readingPositions[mode];
+
+      if (anchor) {
+        setPendingSearchRestore({ anchor, mode, interaction: readerInteraction });
+      }
+    }
+
     setTranscriptQuery(value);
     setActiveSearchTurnId("");
     setOlderEventsError("");
   }
+
+  createEffect(() => {
+    const initialRestore = pendingSearchRestore();
+
+    if (!initialRestore || readerPending() || transcriptQuery().trim() || transcriptData().query) {
+      return;
+    }
+
+    const active = () =>
+      readerMode() === initialRestore.mode &&
+      !transcriptQuery().trim() &&
+      readerInteraction === initialRestore.interaction;
+
+    setPendingSearchRestore(undefined);
+
+    if (active()) {
+      void restoreReaderAnchor(initialRestore.anchor, active);
+    }
+  });
 
   function moveTranscriptSearch(direction: -1 | 1) {
     const turns = matches();
@@ -768,7 +858,7 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
     });
   }
 
-  async function restoreReaderAnchor(anchor: { id: string; top: number }, active: () => boolean) {
+  async function restoreReaderAnchor(anchor: ReaderAnchor, active: () => boolean) {
     // Measured rows may have very different heights from their estimates. Retain the exact
     // reading line after the virtualizer lays out a prepended page and measures its neighbors.
     const interaction = readerInteraction;
@@ -1287,9 +1377,7 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                                 commands().length > VIRTUAL_READER_THRESHOLD &&
                                 typeof ResizeObserver !== "undefined"
                               }
-                              fallback={
-                                <For each={commands()}>{(row) => <CommandRow row={row} />}</For>
-                              }
+                              fallback={<For each={commands()}>{renderCommand}</For>}
                             >
                               <VirtualReaderList
                                 items={commands()}
@@ -1297,7 +1385,7 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                                 estimate={28}
                                 onReady={(scroll) => setVirtualScroll(() => scroll)}
                               >
-                                {(row) => <CommandRow row={row} />}
+                                {renderCommand}
                               </VirtualReaderList>
                             </Show>
                           </Show>
