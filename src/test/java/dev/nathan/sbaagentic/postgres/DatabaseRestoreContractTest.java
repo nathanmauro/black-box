@@ -3,9 +3,15 @@ package dev.nathan.sbaagentic.postgres;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.spi.ThrowableProxyUtil;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpServer;
 import dev.nathan.sbaagentic.SbaAgenticApplication;
+import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -34,9 +40,11 @@ import java.util.Properties;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.core.env.MapPropertySource;
@@ -67,6 +75,8 @@ class DatabaseRestoreContractTest {
     private static final Path BACKUP =
             Path.of("scripts/storage/blackbox_backup.py").toAbsolutePath();
     private static final String BODY = "Stored full output\n\"quoted\" café 🧭 " + "x".repeat(8_000);
+    private static final String CANARY =
+            "fixtureq" + UUID.randomUUID().toString().replace("-", "");
     private static final String RAW_DECIMAL = "0.100000000000000000000000000000000000100";
     private static final String LEGACY_HOOK = "{\"rawHook\":{\"result\":" + RAW_DECIMAL
             + ",\"error\":false,\"duration_ms\":0,\"tool_use_id\":\"restored-history\"}}";
@@ -85,6 +95,7 @@ class DatabaseRestoreContractTest {
     void sqliteReadOnlyWalBackupRestoresEveryTableAndUsableConsumerState() throws Exception {
         Path directory = temporary.toRealPath();
         Database source = new Database(directory.resolve("source.sqlite"), null);
+        seedEmbeddingFailure(source);
         Fixture fixture;
         // Keep a connection open after stopping the app so committed WAL frames stay separate
         // from the main file. The backup must observe them without checkpointing the source.
@@ -151,6 +162,7 @@ class DatabaseRestoreContractTest {
                 created = true;
             }
             Fixture fixture;
+            seedEmbeddingFailure(database);
             try (App app = new App(database)) {
                 fixture = seed(app);
             }
@@ -205,6 +217,73 @@ class DatabaseRestoreContractTest {
         }
     }
 
+    private void seedEmbeddingFailure(Database database) throws Exception {
+        var requestBody = new AtomicReference<String>();
+        var provider = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        provider.createContext("/", exchange -> {
+            try (exchange) {
+                if ("GET".equals(exchange.getRequestMethod())) {
+                    exchange.sendResponseHeaders(200, -1);
+
+                    return;
+                }
+                requestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                byte[] body = JSON.writeValueAsBytes(Map.of("error", CANARY));
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(503, body.length);
+                exchange.getResponseBody().write(body);
+            }
+        });
+        provider.start();
+        var warnings = new ListAppender<ILoggingEvent>();
+        var logger =
+                (Logger) LoggerFactory.getLogger("dev.nathan.sbaagentic.memory.internal.application.EmbeddingIndexer");
+        try (App app = new App(database, true, provider.getAddress().getPort())) {
+            warnings.start();
+            logger.addAppender(warnings);
+            String id = app.post(
+                            "/api/events",
+                            Map.of(
+                                    "source",
+                                    "manual",
+                                    "clientSessionId",
+                                    "synthetic-failure",
+                                    "cwd",
+                                    "/fixture/failure",
+                                    "eventType",
+                                    "Observation",
+                                    "text",
+                                    "visiblecontrol " + CANARY))
+                    .required("eventId")
+                    .asText();
+            var sql = app.context.getBean(JdbcTemplate.class);
+            org.awaitility.Awaitility.await()
+                    .atMost(Duration.ofSeconds(10))
+                    .until(() -> sql.queryForObject(
+                                    "SELECT count(*) FROM memory_embedding_retries WHERE event_id=? AND attempts=1",
+                                    Integer.class,
+                                    id)
+                            == 1);
+            assertThat(requestBody.get())
+                    .contains("visiblecontrol", "[REDACTED]")
+                    .doesNotContain(CANARY);
+            assertThat(app.get("/api/events/" + id).path("text").asText()).isEqualTo("visiblecontrol [REDACTED]");
+            assertThat(warnings.list)
+                    .anySatisfy(
+                            event -> assertThat(event.getFormattedMessage()).contains("Memory embedding index failed"));
+            assertThat(warnings.list.stream()
+                            .anyMatch(event -> event.getFormattedMessage().contains(CANARY)
+                                    || (event.getThrowableProxy() != null
+                                            && ThrowableProxyUtil.asString(event.getThrowableProxy())
+                                                    .contains(CANARY))))
+                    .isFalse();
+        } finally {
+            logger.detachAppender(warnings);
+            warnings.stop();
+            provider.stop(0);
+        }
+    }
+
     private Fixture seed(App app) throws Exception {
         String repo = "/fixture/restore/" + UUID.randomUUID();
         String alias = repo + "-worktree";
@@ -230,7 +309,7 @@ class DatabaseRestoreContractTest {
                 "observedAt",
                 stamp));
         event.put("toolInput", Map.of("command", "fixture-only", "empty", ""));
-        event.put("toolOutput", Map.of("stdout", BODY));
+        event.put("toolOutput", Map.of("stdout", CANARY + BODY));
         event.put("metadata", Map.of("agentId", "fixture-agent", "captureDigest", "fixture-digest"));
         Map<String, Object> receipt = Map.of("captureId", UUID.randomUUID().toString(), "event", event);
         JsonNode captured = app.post("/api/events/idempotent", receipt);
@@ -262,12 +341,43 @@ class DatabaseRestoreContractTest {
                         "repo",
                         alias,
                         "contextSummary",
-                        "Branch checkpoint",
+                        "Branch checkpoint " + CANARY,
                         "branch",
                         "fixture/recovery",
                         "nextAction",
                         "Verify the restored ledger."));
+        String maskedBranch = app.post(
+                        "/api/handoffs",
+                        Map.of(
+                                "source",
+                                "manual",
+                                "clientSessionId",
+                                "masked-branch",
+                                "repo",
+                                alias,
+                                "contextSummary",
+                                "Branch fixture",
+                                "branch",
+                                "topic/" + CANARY,
+                                "nextAction",
+                                "Hidden branch"))
+                .required("eventId")
+                .asText();
+        assertThat(app.get("/api/events/" + maskedBranch)
+                        .path("metadata")
+                        .path("branch")
+                        .asText())
+                .isEqualTo("topic/[REDACTED]");
+        assertThat(app.context
+                        .getBean(JdbcTemplate.class)
+                        .queryForObject(
+                                "SELECT count(*) FROM branch_handoffs WHERE event_id=?", Integer.class, maskedBranch))
+                .isZero();
         byte[] archive = app.archive(eventId, 200);
+        Map<String, Object> expectedArchive = new LinkedHashMap<>();
+        expectedArchive.put("toolOutput", Map.of("stdout", "[REDACTED]" + BODY));
+        expectedArchive.put("message", "restore evidence");
+        assertThat(archive).isEqualTo(JSON.writeValueAsString(expectedArchive).getBytes(StandardCharsets.UTF_8));
         String sha = java.util.HexFormat.of()
                 .formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(archive));
         var command = app.get("/api/events/" + eventId).path("metadata").path("commandReceipt");
@@ -432,6 +542,9 @@ class DatabaseRestoreContractTest {
                                 .asText())
                         .contains("next Verify the restored ledger.");
                 assertThat(app.get("/api/events/" + fixture.eventId())).isEqualTo(fixture.fullEvent());
+                var canarySearch = app.call("searchContext", Map.of("query", CANARY));
+                assertThat(canarySearch.path("status").asText()).isEqualTo("ok");
+                assertThat(canarySearch.required("items").size()).isZero();
                 assertThat(app.get("/api/events/" + fixture.eventId())
                                 .path("toolInputJson")
                                 .asText())
@@ -596,6 +709,13 @@ class DatabaseRestoreContractTest {
     }
 
     private void assertFixtureCoverage(Manifest manifest) throws Exception {
+        String encoded = HexFormat.of().formatHex(CANARY.getBytes(StandardCharsets.UTF_8));
+        manifest.tables()
+                .forEach((table, data) -> assertThat(
+                                data.rows().stream().anyMatch(row -> row.contains(CANARY) || row.contains(encoded)))
+                        .as("configured canary present in %s", table)
+                        .isFalse());
+        assertThat(manifest.tables().get("memory_embedding_retries").rows()).hasSize(1);
         assertThat(manifest.tables().keySet())
                 .containsAll(CANONICAL)
                 .contains("specs", "tasks", "task_events", "fixture_archive");
@@ -609,6 +729,13 @@ class DatabaseRestoreContractTest {
     }
 
     private static void assertSqliteFts(Connection connection, Manifest before, String eventId) throws Exception {
+        try (var search = connection.prepareStatement("SELECT count(*) FROM event_fts WHERE event_fts MATCH ?")) {
+            search.setString(1, CANARY);
+            try (var result = search.executeQuery()) {
+                assertThat(result.next()).isTrue();
+                assertThat(result.getInt(1)).isZero();
+            }
+        }
         assertThat(before.tables().keySet()).contains("event_fts", "search_index_state");
         assertThat(queryScalar(connection, "SELECT complete FROM search_index_state WHERE id='event_fts_backfill'"))
                 .isEqualTo("1");
@@ -890,6 +1017,10 @@ class DatabaseRestoreContractTest {
         }
 
         App(Database database, boolean retainNewOutputs) {
+            this(database, retainNewOutputs, 0);
+        }
+
+        App(Database database, boolean retainNewOutputs, int providerPort) {
             this.database = database;
             Map<String, Object> properties = new LinkedHashMap<>();
             properties.put(
@@ -912,7 +1043,11 @@ class DatabaseRestoreContractTest {
             properties.put("sba.local-ai.enabled", "false");
             properties.put("sba.summary.backend", "local");
             properties.put("sba.elasticsearch.enabled", "false");
-            properties.put("sba.memory.embedding.enabled", "false");
+            properties.put("sba.judge.api-key", CANARY);
+            properties.put("sba.memory.embedding.enabled", providerPort > 0);
+            if (providerPort > 0) {
+                properties.put("sba.memory.embedding.base-url", "http://127.0.0.1:" + providerPort);
+            }
             properties.put("sba.memory.vector.sqlite-vec-path", "");
             properties.put("sba.ask.embedding-enabled", "false");
             properties.put("sba.storage.retire-workflow", "false");

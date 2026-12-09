@@ -228,17 +228,17 @@ Set the following variables in the environment or a private shell configuration 
 reads `$HOME/.config/blackbox/nightly-backup.env` if present. Set `SBA_BACKUP_CONFIG` to use a
 different file. Restrict write access to your account because the shell sources this file.
 
-| Variable | Value |
-| --- | --- |
-| `SBA_BACKUP_SOURCE` | Black Box SQLite path. Defaults to `~/.local/share/sba-agentic/sba-agentic.db`. |
-| `SBA_BACKUP_LOCAL_DIR` | Local staging and retention directory. Defaults to `~/.local/share/sba-agentic/backups/nightly`. |
-| `SBA_BACKUP_REMOTE_DIR` | Required offsite directory. |
-| `SBA_BACKUP_DRIVE_ROOT` | Directory that must already exist. Defaults to the offsite directory. |
-| `SBA_BACKUP_PASSPHRASE_FILE` | Required path to the private passphrase file. |
-| `SBA_BACKUP_EXTRA_SOURCE` / `SBA_BACKUP_EXTRA_LABEL` | Optional second SQLite path and archive label. The label defaults to `additional-nightly`. |
-| `SBA_BACKUP_KEEP_REMOTE` / `SBA_BACKUP_KEEP_LOCAL` | Retained verified sets per database. Defaults to 3 and 1. |
-| `SBA_BACKUP_FAILURE_HOOK` | Optional executable that accepts one error message as its argument. |
-| `SBA_BACKUP_DRY_RUN` | Set to `1` to print the plan without taking a snapshot. |
+| Variable                                             | Value                                                                                            |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `SBA_BACKUP_SOURCE`                                  | Black Box SQLite path. Defaults to `~/.local/share/sba-agentic/sba-agentic.db`.                  |
+| `SBA_BACKUP_LOCAL_DIR`                               | Local staging and retention directory. Defaults to `~/.local/share/sba-agentic/backups/nightly`. |
+| `SBA_BACKUP_REMOTE_DIR`                              | Required offsite directory.                                                                      |
+| `SBA_BACKUP_DRIVE_ROOT`                              | Directory that must already exist. Defaults to the offsite directory.                            |
+| `SBA_BACKUP_PASSPHRASE_FILE`                         | Required path to the private passphrase file.                                                    |
+| `SBA_BACKUP_EXTRA_SOURCE` / `SBA_BACKUP_EXTRA_LABEL` | Optional second SQLite path and archive label. The label defaults to `additional-nightly`.       |
+| `SBA_BACKUP_KEEP_REMOTE` / `SBA_BACKUP_KEEP_LOCAL`   | Retained verified sets per database. Defaults to 3 and 1.                                        |
+| `SBA_BACKUP_FAILURE_HOOK`                            | Optional executable that accepts one error message as its argument.                              |
+| `SBA_BACKUP_DRY_RUN`                                 | Set to `1` to print the plan without taking a snapshot.                                          |
 
 Verify the configured paths before scheduling the command:
 
@@ -298,6 +298,13 @@ original evidence until measured capture completeness and the owner's accepted l
 that separate decision.
 
 ## Verification
+
+The native restore tests use a synthetic configured secret in a full command payload, a
+branch-qualified handoff and an embedding provider failure. They verify the redacted
+download and its SHA-256, the populated branch and retry tables, restored capture/search,
+and SQLite FTS. The provider runs on loopback and receives the redacted document.
+Native snapshots preserve historical data verbatim. Captures written before masking was
+enabled and backups already containing those values still require their own retention decisions.
 
 The Python suite invokes the actual CLI against temporary SQLite databases and fake PostgreSQL
 executables:
