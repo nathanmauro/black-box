@@ -96,3 +96,35 @@ Twenty-one were complete and 127 were clipped. For the historical IDs, 64/64 wer
 including 25 complete and 39 clipped. These counts overlap across arms and prompts. The measured
 tool JSON respected the 2,400/6,000 byte limits, while populated cases exceeded the 600/1,500
 token targets. No model, external judge, production ranking, or embedding configuration changed.
+
+## Follow-up after enforcing the compact token limits
+
+The receipt-enabled baseline exceeded the discovery target on 27/30 populated indexes and
+the fetch target on 28/30 populated fetches. After enforcing the limits, all 148 ranked
+recency identifiers remained available. All 148 fetched records matched their source,
+including 12 complete texts and 136 marked prefixes. Historical fetches preserved all 64
+references, including 20 complete texts and 44 prefixes. Both original full-prompt queries
+still returned zero hits. The quality judgments above therefore remain the same.
+
+| Complete tool result         | Calls | Maximum UTF-8 bytes | Maximum o200k tokens | Over target |
+| ---------------------------- | ----: | ------------------: | -------------------: | ----------: |
+| Recency control index        |    30 |               1,672 |                  566 |           0 |
+| Recency control fetch        |    30 |               5,744 |                1,469 |           0 |
+| Historical eligible ID fetch |    21 |               5,851 |                1,466 |           0 |
+
+These maxima include the actual receipt from this replay. Restarting rotates its signing key
+and can vary its token count. The final wire budget check includes that variation.
+
+JTokkit 1.1.0 already shipped in the application archive. Its MIT-licensed dependency JAR is
+3,246,331 bytes, including 1,694,468 compressed bytes for the 3,613,922-byte o200k vocabulary.
+The pre-change and post-change dependency JARs were byte-identical. The first dense synthetic
+index in a packaged JVM took 204 ms. A separate paired benchmark after warmup measured a
+28.1 MiB increase in retained heap over the byte-only baseline. Over 30 calls per route,
+median index latency went from 0.74 to 2.00 ms and median fetch latency from 0.75 to 3.63 ms.
+[Upstream license](https://github.com/knuddelsgmbh/jtokkit/blob/main/LICENSE)
+
+With networking denied at the OS level and an empty home directory, a packaged JVM returned
+all five synthetic references in 562 index tokens and 1,437 fetch tokens. Removing only the
+bundled vocabulary from a disposable copy exercised the conservative UTF-8 bound. Its index
+retained two references in 578 bytes, and an explicit fetch returned all five in 1,421 bytes.
+Neither run created files in its home directory.

@@ -117,8 +117,9 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
     }
 
     @Tool(
-            description = "List recent session IDs with short title and first human turn excerpts. "
-                    + "Pass a returned id to read that session, or detail=full for the full session list.")
+            description =
+                    "List recent session IDs with title and first human turn excerpts within 600 o200k_base tokens. "
+                            + "Pass a returned id to read that session, or detail=full for the full session list.")
     public List<?> recentSessions(
             @ToolParam(required = false, description = "Maximum sessions to return, default 3, maximum 50.")
                     Integer limit,
@@ -142,7 +143,21 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
         List<AgentSession> sessions = recordingCatalog.recentSessions(
                 limit == null ? 3 : clampLimit(limit), false, Boolean.TRUE.equals(humanOnly));
 
-        return full ? sessions : sessions.stream().map(SessionIndexEntry::of).toList();
+        if (full) {
+
+            return sessions;
+        }
+        var entries = sessions.stream().map(SessionIndexEntry::of).toList();
+
+        return McpTokenBudget.fitRanked(
+                        entries,
+                        220,
+                        SessionIndexEntry::withAllowance,
+                        rows -> McpTokenBudget.fits(
+                                org.springframework.ai.util.json.JsonParser.toJson(rows),
+                                Integer.MAX_VALUE,
+                                McpTokenBudget.INDEX))
+                .orElseThrow();
     }
 
     private static boolean fullDetail(String detail) {
@@ -163,6 +178,17 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
             String firstHumanTurn,
             java.time.Instant lastSeenAt,
             long eventCount) {
+        SessionIndexEntry withAllowance(int allowance) {
+
+            return new SessionIndexEntry(
+                    id,
+                    source,
+                    McpTokenBudget.excerpt(title, allowance),
+                    McpTokenBudget.excerpt(firstHumanTurn, allowance),
+                    lastSeenAt,
+                    eventCount);
+        }
+
         static SessionIndexEntry of(AgentSession session) {
             return new SessionIndexEntry(
                     session.id(),
@@ -193,7 +219,7 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
 
     @Tool(
             description =
-                    "Recall ranked structured intent as short headlines with event IDs and live broadcasts. Pass ids"
+                    "Recall ranked intent within 600 o200k_base tokens, including event IDs and live broadcasts. Pass ids"
                             + " from recall or search to fetch exact canonical text. Use detail=full for ranked structured"
                             + " fields.")
     public Object recallContext(
@@ -264,7 +290,7 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
                             required = false,
                             description =
                                     "Fetch one to five exact event IDs in request order. Use without ranking filters."
-                                            + " Returns canonical text within 6000 serialized bytes.")
+                                            + " Returns canonical text within 6000 serialized bytes and 1500 o200k_base tokens.")
                     List<String> ids,
             @ToolParam(
                             required = false,
@@ -279,7 +305,12 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
                 throw new IllegalArgumentException("Use ids without ranking filters, detail or maxChars.");
             }
 
-            return readReceipts.reply(List.of("fetch", ids), RecallFetch.load(recordingCatalog, ids), ifUnchanged);
+            return readReceipts.boundedReply(
+                    List.of("fetch", ids),
+                    RecallFetch.load(recordingCatalog, ids),
+                    ifUnchanged,
+                    RecallFetch.MAX_BYTES,
+                    McpTokenBudget.FETCH);
         }
         boolean full = fullDetail(detail) || detail == null && (maxChars != null || isEventId(repoOrTopic));
         if (full && ifUnchanged != null) {
@@ -309,7 +340,8 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
         var selector =
                 Arrays.asList("index", repoOrTopic, withinHours, kinds, requested, project, query, includeSuperseded);
 
-        return readReceipts.reply(selector, RecallIndex.of(result), ifUnchanged);
+        return readReceipts.boundedReply(
+                selector, RecallIndex.of(result), ifUnchanged, RecallIndex.MAX_BYTES, McpTokenBudget.INDEX);
     }
 
     private static boolean isEventId(String scope) {

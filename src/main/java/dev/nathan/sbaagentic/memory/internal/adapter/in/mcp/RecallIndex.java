@@ -46,38 +46,76 @@ record RecallIndex(
             truncated |= !Objects.equals(message, notice.message());
         }
         int omitted = result.broadcastsOmitted() + result.broadcasts().size() - notices.size();
+        RecallIndex header = new RecallIndex(
+                scope,
+                result.withinHours(),
+                result.kinds(),
+                0,
+                List.of(),
+                result.mode(),
+                truncated,
+                List.copyOf(notices),
+                omitted);
+        while (!header.fits() && !header.broadcasts.isEmpty()) {
+            header = header.withHitsAndNotices(List.of(), header.broadcasts.subList(0, header.broadcasts.size() - 1));
+        }
+        if (!header.fits()) {
+            throw new IllegalArgumentException("The recall scope and filters exceed the compact index budget.");
+        }
+        if (result.items().isEmpty()) {
+
+            return header;
+        }
+
         List<Hit> hits = new ArrayList<>();
         for (RecalledItem item : result.items()) {
             Hit hit = Hit.from(item);
             hits.add(hit);
-            RecallIndex candidate = new RecallIndex(
-                    scope,
-                    result.withinHours(),
-                    result.kinds(),
-                    hits.size(),
-                    hits,
-                    result.mode(),
-                    false,
-                    notices,
-                    omitted);
-            if (wireBytes(candidate) > MAX_BYTES - ReadReceipts.WIRE_RESERVE) {
-                hits.removeLast();
-                truncated = true;
-                break;
-            }
             truncated |= !Objects.equals(hit.headline(), item.headline());
         }
-
-        return new RecallIndex(
+        RecallIndex index = new RecallIndex(
                 scope,
                 result.withinHours(),
                 result.kinds(),
                 hits.size(),
                 List.copyOf(hits),
                 result.mode(),
-                truncated,
-                List.copyOf(notices),
-                omitted);
+                header.truncated || truncated,
+                header.broadcasts,
+                header.broadcastsOmitted);
+        if (index.fits()) {
+
+            return index;
+        }
+
+        // Keep ordered references and decision lineage before allocating space to headline text.
+        var selected = McpTokenBudget.fitRanked(
+                        index.items,
+                        240,
+                        Hit::withHeadline,
+                        rows -> index.withHitsAndNotices(rows, index.broadcasts).fits())
+                .orElseThrow();
+
+        return index.withHitsAndNotices(selected, index.broadcasts);
+    }
+
+    private boolean fits() {
+
+        return McpTokenBudget.fitsReceiptBody(this, MAX_BYTES, McpTokenBudget.INDEX);
+    }
+
+    private RecallIndex withHitsAndNotices(List<Hit> hits, List<RecalledBroadcast> notices) {
+
+        return new RecallIndex(
+                scope,
+                withinHours,
+                kinds,
+                hits.size(),
+                hits,
+                mode,
+                true,
+                notices,
+                broadcastsOmitted + broadcasts.size() - notices.size());
     }
 
     static int wireBytes(Object result) {
@@ -95,6 +133,19 @@ record RecallIndex(
             Double score,
             String supersedesEventId,
             String supersededByEventId) {
+        Hit withHeadline(int allowance) {
+
+            return new Hit(
+                    eventId,
+                    sessionId,
+                    kind,
+                    observedAt,
+                    McpTokenBudget.excerpt(headline, allowance),
+                    score,
+                    supersedesEventId,
+                    supersededByEventId);
+        }
+
         static Hit from(RecalledItem item) {
 
             return new Hit(

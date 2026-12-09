@@ -308,7 +308,8 @@ surfaces return the same JSON shape; they leave existing raw search, event reads
 { "query": "backend kind:Handoff until:2026-08-18", "limit": 10, "maxBytes": 24000 }
 ```
 
-MCP defaults to three hits and 2,400 bytes. HTTP defaults to ten hits and 24,000 bytes.
+MCP defaults to three hits, 2,400 bytes and 600 o200k_base tokens. HTTP defaults to ten hits
+and 24,000 bytes.
 Both accept a limit of 1–50 and a `maxBytes` budget of 2,048–64,000. The budget
 bounds the complete serialized application JSON in UTF-8, including escaped
 strings and metadata; HTTP headers and MCP framing add bytes. This differs from recall's text-field
@@ -553,18 +554,29 @@ scope links retain their legacy matching behavior.
 An event ID still obeys the time/kind filters and uses matching rather than bypassing them;
 use a result's Browse link to open its exact source event.
 
-| Layer                                     | Defaults and bounds                                                                                                                                 |
-| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Optional SessionStart hook                | 720 hours (30 days), 3 Decisions/Handoffs, 4,000-character context block                                                                            |
-| MCP `recallContext`                       | 168 hours, Decisions/Handoffs, 3 indexed hits within 2,400 serialized bytes. Full detail defaults to 10 items and 24,000 text characters.           |
-| REST `GET /api/continuations`             | 8,760 hours (range 1–8,760), up to 3 prompts (range 1–3) from the newest 50 Handoffs and 50 current Decisions; each prompt at most 6,000 characters |
-| REST `POST /api/continuations/synthesize` | Off by default; at most one loopback local-model call per request, 512 output tokens, 4,000-character reply, validated citations                    |
+| Layer                                     | Defaults and bounds                                                                                                                                                 |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Optional SessionStart hook                | 720 hours (30 days), 3 Decisions/Handoffs, 4,000-character context block                                                                                            |
+| MCP `recallContext`                       | 168 hours, Decisions/Handoffs, 3 indexed hits within 2,400 serialized bytes and 600 o200k_base tokens. Full detail defaults to 10 items and 24,000 text characters. |
+| REST `GET /api/continuations`             | 8,760 hours (range 1–8,760), up to 3 prompts (range 1–3) from the newest 50 Handoffs and 50 current Decisions; each prompt at most 6,000 characters                 |
+| REST `POST /api/continuations/synthesize` | Off by default; at most one loopback local-model call per request, 512 output tokens, 4,000-character reply, validated citations                                    |
 
 The default MCP index retains rank, event and session IDs, decision lineage and live broadcasts.
 Pass `{"ids":["<event-id>","<other-id>"]}` to the same tool for the canonical recorded text.
-Fetch accepts up to five IDs from recall or search and returns up to 6,000 serialized UTF-8 bytes.
+Fetch accepts up to five IDs from recall or search. Its reply fits 6,000 serialized UTF-8 bytes
+and 1,500 o200k_base tokens, including the read receipt.
 It preserves first-requested order, lists missing IDs, and marks clipped text. An exact fetch
 also works for an older event outside the ranking window.
+
+The 600-token discovery budget also applies to `recentSessions` indexes and default
+`searchContext` results. Earlier ranks and source references take priority over excerpts.
+A query/filter envelope that exceeds the compact search budget returns `invalid_request`.
+An explicit search `maxBytes` above 2,400 opts into its requested byte budget. Full session
+lookup by ID and explicit structured recall detail keep their existing contracts. These limits
+measure the local tokenizer's count of the application JSON. Small replies use UTF-8 byte
+length as a conservative token bound. If the bundled vocabulary cannot load, the same
+bound applies to every reply and may fit fewer references or shorter excerpts. Transport
+framing and client wrappers add their own overhead.
 
 Index and exact-fetch replies include a short-lived `receipt` within their byte budget. To
 repeat a request, include its receipt as `ifUnchanged`. For 60 seconds, an identical selection
