@@ -27,6 +27,31 @@ The four payload columns were 71.1% smaller than the historical columns across b
 Total database growth averaged 8,856 bytes per sampled post-tool event. This workload alone
 does not establish the 2 GB per million events storage target.
 
+## What occupies the remaining space
+
+The following totals combine both receipt databases. Payload bytes count the UTF-8 bytes in
+the four event columns above. SQLite page overhead and secondary indexes are accounted for
+separately. Each event belongs to exactly one row. The first row uses the stored receipt
+marker, so it also includes supported shell aliases.
+
+| Captured event group | Events | Payload bytes | Tool output bytes |
+| --- | ---: | ---: | ---: |
+| Command receipts | 1,624 | 4,983,337 | 2,101,081 |
+| File reads | 184 | 1,711,051 | 1,472,359 |
+| File changes | 160 | 1,915,258 | 1,144,941 |
+| Other MCP tools | 132 | 1,157,483 | 979,018 |
+| Other tools | 379 | 1,809,397 | 847,894 |
+| Total | 2,479 | 11,576,526 | 6,545,293 |
+
+Non-receipt outputs occupied 4,444,212 bytes. Even excluding all of those output bytes from
+the arithmetic leaves 2,877 payload bytes per event, before SQLite pages, indexes, or FTS.
+A shell output cap alone cannot reach 2,000 bytes per event on this mix.
+
+Across both files, event-table pages grew by 14,065,664 bytes and FTS pages grew by
+4,952,064 bytes. Together they account for 86.6% of the 21,954,560-byte database growth.
+These page counts include space used by SQLite's record format and unused space within
+allocated pages. Adding them to the payload column totals would double-count stored data.
+
 ## Measurement method
 
 The closed source contained 685,173 events. The two samples selected positive SQLite rowids
