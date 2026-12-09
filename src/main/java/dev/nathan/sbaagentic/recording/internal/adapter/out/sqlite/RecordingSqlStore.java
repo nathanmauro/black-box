@@ -35,11 +35,13 @@ import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -939,38 +941,46 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
             return EventFacetCounts.skipped("backfill");
         }
         try {
-            // Without counted-field include lists every per-field WHERE is identical, so all four
-            // group-bys plus the total can share one scan (the meaningful predicate makes each
-            // scan ~250ms on the live corpus — paying it once instead of four times matters).
-            // With includes set, drop-own-field makes the predicates genuinely differ per field.
             if (!postgres && !humanOnly && facets.matchesAllRows()) {
                 return wholeCorpusCounts(meaningfulOnly && !facets.includeAll());
             }
-            if (!hasCountedIncludes(facets)) {
-                return onePassCounts(facets, meaningfulOnly, humanOnly, projectScopes);
+            var includes = EnumSet.noneOf(Field.class);
+            for (Field field : List.of(Field.SOURCE, Field.KIND, Field.TOOL, Field.PROJECT)) {
+                if (!facets.values(field).isEmpty()) {
+                    includes.add(field);
+                }
             }
-            Long total = queryTotal(facets, meaningfulOnly, humanOnly, projectScopes);
+            if (includes.isEmpty()) {
+                return onePassCounts(facets, meaningfulOnly, humanOnly, projectScopes, includes);
+            }
+            // Only an included field needs its own predicate. The others share the total's filter.
+            // PostgreSQL benefits from independent plans on broad filters.
+            EventFacetCounts shared = !postgres && includes.size() <= 2
+                    ? onePassCounts(facets, meaningfulOnly, humanOnly, projectScopes, includes)
+                    : null;
+            Long total = shared == null ? queryTotal(facets, meaningfulOnly, humanOnly, projectScopes) : shared.total();
+            var source = shared == null || includes.contains(Field.SOURCE)
+                    ? groupCounts(facets, meaningfulOnly, humanOnly, projectScopes, Field.SOURCE, "e.source", null)
+                    : shared.fields().source();
+            var kind = shared == null || includes.contains(Field.KIND)
+                    ? groupCounts(facets, meaningfulOnly, humanOnly, projectScopes, Field.KIND, "e.event_type", null)
+                    : shared.fields().kind();
+            var tool = shared == null || includes.contains(Field.TOOL)
+                    ? groupCounts(
+                            facets,
+                            meaningfulOnly,
+                            humanOnly,
+                            projectScopes,
+                            Field.TOOL,
+                            "e.tool_name",
+                            "e.tool_name IS NOT NULL")
+                    : shared.fields().tool();
+            var project = shared == null || includes.contains(Field.PROJECT)
+                    ? projectCounts(facets, meaningfulOnly, humanOnly, projectScopes)
+                    : shared.fields().project();
 
             return new EventFacetCounts(
-                    total == null ? 0L : total,
-                    new EventFacetCounts.Fields(
-                            groupCounts(
-                                    facets, meaningfulOnly, humanOnly, projectScopes, Field.SOURCE, "e.source", null),
-                            groupCounts(
-                                    facets, meaningfulOnly, humanOnly, projectScopes, Field.KIND, "e.event_type", null),
-                            // Anchoring on tool_name IS NOT NULL lets the planner drive the whole
-                            // group-by off idx_agent_events_tool_observed (measured ~11ms) while
-                            // also keeping NULL out of the value list.
-                            groupCounts(
-                                    facets,
-                                    meaningfulOnly,
-                                    humanOnly,
-                                    projectScopes,
-                                    Field.TOOL,
-                                    "e.tool_name",
-                                    "e.tool_name IS NOT NULL"),
-                            projectCounts(facets, meaningfulOnly, humanOnly, projectScopes)),
-                    null);
+                    total == null ? 0L : total, new EventFacetCounts.Fields(source, kind, tool, project), null);
         } catch (org.springframework.dao.DataAccessException ex) {
             if (facets.freeTerms().isEmpty() || SqliteReadInterrupt.causedBy(ex)) {
                 throw ex;
@@ -981,13 +991,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
 
             return EventFacetCounts.skipped("backfill");
         }
-    }
-
-    private static boolean hasCountedIncludes(EventQuery facets) {
-        return !facets.values(Field.SOURCE).isEmpty()
-                || !facets.values(Field.KIND).isEmpty()
-                || !facets.values(Field.TOOL).isEmpty()
-                || !facets.values(Field.PROJECT).isEmpty();
     }
 
     /** The existing source/kind, tool and session indexes cover a count of all events. */
@@ -1028,14 +1031,13 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
         return readFacetCounts(sql, List.of());
     }
 
-    /**
-     * One scan, five answers: materialize the matching rows' grouping columns once, then take the
-     * total and all four group-bys off the temp table. Valid only while no counted field carries
-     * an include list (then every per-field WHERE is the same); ordering and the per-field cap
-     * are applied in Java after the single round trip.
-     */
+    /** Materialize the matching grouping columns for the total and unaffected facets. */
     private EventFacetCounts onePassCounts(
-            EventQuery facets, boolean meaningfulOnly, boolean humanOnly, List<String> projectScopes) {
+            EventQuery facets,
+            boolean meaningfulOnly,
+            boolean humanOnly,
+            List<String> projectScopes,
+            Set<Field> omitted) {
         List<Object> args = new ArrayList<>();
         StringBuilder matched = new StringBuilder()
                 .append("SELECT e.source AS source, e.event_type AS event_type, ")
@@ -1045,29 +1047,68 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
         matched.append(" WHERE 1=1\n");
         appendQueryPredicates(matched, args, facets, meaningfulOnly, humanOnly, projectScopes, null, true);
 
-        return readFacetCounts(groupedFacetCounts(matched), args);
+        String sql = groupedFacetCounts(matched, omitted);
+        if (!omitted.isEmpty()) {
+            // Counted includes historically rank ties with the database's collation.
+            sql = "SELECT * FROM (" + sql + ") buckets ORDER BY field, cnt DESC, value";
+        }
+
+        return readFacetCounts(sql, args, !omitted.isEmpty());
     }
 
     private static String groupedFacetCounts(CharSequence matched) {
-        return """
-            WITH matched AS MATERIALIZED (
-            %s)
-            SELECT 'total' AS field, '' AS value, COUNT(*) AS cnt FROM matched
-            UNION ALL
-            SELECT 'source', source, COUNT(*) FROM matched GROUP BY 2
-            UNION ALL
-            SELECT 'kind', event_type, COUNT(*) FROM matched GROUP BY 2
-            UNION ALL
-            SELECT 'tool', tool_name, COUNT(*) FROM matched WHERE tool_name IS NOT NULL GROUP BY 2
-            UNION ALL
-            SELECT 'project', %s, SUM(t.cnt)
-              FROM (SELECT session_id, COUNT(*) AS cnt FROM matched GROUP BY session_id) t
-              JOIN agent_sessions s ON s.id = t.session_id
-             GROUP BY 2
-            """.formatted(matched, SESSION_CANONICAL_CWD_SQL);
+        return groupedFacetCounts(matched, Set.of());
+    }
+
+    private static String groupedFacetCounts(CharSequence matched, Set<Field> omitted) {
+        var sql = new StringBuilder("WITH matched AS MATERIALIZED (\n")
+                .append(matched)
+                .append("\n)\n")
+                .append("SELECT 'total' AS field, '' AS value, COUNT(*) AS cnt FROM matched\n");
+        boolean databaseRanked = !omitted.isEmpty();
+        if (!omitted.contains(Field.SOURCE)) {
+            appendFacetGroup(sql, "SELECT 'source', source, COUNT(*) FROM matched GROUP BY 2", databaseRanked);
+        }
+        if (!omitted.contains(Field.KIND)) {
+            appendFacetGroup(sql, "SELECT 'kind', event_type, COUNT(*) FROM matched GROUP BY 2", databaseRanked);
+        }
+        if (!omitted.contains(Field.TOOL)) {
+            appendFacetGroup(
+                    sql,
+                    "SELECT 'tool', tool_name, COUNT(*) FROM matched WHERE tool_name IS NOT NULL GROUP BY 2",
+                    databaseRanked);
+        }
+        if (!omitted.contains(Field.PROJECT)) {
+            appendFacetGroup(sql, """
+                SELECT 'project', %s, SUM(t.cnt)
+                  FROM (SELECT session_id, COUNT(*) AS cnt FROM matched GROUP BY session_id) t
+                  JOIN agent_sessions s ON s.id = t.session_id
+                 GROUP BY 2
+                """.formatted(SESSION_CANONICAL_CWD_SQL), databaseRanked);
+        }
+
+        return sql.toString();
+    }
+
+    private static void appendFacetGroup(StringBuilder sql, String group, boolean databaseRanked) {
+        sql.append("UNION ALL ");
+        if (databaseRanked) {
+            // Keep high-cardinality tools and directories bounded on the JDBC boundary.
+            sql.append("SELECT * FROM (")
+                    .append(group)
+                    .append(" ORDER BY 3 DESC, 2 ASC LIMIT ")
+                    .append(EventFacetCounts.VALUE_LIMIT)
+                    .append(")\n");
+        } else {
+            sql.append(group).append('\n');
+        }
     }
 
     private EventFacetCounts readFacetCounts(String sql, List<Object> args) {
+        return readFacetCounts(sql, args, false);
+    }
+
+    private EventFacetCounts readFacetCounts(String sql, List<Object> args, boolean databaseRanked) {
         long[] total = {0};
         Map<String, List<EventFacetCounts.ValueCount>> byField = new java.util.HashMap<>();
         jdbcTemplate.query(
@@ -1087,17 +1128,22 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
         return new EventFacetCounts(
                 total[0],
                 new EventFacetCounts.Fields(
-                        topValues(byField.get("source")),
-                        topValues(byField.get("kind")),
-                        topValues(byField.get("tool")),
-                        topValues(byField.get("project"))),
+                        topValues(databaseRanked, byField.get("source")),
+                        topValues(databaseRanked, byField.get("kind")),
+                        topValues(databaseRanked, byField.get("tool")),
+                        topValues(databaseRanked, byField.get("project"))),
                 null);
     }
 
     /** Count-desc / value-asc, capped — the same order and cap the SQL path applies. */
-    private static List<EventFacetCounts.ValueCount> topValues(List<EventFacetCounts.ValueCount> values) {
+    private static List<EventFacetCounts.ValueCount> topValues(
+            boolean databaseRanked, List<EventFacetCounts.ValueCount> values) {
         if (values == null) {
             return List.of();
+        }
+
+        if (databaseRanked) {
+            return List.copyOf(values);
         }
 
         return values.stream()

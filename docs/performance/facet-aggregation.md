@@ -76,3 +76,54 @@ java -Xmx512m -cp "$facet_cp" scripts/benchmarks/facets/FacetTupleProbe.java pos
 
 Each output directory contains a JSON report with every case's bucket count and p50/p95 for
 both variants. The SQLite directory also contains the generated fixture.
+
+## Counts after selecting a facet
+
+Selecting a source, kind, tool or project has different semantics from the filters above.
+Its own list shows the counts available if the user switches their selection. The other lists
+and total keep the original filter. With one or two selected fields, SQLite now materializes
+the fully filtered rows once and runs a separate query for each selected field. Exclusions,
+session filters and text search apply to both paths. SQLite orders tied values before the
+top-25 cutoff so that supplementary Unicode and BMP labels retain their database ordering.
+
+Across twelve SQLite cases with twelve alternating pairs apiece, every response matched
+the baseline. The first and second times in each cell are p50 and p95 in milliseconds.
+With twelve measurements, the p95 is the slowest observed call. Other local work ran during
+this comparison. The independent and shared queries alternated on the same database.
+
+| Filter                                | Matches | Independent |      Shared |
+| ------------------------------------- | ------: | ----------: | ----------: |
+| One broad source                      | 620,000 |   504 / 576 |   374 / 488 |
+| One narrower source                   |  20,000 |   423 / 464 |   103 / 118 |
+| Tool                                  |   1,932 |   686 / 873 |   144 / 172 |
+| Project substring and excluded source | 154,768 | 1262 / 1390 |   429 / 628 |
+| Source and kind                       |   1,177 |  485 / 1105 |   274 / 540 |
+| Broad source with a text search       | 620,000 |   862 / 944 |   570 / 640 |
+| Source and one-match text search      |       1 | 0.34 / 0.53 | 0.21 / 0.37 |
+| Source and one-match session          |       1 | 0.16 / 0.18 | 0.16 / 0.19 |
+| Missing source                        |       0 |   410 / 566 |    78 / 267 |
+
+PostgreSQL keeps its independent plans. Sharing rows there slowed a broad 620,000-match
+single-source query from 207 to 235 ms p95, and a two-field selection on the same population
+from 264 to 283 ms. SQLite keeps independent plans for three or four selected fields.
+
+Both packaged recorders returned identical HTTP 200 responses on a separate SQLite fixture
+for five source, text, kind and exclusion combinations. Each had one warmup and four
+measured requests. Median HTTP latency fell from 1,352 to 624 ms for 620,000 matches,
+233 to 102 ms for 20,000, and 28 to 10 ms for a single FTS match. Each unchanged facet
+returns at most 25 rows from SQL before JDBC decoding.
+
+The include probe uses the same 780,000 rows with source/kind, tool, event-type and
+session indexes. It loads a compiled baseline recorder alongside the current recorder,
+runs both against the same connection, and checks the full response and expected total on
+every pair. Compile the baseline revision in a separate checkout. The following commands
+use its `target/classes` and the current checkout's `facet_cp` from above.
+
+```sh
+mkdir -p target/facet-probe
+javac --release 21 -cp "$facet_cp" -d target/facet-probe scripts/benchmarks/facets/*.java
+java -Xmx512m -cp "target/facet-probe:$facet_cp" FacetIncludeProbe \
+  sqlite /tmp/facet-includes-run 12 /path/to/baseline/target/classes
+```
+
+Use `postgres` with the guarded fixture configuration above for the PostgreSQL control.
