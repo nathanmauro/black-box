@@ -55,6 +55,20 @@ class BroadcastSqlStoreTest {
     }
 
     @Test
+    void aSameMillisecondAgentEditInvalidatesThePreviouslyDisplayedVersion() {
+        var before = service.set(broadcast(BLACK_BOX, "review", "tentacle", "Initial", null));
+        var after = service.set(broadcast(BLACK_BOX, "review", "tentacle", "Edited", null));
+        assertThat(after.id()).isEqualTo(before.id());
+        assertThat(after.updatedAt()).isAfter(before.updatedAt());
+        assertThat(service.review(before.id(), before.updatedAt(), "resolve")).isEmpty();
+        assertThat(service.review(after.id(), after.updatedAt(), "renew")).hasValueSatisfying(renewed -> {
+            assertThat(renewed.message()).isEqualTo("Edited");
+            assertThat(renewed.followUpAt()).isNull();
+            assertThat(renewed.expiresAt()).isNull();
+        });
+    }
+
+    @Test
     void upsertBySameKeyRefreshesTheOpenRowInsteadOfAddingOne() {
         ProjectBroadcast first = service.set(hazard(BLACK_BOX, "dirty-main", "Main has 3 uncommitted edits."));
         clock.advance(Duration.ofMinutes(5));

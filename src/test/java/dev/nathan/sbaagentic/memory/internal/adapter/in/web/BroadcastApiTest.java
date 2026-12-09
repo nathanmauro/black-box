@@ -10,6 +10,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.tool.ToolCallback;
@@ -19,6 +22,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.RequestBuilder;
 
 /** Broadcasts over REST and MCP, and their attachment to recall, on an isolated temp database. */
 @SpringBootTest(
@@ -100,6 +104,83 @@ class BroadcastApiTest {
                 .andExpect(jsonPath("$.count").value(0));
         mockMvc.perform(get("/api/broadcasts").param("project", repo).param("includeCleared", "true"))
                 .andExpect(jsonPath("$.count").value(2));
+    }
+
+    @Test
+    void reviewingAnOpenRowPreservesItsStateAndCannotAffectANewRowWithTheSameKey() throws Exception {
+        String repo = uniqueRepo();
+        String fixture = objectMapper.writeValueAsString(Map.of(
+                "repo",
+                repo,
+                "key",
+                "open-thread",
+                "kind",
+                "tentacle",
+                "message",
+                "Investigate indexing.",
+                "severity",
+                "warn",
+                "source",
+                "codex",
+                "clientSessionId",
+                "agent-a",
+                "ttlHours",
+                12,
+                "followUpAt",
+                "2000-01-01"));
+        JsonNode original = json(mockMvc.perform(post("/api/broadcasts")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(fixture))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString());
+        JsonNode renewed = json(mockMvc.perform(reviewRequest(original, "renew"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.stale").value(false))
+                .andReturn()
+                .getResponse()
+                .getContentAsString());
+        for (String field : new String[] {
+            "id", "createdAt", "projectScope", "key", "kind", "message", "severity", "source", "clientSessionId"
+        }) {
+            assertThat(renewed.get(field)).isEqualTo(original.get(field));
+        }
+        Instant updated = Instant.parse(renewed.path("updatedAt").asText());
+        assertThat(Duration.between(
+                        updated, Instant.parse(renewed.path("expiresAt").asText())))
+                .isEqualTo(Duration.ofHours(12));
+        assertThat(Duration.between(
+                        updated, Instant.parse(renewed.path("followUpAt").asText())))
+                .isEqualTo(Duration.ofHours(72));
+
+        mockMvc.perform(reviewRequest(original, "abandon")).andExpect(status().isConflict());
+        mockMvc.perform(reviewRequest(renewed, "unexpected")).andExpect(status().isBadRequest());
+        mockMvc.perform(reviewRequest(renewed, "resolve"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.clearReason").value("resolved"));
+        JsonNode replacement = json(mockMvc.perform(post("/api/broadcasts")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(fixture))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString());
+        assertThat(replacement.get("id")).isNotEqualTo(original.get("id"));
+        mockMvc.perform(reviewRequest(renewed, "renew")).andExpect(status().isConflict());
+        mockMvc.perform(reviewRequest(renewed, "abandon")).andExpect(status().isConflict());
+        mockMvc.perform(reviewRequest(replacement, "abandon"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.clearedBy").value("manual"))
+                .andExpect(jsonPath("$.clearReason").value("abandoned"));
+    }
+
+    private RequestBuilder reviewRequest(JsonNode row, String action) throws Exception {
+
+        return post("/api/broadcasts/{id}/review", row.path("id").asText())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(
+                        Map.of("expectedUpdatedAt", row.path("updatedAt").asText(), "action", action)));
     }
 
     @Test

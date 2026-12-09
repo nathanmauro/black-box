@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@solidjs/testing-lib
 import type { JSX } from "solid-js";
 import { createStore, type SetStoreFunction } from "solid-js/store";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getBroadcasts, type ProjectBroadcast } from "../../lib/api";
+import { getBroadcasts, reviewBroadcast, type ProjectBroadcast } from "../../lib/api";
 import { LiveStoreContext, type BroadcastChanged, type LiveStore } from "../../lib/sse";
 import BroadcastsPage from "../BroadcastsPage";
 
@@ -20,7 +20,7 @@ vi.mock("@solidjs/router", () => ({
 vi.mock("../../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../lib/api")>();
 
-  return { ...actual, getBroadcasts: vi.fn() };
+  return { ...actual, getBroadcasts: vi.fn(), reviewBroadcast: vi.fn() };
 });
 
 function broadcast(overrides: Partial<ProjectBroadcast>): ProjectBroadcast {
@@ -120,6 +120,36 @@ describe("BroadcastsPage", () => {
         expect.objectContaining({ kind: "tentacle", staleOnly: true }),
       ),
     );
+  });
+
+  it("limits stale-only filters to tentacles even for an incompatible saved URL", async () => {
+    updateParams({ kind: "hazard", stale: "1" });
+    renderPage(liveStore().store);
+    await screen.findByText(HAZARD.message);
+    expect(screen.getByRole("button", { name: "tentacle" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(getBroadcasts).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "tentacle", staleOnly: true }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "invariant" }));
+    await waitFor(() =>
+      expect(getBroadcasts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ kind: "invariant", staleOnly: false }),
+      ),
+    );
+  });
+
+  it("keeps the row and refreshes when another session changed it before review", async () => {
+    vi.mocked(reviewBroadcast).mockRejectedValueOnce(new Error("Review the newer revision."));
+    renderPage(liveStore().store);
+    const actions = await screen.findByRole("group", { name: `Review ${HAZARD.key}` });
+    fireEvent.click(within(actions).getByRole("button", { name: "Resolve" }));
+    expect(await screen.findByText(/Review the newer revision/)).toBeInTheDocument();
+    await waitFor(() => expect(getBroadcasts).toHaveBeenCalledTimes(2));
+    expect(reviewBroadcast).toHaveBeenCalledWith(HAZARD, "resolve");
+    expect(screen.getByText(HAZARD.message)).toBeInTheDocument();
   });
 
   it("reloads when the stream reports a broadcast change", async () => {

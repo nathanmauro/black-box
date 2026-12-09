@@ -31,7 +31,7 @@ export default function App(props: AppProps) {
   const live = createLiveStore();
   const location = useLocation();
   const bare = () => location.pathname === "/companion";
-  const broadcasts = createLiveBroadcasts(() => (bare() ? null : {}), live);
+  const { list: broadcasts } = createLiveBroadcasts(() => (bare() ? null : {}), live);
   const attentionCount = createMemo(() =>
     broadcasts.error ? 0 : broadcasts().broadcasts.filter(needsAttention).length,
   );

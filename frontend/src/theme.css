@@ -7194,6 +7194,14 @@ a {
   color: var(--orange);
   border-color: color-mix(in srgb, var(--orange) 50%, var(--border));
 }
+.broadcast-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.broadcast-feedback:empty {
+  margin: 0;
+}
 .broadcast-key {
   overflow: hidden;
   color: var(--text-faint);

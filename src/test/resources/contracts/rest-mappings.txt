@@ -55,6 +55,7 @@ GET /stream
 POST /api/ask
 POST /api/broadcasts
 POST /api/broadcasts/clear
+POST /api/broadcasts/{id}/review
 POST /api/continuations/synthesize
 POST /api/decisions
 POST /api/events
