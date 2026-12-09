@@ -49,6 +49,22 @@ final class ShellRecoveryTests: XCTestCase {
         super.tearDown()
     }
 
+    func testWebContentControllerDoesNotOwnTheShellDelegate() throws {
+        try launch { _, _ in .init(status: 200, body: Self.healthyPage) }
+        spin(until: { !self.stateWhileLoading.isEmpty }, "the real web page posts bridge state")
+        let controller = try XCTUnwrap(delegate?.webView.configuration.userContentController)
+        defer { controller.removeScriptMessageHandler(forName: "companion") }
+
+        let shellReleased = { [weak shell = delegate] in shell == nil }
+        delegate?.webView.stopLoading()
+        delegate?.panel.orderOut(nil)
+        if let item = delegate?.statusItem { NSStatusBar.system.removeStatusItem(item) }
+        delegate = nil
+        spin(
+            until: shellReleased, timeout: 1,
+            "release of the shell while the web controller still exists")
+    }
+
     func testStateBeforeDidFinishKeepsAQuietHealthyPageLoaded() throws {
         try launch { path, _ in
             path == "/slow.gif" ? .init(status: 200, body: "", contentType: "image/gif", delay: 1.0) : .init(status: 200, body: Self.earlyStatePage)
