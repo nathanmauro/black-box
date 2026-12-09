@@ -18,99 +18,99 @@ SBA_RECALL_MAX_CHARS="${SBA_RECALL_MAX_CHARS:-4000}"
 MODE="${SBA_RECALL_MODE:-history}"
 CLIENT="${SBA_RECALL_CLIENT:-unknown}"
 while [ "$#" -gt 0 ]; do
-  case "$1" in
+    case "$1" in
     --mode)
-      MODE="${2:-}"
-      shift
-      [ "$#" -eq 0 ] || shift
-      ;;
-    --client)
-      if [ "${2:-}" != "" ]; then
-        CLIENT="$2"
-        shift 2
-      else
+        MODE="${2:-}"
         shift
-      fi
-      ;;
+        [ "$#" -eq 0 ] || shift
+        ;;
+    --client)
+        if [ "${2:-}" != "" ]; then
+            CLIENT="$2"
+            shift 2
+        else
+            shift
+        fi
+        ;;
     *)
-      shift
-      ;;
-  esac
+        shift
+        ;;
+    esac
 done
 [ -n "$CLIENT" ] || CLIENT="unknown"
 
 sanitize_log_field() {
-  local value="${1:-"-"}"
-  value="${value//$'\t'/ }"
-  value="${value//$'\r'/ }"
-  value="${value//$'\n'/ }"
-  [ -n "$value" ] || value="-"
-  printf '%s' "$value"
+    local value="${1:-"-"}"
+    value="${value//$'\t'/ }"
+    value="${value//$'\r'/ }"
+    value="${value//$'\n'/ }"
+    [ -n "$value" ] || value="-"
+    printf '%s' "$value"
 }
 
 recall_log() {
-  local outcome="$1"
-  local cwd="${2:-"-"}"
-  local session_id="${3:-"-"}"
-  local items="${4:-0}"
-  local chars="${5:-0}"
-  local log_path
-  local log_dir
-  local ts
+    local outcome="$1"
+    local cwd="${2:-"-"}"
+    local session_id="${3:-"-"}"
+    local items="${4:-0}"
+    local chars="${5:-0}"
+    local log_path
+    local log_dir
+    local ts
 
-  if [ "${SBA_RECALL_LOG+x}" = "x" ]; then
-    case "$SBA_RECALL_LOG" in
-      ""|"off")
-        return 0
-        ;;
-      *)
-        log_path="$SBA_RECALL_LOG"
-        ;;
-    esac
-  else
-    [ -n "${HOME:-}" ] || return 0
-    log_path="$HOME/.blackbox/recall.log"
-  fi
+    if [ "${SBA_RECALL_LOG+x}" = "x" ]; then
+        case "$SBA_RECALL_LOG" in
+        "" | "off")
+            return 0
+            ;;
+        *)
+            log_path="$SBA_RECALL_LOG"
+            ;;
+        esac
+    else
+        [ -n "${HOME:-}" ] || return 0
+        log_path="$HOME/.blackbox/recall.log"
+    fi
 
-  log_dir="$(dirname "$log_path" 2>/dev/null)" || return 0
-  mkdir -p "$log_dir" 2>/dev/null || return 0
-  ts="$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)" || ts="-"
+    log_dir="$(dirname "$log_path" 2>/dev/null)" || return 0
+    mkdir -p "$log_dir" 2>/dev/null || return 0
+    ts="$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)" || ts="-"
 
-  {
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
-      "$(sanitize_log_field "$ts")" \
-      "$(sanitize_log_field "$CLIENT")" \
-      "$(sanitize_log_field "$outcome")" \
-      "$(sanitize_log_field "$cwd")" \
-      "$(sanitize_log_field "$session_id")" \
-      "$(sanitize_log_field "$items")" \
-      "$(sanitize_log_field "$chars")" >>"$log_path"
-  } 2>/dev/null || true
+    {
+        printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+            "$(sanitize_log_field "$ts")" \
+            "$(sanitize_log_field "$CLIENT")" \
+            "$(sanitize_log_field "$outcome")" \
+            "$(sanitize_log_field "$cwd")" \
+            "$(sanitize_log_field "$session_id")" \
+            "$(sanitize_log_field "$items")" \
+            "$(sanitize_log_field "$chars")" >>"$log_path"
+    } 2>/dev/null || true
 }
 
 count_block_items() {
-  local text="$1"
-  local count=0
-  local line
-  while IFS= read -r line; do
-    if [[ "$line" =~ ^[0-9]+[.][[:space:]] ]]; then
-      count=$((count + 1))
-    fi
-  done <<<"$text"
-  printf '%s' "$count"
+    local text="$1"
+    local count=0
+    local line
+    while IFS= read -r line; do
+        if [[ "$line" =~ ^[0-9]+[.][[:space:]] ]]; then
+            count=$((count + 1))
+        fi
+    done <<<"$text"
+    printf '%s' "$count"
 }
 
 # If jq is unavailable there is nothing useful we can do — never fail the host agent over it.
 command -v jq >/dev/null 2>&1 || {
-  recall_log "skipped:no-jq" "-" "-" 0 0
-  exit 0
+    recall_log "skipped:no-jq" "-" "-" 0 0
+    exit 0
 }
 
 RAW="$(cat)"
 # Tolerate non-JSON stdin silently. SessionStart recall should add context or add nothing.
 printf '%s' "$RAW" | jq -e . >/dev/null 2>&1 || {
-  recall_log "skipped:bad-payload" "-" "-" 0 0
-  exit 0
+    recall_log "skipped:bad-payload" "-" "-" 0 0
+    exit 0
 }
 
 SESSION_ID="$(jq -r '.session_id // "-"' <<<"$RAW" 2>/dev/null)"
@@ -119,84 +119,101 @@ CWD="$(jq -r '.cwd // empty' <<<"$RAW" 2>/dev/null)"
 
 SOURCE="$(jq -r '.source // empty' <<<"$RAW" 2>/dev/null)"
 if [ "$SOURCE" = "compact" ]; then
-  recall_log "skipped:compact" "${CWD:-"-"}" "$SESSION_ID" 0 0
-  exit 0
+    recall_log "skipped:compact" "${CWD:-"-"}" "$SESSION_ID" 0 0
+    exit 0
 fi
 
 AGENT_ID="$(jq -r 'if has("agent_id") then (.agent_id // "" | tostring) else "" end' <<<"$RAW" 2>/dev/null)"
 if [ -n "$AGENT_ID" ] && [ "$MODE" != "state" ]; then
-  recall_log "skipped:subagent" "${CWD:-"-"}" "$SESSION_ID" 0 0
-  exit 0
+    recall_log "skipped:subagent" "${CWD:-"-"}" "$SESSION_ID" 0 0
+    exit 0
 fi
 
 if [ -z "$CWD" ]; then
-  recall_log "skipped:no-cwd" "-" "$SESSION_ID" 0 0
-  exit 0
+    recall_log "skipped:no-cwd" "-" "$SESSION_ID" 0 0
+    exit 0
 fi
 
 ENCODED_CWD="$(jq -nr --arg v "$CWD" '$v | @uri')"
+state_git() (
+    unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE
+    GIT_OPTIONAL_LOCKS=0 git -C "$CWD" "$@" 2>/dev/null
+)
+
 case "$MODE" in
-  history)
+history)
     RECALL_URL="$SBA_AGENTIC_URL/api/recall?scope=$ENCODED_CWD&withinHours=$SBA_RECALL_WITHIN_HOURS&kinds=decision,handoff&limit=$SBA_RECALL_LIMIT"
     ;;
-  state)
+state)
     SUBAGENT=false
     STATE_BYTES=300
     if [ -n "$AGENT_ID" ]; then
-      SUBAGENT=true
-      STATE_BYTES=120
+        SUBAGENT=true
+        STATE_BYTES=120
     fi
     RECALL_URL="$SBA_AGENTIC_URL/api/broadcasts/session-start?project=$ENCODED_CWD&subagent=$SUBAGENT"
-    if [ "$SUBAGENT" = false ] && BRANCH_REF="$(
-      unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE
-      GIT_OPTIONAL_LOCKS=0 git -C "$CWD" symbolic-ref --quiet HEAD 2>/dev/null
-    )" && [[ "$BRANCH_REF" == refs/heads/* ]]; then
-      ENCODED_BRANCH="$(jq -nr --arg v "${BRANCH_REF#refs/heads/}" '$v | @uri')"
-      RECALL_URL="$RECALL_URL&branch=$ENCODED_BRANCH"
+    if ROOT="$(state_git rev-parse --show-toplevel)" && [[ "$CWD" == /* ]]; then
+        DIRECTORY="${CWD%/}"
+        if [[ "$DIRECTORY" != "$ROOT" && "$DIRECTORY" != "$ROOT/"* ]]; then
+            # Git reports physical paths. Keep the host's spelling through a symlinked checkout root.
+            PREFIX="$(state_git rev-parse --show-prefix)" || PREFIX=""
+            PREFIX="${PREFIX%/}"
+            if [[ -n "$PREFIX" && "$DIRECTORY" == */"$PREFIX" ]]; then
+                ROOT="${DIRECTORY%"/$PREFIX"}"
+            fi
+        fi
+        if [[ -n "$ROOT" && "$ROOT" != / && "$DIRECTORY" == "$ROOT/"* ]]; then
+            ENCODED_ROOT="$(jq -nr --arg v "$ROOT" '$v | @uri')"
+            RECALL_URL="$RECALL_URL&repoRoot=$ENCODED_ROOT"
+        fi
+    fi
+    if [ "$SUBAGENT" = false ] && BRANCH_REF="$(state_git symbolic-ref --quiet HEAD)" && [[ "$BRANCH_REF" == refs/heads/* ]]; then
+        ENCODED_BRANCH="$(jq -nr --arg v "${BRANCH_REF#refs/heads/}" '$v | @uri')"
+        RECALL_URL="$RECALL_URL&branch=$ENCODED_BRANCH"
     fi
     ;;
-  *)
+*)
     recall_log "skipped:bad-mode" "$CWD" "$SESSION_ID" 0 0
     exit 0
     ;;
 esac
 # These are declarations about this invocation, never inferred from recalled event authors.
-case "$CLIENT" in codex|claude|manual|sidebar|other) TELEMETRY_CLIENT="$CLIENT" ;; *) TELEMETRY_CLIENT="unknown" ;; esac
-case "${SBA_RECALL_PURPOSE:-normal}" in normal|audit|test) TELEMETRY_PURPOSE="${SBA_RECALL_PURPOSE:-normal}" ;; *) TELEMETRY_PURPOSE="unknown" ;; esac
+case "$CLIENT" in codex | claude | manual | sidebar | other) TELEMETRY_CLIENT="$CLIENT" ;; *) TELEMETRY_CLIENT="unknown" ;; esac
+case "${SBA_RECALL_PURPOSE:-normal}" in normal | audit | test) TELEMETRY_PURPOSE="${SBA_RECALL_PURPOSE:-normal}" ;; *) TELEMETRY_PURPOSE="unknown" ;; esac
 TELEMETRY_PROJECT="${SBA_RECALL_PROJECT_ALIAS:-unknown}"
 [[ "$TELEMETRY_PROJECT" =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || TELEMETRY_PROJECT="unknown"
 if ! RESPONSE="$(curl -fsS --max-time 3 \
-  -H "X-Blackbox-Client: $TELEMETRY_CLIENT" \
-  -H "X-Blackbox-Purpose: $TELEMETRY_PURPOSE" \
-  -H "X-Blackbox-Project: $TELEMETRY_PROJECT" \
-  "$RECALL_URL" 2>/dev/null)"; then
-  recall_log "unreachable" "$CWD" "$SESSION_ID" 0 0
-  exit 0
+    -H "X-Blackbox-Client: $TELEMETRY_CLIENT" \
+    -H "X-Blackbox-Purpose: $TELEMETRY_PURPOSE" \
+    -H "X-Blackbox-Project: $TELEMETRY_PROJECT" \
+    "$RECALL_URL" 2>/dev/null)"; then
+    recall_log "unreachable" "$CWD" "$SESSION_ID" 0 0
+    exit 0
 fi
 if [ -z "$RESPONSE" ]; then
-  recall_log "unreachable" "$CWD" "$SESSION_ID" 0 0
-  exit 0
+    recall_log "unreachable" "$CWD" "$SESSION_ID" 0 0
+    exit 0
 fi
 
 if [ "$MODE" = "state" ]; then
-  # Older or misconfigured endpoints must never send an HTML error or oversized text to a host.
-  BLOCK="$(jq -er --argjson max "$STATE_BYTES" '
+    # Older or misconfigured endpoints must never send an HTML error or oversized text to a host.
+    BLOCK="$(jq -er --argjson max "$STATE_BYTES" '
     .context | strings | select(length > 0 and utf8bytelength < $max and index("\u0000") == null)
   ' <<<"$RESPONSE" 2>/dev/null)" || BLOCK=""
-  if [ -n "$BLOCK" ]; then
-    ITEMS="$(awk 'END {print NR}' <<<"$BLOCK")"
-    recall_log "ok" "$CWD" "$SESSION_ID" "$ITEMS" "${#BLOCK}"
-    printf '%s\n' "$BLOCK"
-  else
-    recall_log "empty" "$CWD" "$SESSION_ID" 0 0
-  fi
-  exit 0
+    if [ -n "$BLOCK" ]; then
+        ITEMS="$(awk 'END {print NR}' <<<"$BLOCK")"
+        recall_log "ok" "$CWD" "$SESSION_ID" "$ITEMS" "${#BLOCK}"
+        printf '%s\n' "$BLOCK"
+    else
+        recall_log "empty" "$CWD" "$SESSION_ID" 0 0
+    fi
+    exit 0
 fi
 
 BLOCK="$(jq -r \
-  --arg limit "$SBA_RECALL_LIMIT" \
-  --arg maxChars "$SBA_RECALL_MAX_CHARS" \
-  --arg agenticUrl "$SBA_AGENTIC_URL" '
+    --arg limit "$SBA_RECALL_LIMIT" \
+    --arg maxChars "$SBA_RECALL_MAX_CHARS" \
+    --arg agenticUrl "$SBA_AGENTIC_URL" '
   def positive_int($fallback):
     (tonumber? // $fallback) as $n | if $n > 0 then ($n | floor) else $fallback end;
   def clean:
@@ -268,12 +285,12 @@ BLOCK="$(jq -r \
 ' <<<"$RESPONSE" 2>/dev/null)" || BLOCK=""
 
 if [ -n "$BLOCK" ]; then
-  ITEMS="$(count_block_items "$BLOCK")"
-  CHARS="${#BLOCK}"
-  recall_log "ok" "$CWD" "$SESSION_ID" "$ITEMS" "$CHARS"
-  printf '%s\n' "$BLOCK"
+    ITEMS="$(count_block_items "$BLOCK")"
+    CHARS="${#BLOCK}"
+    recall_log "ok" "$CWD" "$SESSION_ID" "$ITEMS" "$CHARS"
+    printf '%s\n' "$BLOCK"
 else
-  recall_log "empty" "$CWD" "$SESSION_ID" 0 0
+    recall_log "empty" "$CWD" "$SESSION_ID" 0 0
 fi
 
 exit 0

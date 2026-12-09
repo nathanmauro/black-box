@@ -634,7 +634,12 @@ For an explicitly registered SessionStart hook, add `--mode state` to the comman
 handoff’s next action for the current Git branch, up to three invariants and up to three follow-ups
 due within 24 hours. To provide a branch action, pass the exact branch as `branch` on a handoff
 capture. The hook reads the checked-out branch at the supplied working directory. Detached checkouts
-and subagents omit branch actions. Handoffs qualify for 72 hours within the same project or its
+and subagents omit branch actions. Inside a Git checkout the hook also sends its nearest worktree
+root as `repoRoot`. The server includes the working directory and its ancestor directories through
+that root. Registered equivalent checkout roots contribute up to 256 additional same-relative
+directory keys, starting with the working directory. Neighboring
+directories and ancestors above the root stay outside the query. Outside Git, scope stays at the
+supplied project and its configured aliases. Handoffs qualify for 72 hours within the same project or its
 configured aliases. A newer branch handoff with an empty next action clears the earlier action. A spawned subagent
 receives active hazards for its project. Cleared and expired rows disappear from this view.
 An empty project produces zero output. Including its final newline, the block fits within

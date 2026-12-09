@@ -172,7 +172,7 @@ class BroadcastSqlStoreTest {
     @Test
     void sessionStartShowsCurrentProjectStateAndOnlyTheNextDayOfFollowUps() {
         service.set(hazard(CATALOG, "other", "Other project"));
-        assertThat(service.sessionStart(BLACK_BOX, false, null).context()).isEmpty();
+        assertThat(service.sessionStart(BLACK_BOX, false, null, null).context()).isEmpty();
         service.set(hazard(BLACK_BOX, "lock", "Database busy"));
         service.set(broadcast(BLACK_BOX, "contract", "invariant", "Use the stable API", null));
         service.set(broadcast(
@@ -193,14 +193,15 @@ class BroadcastSqlStoreTest {
                 "tentacle",
                 "Stale noise",
                 clock.instant().minusSeconds(2).toString()));
-        var parent = service.sessionStart(BLACK_BOX, false, null);
+        var parent = service.sessionStart(BLACK_BOX, false, null, null);
         assertThat(parent.items()).isEqualTo(3);
         assertThat(parent.context())
                 .contains("hazard [lock] Database busy", "invariant [contract]", "tentacle [soon]")
                 .doesNotContain("later", "overdue", "Other project");
-        assertThat(service.sessionStart(BLACK_BOX, true, null).context()).isEqualTo("hazard [lock] Database busy");
+        assertThat(service.sessionStart(BLACK_BOX, true, null, null).context())
+                .isEqualTo("hazard [lock] Database busy");
         clock.advance(Duration.ofDays(1));
-        assertThat(service.sessionStart(BLACK_BOX, false, null).context()).doesNotContain("tentacle");
+        assertThat(service.sessionStart(BLACK_BOX, false, null, null).context()).doesNotContain("tentacle");
     }
 
     @Test
@@ -209,12 +210,37 @@ class BroadcastSqlStoreTest {
             service.set(hazard(BLACK_BOX, "long-" + i, "first\nnext " + "🧪".repeat(90)));
         }
         for (boolean subagent : List.of(false, true)) {
-            var state = service.sessionStart(BLACK_BOX, subagent, null);
+            var state = service.sessionStart(BLACK_BOX, subagent, null, null);
             assertThat((state.context() + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8).length)
                     .isLessThanOrEqualTo(subagent ? 120 : 300);
             assertThat(state.context()).contains("first next").doesNotContain("�", "\nnext");
             assertThat(state.context().lines().count()).isEqualTo(state.items());
         }
+    }
+
+    @Test
+    void nestedStatePinsOneAliasSnapshotForRootAndExactDirectory() {
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        var resolver = new dev.nathan.sbaagentic.recording.ProjectScopeResolver() {
+            @Override
+            public List<String> scopesFor(String scope) {
+                throw new AssertionError("Scope lookup escaped pinned alias snapshot");
+            }
+
+            @Override
+            public dev.nathan.sbaagentic.recording.ProjectScopeResolver snapshot() {
+                calls.incrementAndGet();
+
+                return List::of;
+            }
+        };
+        var reader = new BroadcastService(
+                new BroadcastSqlStore(jdbc, backend()), resolver, NO_HANDOFFS, clock, published::add);
+        service.set(broadcast(BLACK_BOX, "root", "hazard", "One pinned snapshot", null));
+        assertThat(reader.sessionStart(BLACK_BOX + "/module/child", false, null, BLACK_BOX)
+                        .context())
+                .contains("One pinned snapshot");
+        assertThat(calls.get()).isOne();
     }
 
     @Test

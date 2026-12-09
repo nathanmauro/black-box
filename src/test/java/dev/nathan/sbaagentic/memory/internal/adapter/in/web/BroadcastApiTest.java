@@ -69,6 +69,74 @@ class BroadcastApiTest {
     BranchHandoffs branchHandoffs;
 
     @Test
+    void nestedStateUsesOnlyAncestorComponentsAndEquivalentCheckoutRoots() throws Exception {
+        String parent = "/projects/" + UUID.randomUUID();
+        String root = parent + "/repo";
+        String checkout = parent + "/linked checkout";
+        String leaf = checkout + "/module/child";
+        mockMvc.perform(put("/api/project-aliases")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("aliasKey", checkout, "canonicalKey", root))))
+                .andExpect(status().isOk());
+        set(root, "root", "hazard", "Root lock");
+        set(root + "/module", "parent", "invariant", "Module contract");
+        set(leaf, "leaf", "invariant", "Local contract");
+        for (String other : List.of(parent, checkout + "/module-sibling", root + "/other", root + "-other")) {
+            set(other, "outside", "hazard", "Unrelated");
+        }
+        mockMvc.perform(post("/api/handoffs")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "source",
+                                "manual",
+                                "clientSessionId",
+                                "nested-fixture",
+                                "repo",
+                                root,
+                                "branch",
+                                "topic",
+                                "contextSummary",
+                                "Scoped",
+                                "nextAction",
+                                "Review branch"))))
+                .andExpect(status().isOk());
+        var response = mockMvc.perform(get("/api/broadcasts/session-start")
+                        .param("project", leaf)
+                        .param("repoRoot", checkout)
+                        .param("branch", "topic"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").value(4))
+                .andReturn()
+                .getResponse();
+        assertThat(objectMapper
+                        .readTree(response.getContentAsString())
+                        .path("context")
+                        .asText())
+                .contains("Root lock", "Module contract", "Local contract", "Review branch")
+                .doesNotContain("Unrelated");
+        mockMvc.perform(get("/api/broadcasts/session-start")
+                        .param("project", leaf)
+                        .param("repoRoot", checkout)
+                        .param("subagent", "true")
+                        .param("branch", "topic"))
+                .andExpect(jsonPath("$.items").value(1))
+                .andExpect(jsonPath("$.context").value("hazard [root] Root lock"));
+        mockMvc.perform(get("/api/broadcasts/session-start").param("project", leaf))
+                .andExpect(jsonPath("$.items").value(1))
+                .andExpect(jsonPath("$.context").value("invariant [leaf] Local contract"));
+        for (String invalid : List.of(parent + "/linked", "/", ".", checkout + "/..", checkout + "/./module")) {
+            mockMvc.perform(get("/api/broadcasts/session-start")
+                            .param("project", leaf)
+                            .param("repoRoot", invalid))
+                    .andExpect(status().isBadRequest());
+        }
+        mockMvc.perform(get("/api/broadcasts/session-start")
+                        .param("project", checkout + "/module/../other")
+                        .param("repoRoot", checkout))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void parentStateUsesOnlyTheCurrentBranchAndProjectAliases() throws Exception {
         String repo = uniqueRepo();
         String alias = uniqueRepo();
