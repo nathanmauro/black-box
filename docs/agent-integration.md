@@ -291,7 +291,8 @@ the Black Box context connector, and Antigravity's `call_mcp_tool` server and to
 Structured captures written by those MCP tools retain their canonical events.
 SQLite feed search covers the first 6,000 characters of stored structured tool output.
 
-For new shell results, the recorder emits `metadata.commandReceipt`. Version 1 records
+The [receipt storage measurement](performance/command-receipt-storage.md) compares paired
+captures and SQLite growth. For new shell results, the recorder emits `metadata.commandReceipt`. Version 1 records
 `sha256` and `outputBytes` over the UTF-8 JSON serialization of the redacted result. When a
 sender provides a distinct status, the hashed object contains both `toolOutput` and `message`.
 Results over 2,048 serialized bytes set `truncated` and keep up to 2,048 UTF-8 bytes of display
