@@ -48,7 +48,6 @@ public class LocalAskSynthesizer implements AnswerSynthesizer {
     @Override
     public AskComponentStatus status() {
         if (!localAi.isEnabled()) {
-
             return AskComponentStatus.disabled("local chat disabled");
         }
         try {
@@ -56,8 +55,7 @@ public class LocalAskSynthesizer implements AnswerSynthesizer {
 
             return AskComponentStatus.available(localAi.getModel());
         } catch (RestClientException ex) {
-
-            return AskComponentStatus.unavailable(ex.getMessage());
+            return AskComponentStatus.unavailable(AskProviderFailure.detail("Chat provider", ex));
         }
     }
 
@@ -95,7 +93,7 @@ public class LocalAskSynthesizer implements AnswerSynthesizer {
 
             return content;
         } catch (RestClientException ex) {
-            throw new AskDependencyUnavailable(ex.getMessage());
+            throw new AskDependencyUnavailable(AskProviderFailure.detail("Chat provider", ex));
         }
     }
 
@@ -106,7 +104,6 @@ public class LocalAskSynthesizer implements AnswerSynthesizer {
             if (message instanceof Map<?, ?> messageMap) {
                 Object content = messageMap.get("content");
                 if (content instanceof String value && !value.isBlank()) {
-
                     return value.trim();
                 }
             }
@@ -138,7 +135,6 @@ public class LocalAskSynthesizer implements AnswerSynthesizer {
     private static String clampToBudget(String text, int budget) {
         int effective = Math.max(MIN_INPUT_BUDGET, budget);
         if (text.length() <= effective) {
-
             return text;
         }
         int keep = effective - ELISION_MARKER.length();
@@ -150,11 +146,9 @@ public class LocalAskSynthesizer implements AnswerSynthesizer {
 
     private static String sourceLabel(AskCitation citation) {
         if (citation.sessionId() != null && !citation.sessionId().isBlank()) {
-
             return "Black Box session " + citation.sessionId();
         }
         if (citation.sourcePath() != null && !citation.sourcePath().isBlank()) {
-
             return citation.sourcePath();
         }
 
