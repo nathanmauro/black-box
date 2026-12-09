@@ -50,6 +50,13 @@ class CanonicalTimeHttpTest {
     }
 
     @Test
+    void projectTimelineCursorsPreserveMixedSourcesAcrossInserts() {
+        new dev.nathan.sbaagentic.project.ProjectTimelinePagingContract(
+                        http, base, app.getBean(org.springframework.jdbc.core.JdbcTemplate.class))
+                .mixedPages(app.getBean(dev.nathan.sbaagentic.project.ProjectOperations.class));
+    }
+
+    @Test
     void recallWindowsAndTypedEventCursorsPreserveNanoseconds() {
         new CanonicalTimeHttpContract(http, base)
                 .exactRecallWindows(

@@ -5,9 +5,11 @@ import dev.nathan.sbaagentic.project.ProjectAliasRequest;
 import dev.nathan.sbaagentic.project.ProjectOperations;
 import dev.nathan.sbaagentic.project.ProjectSavedMeld;
 import dev.nathan.sbaagentic.project.ProjectSummary;
+import dev.nathan.sbaagentic.project.ProjectTimelinePage;
 import dev.nathan.sbaagentic.project.ProjectTimelineResponse;
 import dev.nathan.sbaagentic.project.internal.application.port.ProjectCatalogStore;
 import dev.nathan.sbaagentic.project.internal.domain.ProjectKeyCodec;
+import dev.nathan.sbaagentic.project.internal.domain.ProjectTimelineCursor;
 import dev.nathan.sbaagentic.recording.AgentSession;
 import java.util.List;
 import org.springframework.stereotype.Service;
@@ -24,17 +26,14 @@ public class ProjectService implements ProjectOperations {
     }
 
     public List<ProjectSummary> projects() {
-
         return repository.summaries();
     }
 
     public List<AgentSession> sessions(String projectKey, int limit) {
-
         return sessions(projectKey, limit, false);
     }
 
     public List<AgentSession> sessions(String projectKey, int limit, boolean humanOnly) {
-
         return repository.sessionsForProject(
                 aliasService.resolve(ProjectKeyCodec.decode(projectKey)), limit, humanOnly);
     }
@@ -52,13 +51,28 @@ public class ProjectService implements ProjectOperations {
                 repository.timelineBlocks(canonicalKey, limit, offset));
     }
 
-    public List<ProjectSavedMeld> melds(String projectKey) {
+    public ProjectTimelinePage latestTimeline(String projectKey, int limit, String before) {
+        String canonical = aliasService.resolve(ProjectKeyCodec.decode(projectKey));
+        ProjectTimelineCursor cursor = ProjectTimelineCursor.parse(before, canonical);
+        int pageSize = Math.clamp(limit, 1, 250);
+        var page = repository.newestTimelineBlocks(canonical, pageSize, cursor);
+        String next = page.next() == null ? null : page.next().encode(canonical);
 
+        return new ProjectTimelinePage(
+                ProjectKeyCodec.encode(canonical),
+                canonical,
+                ProjectKeyCodec.labelFor(canonical),
+                pageSize,
+                cursor == null ? repository.countTimelineBlocks(canonical) : null,
+                page.items(),
+                next);
+    }
+
+    public List<ProjectSavedMeld> melds(String projectKey) {
         return repository.savedMeldsForProject(aliasService.resolve(ProjectKeyCodec.decode(projectKey)));
     }
 
     public ProjectAlias putAlias(ProjectAliasRequest request) {
-
         return aliasService.put(request);
     }
 

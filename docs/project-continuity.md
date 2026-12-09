@@ -9,6 +9,17 @@ review operation as `/broadcasts`. The Board refreshes on relevant live changes 
 becomes visible. Use **Refresh board** to check a time-based lease while it stays open. Open a decision or copy its citation to return to the exact
 recorded event. A new recorder offers a setup preview and the command for a separate scratch demo.
 
+## Project storyline
+
+Select **Timeline** on a project to read its newest 250 events and saved melds. **Load older
+blocks** follows the last displayed block. A newer capture can appear on the next visit without
+shifting an older page you are reading.
+
+`GET /api/projects/{projectKey}/timeline/page` returns newest-first blocks and their total count.
+Pass its opaque `nextBefore` as `before` to read the next page. The continuation omits the count
+or returns it as null. Equal instants are ordered by source type and then identifier, both descending.
+The original `/timeline?limit=…&offset=…` endpoint retains its ascending order.
+
 ## Reading a long session
 
 Browse fetches the newest 50 transcript events first. **Load older events** keeps the current

@@ -75,6 +75,13 @@ class PostgresBackendContractTest {
     }
 
     @Test
+    void projectTimelineCursorsPreserveMixedSourcesAcrossInserts() {
+        new dev.nathan.sbaagentic.project.ProjectTimelinePagingContract(
+                        http, base, app.getBean(org.springframework.jdbc.core.JdbcTemplate.class))
+                .mixedPages(app.getBean(dev.nathan.sbaagentic.project.ProjectOperations.class));
+    }
+
+    @Test
     void doctorReadsPostgresSizeAndNeverCreditsSqliteBackupManifests() {
         JsonNode report = http.getForObject(base + "/api/diagnostics/doctor", JsonNode.class);
         assertThat(report.at("/checks/backupAge/status").asText()).isEqualTo("unknown");

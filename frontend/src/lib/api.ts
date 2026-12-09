@@ -404,6 +404,11 @@ export type ProjectTimelineResponse = {
   items: ProjectTimelineBlock[];
 };
 
+export type ProjectTimelinePage = Omit<ProjectTimelineResponse, "offset" | "count"> & {
+  count: number | null;
+  nextBefore: string | null;
+};
+
 export type TrajectoryCaptureKind = "decision" | "handoff" | "observation" | "meld" | "projection";
 
 export type TrajectoryPath = {
@@ -990,6 +995,16 @@ export function getProjectTimeline(
 ): Promise<ProjectTimelineResponse> {
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   return getJson(`/api/projects/${encodeURIComponent(key)}/timeline?${params.toString()}`);
+}
+
+export function getProjectTimelinePage(
+  key: string,
+  limit = 250,
+  before?: string,
+): Promise<ProjectTimelinePage> {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (before) params.set("before", before);
+  return getJson(`/api/projects/${encodeURIComponent(key)}/timeline/page?${params.toString()}`);
 }
 
 export function getProjectTrajectory(key: string): Promise<ProjectTrajectoryResponse> {
