@@ -126,3 +126,7 @@ in milliseconds. Scheduled-to-response latency includes client-side queueing.
 | 256, Serial, 16 |    28–33 / 39–127 |          57–63 / 71–136 |  36–38 / 43–102 |        27–30 / 38–45 |
 | 512, Serial, 16 |     31–35 / 41–49 |           59–66 / 74–94 |   37–40 / 44–56 |        30–34 / 39–53 |
 | 512, G1, 4      |     29–32 / 40–55 |          56–65 / 79–105 |   35–40 / 43–55 |        27–33 / 37–47 |
+
+The servlet-capacity comparison measures how concurrent database reads affect HTTP and stream
+latency. A separate JDBC benchmark isolates SQLite reader memory and temporary files.
+[Tomcat capacity](tomcat-concurrency.md) · [SQLite reader temporary storage](sqlite-reader-temp.md)
