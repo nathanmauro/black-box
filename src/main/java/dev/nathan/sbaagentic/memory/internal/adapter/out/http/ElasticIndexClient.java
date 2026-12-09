@@ -16,6 +16,7 @@ import org.springframework.core.annotation.Order;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
@@ -51,7 +52,6 @@ public class ElasticIndexClient implements SearchIndex {
 
     public boolean index(AgentSession session, AgentEvent event) {
         if (!properties.isEnabled()) {
-
             return false;
         }
         try {
@@ -66,13 +66,12 @@ public class ElasticIndexClient implements SearchIndex {
 
             return true;
         } catch (RestClientException ex) {
-
             return false;
         }
     }
 
     @EventListener
-    @Order(20)
+    @Order(40) // Notify stream and lineage subscribers before waiting for the optional search backend.
     public void indexRecordedEvent(EventRecorded recorded) {
         if (index(recorded.session(), recorded.event())) {
             recorded.markIndexed();
@@ -81,7 +80,6 @@ public class ElasticIndexClient implements SearchIndex {
 
     public ElasticHealth health() {
         if (!properties.isEnabled()) {
-
             return new ElasticHealth(false, false, properties.getIndexName(), "disabled");
         }
         try {
@@ -89,16 +87,13 @@ public class ElasticIndexClient implements SearchIndex {
 
             return new ElasticHealth(true, true, properties.getIndexName(), "reachable");
         } catch (RestClientException ex) {
-
             return new ElasticHealth(true, false, properties.getIndexName(), ex.getMessage());
         }
     }
 
     @Override
     public CompactResults searchCompact(String query, int limit) {
-        if (!properties.isEnabled())
-
-            return new CompactResults("disabled", List.of());
+        if (!properties.isEnabled()) return new CompactResults("disabled", List.of());
 
         try {
             Map<String, Object> body = Map.of(
@@ -131,7 +126,6 @@ public class ElasticIndexClient implements SearchIndex {
             if (response == null
                     || !(response.get("hits") instanceof Map<?, ?> hits)
                     || !(hits.get("hits") instanceof List<?> entries)) {
-
                 return new CompactResults("unavailable", List.of());
             }
             var candidates = new java.util.ArrayList<
@@ -153,13 +147,11 @@ public class ElasticIndexClient implements SearchIndex {
 
             return new CompactResults("searched", List.copyOf(candidates));
         } catch (RestClientException ex) {
-
             return new CompactResults("unavailable", List.of());
         }
     }
 
     private static Map<String, Object> relevanceQuery(String query) {
-
         return Map.of(
                 "bool",
                 Map.of(
@@ -198,16 +190,13 @@ public class ElasticIndexClient implements SearchIndex {
     }
 
     private static String compactString(Object value, int max) {
-        if (!(value instanceof String text))
-
-            return null;
+        if (!(value instanceof String text)) return null;
 
         return text.codePointCount(0, text.length()) <= max ? text : text.substring(0, text.offsetByCodePoints(0, max));
     }
 
     public List<Map<String, Object>> search(String query, int limit) {
         if (!properties.isEnabled() || query == null || query.isBlank()) {
-
             return List.of();
         }
         try {
@@ -233,12 +222,10 @@ public class ElasticIndexClient implements SearchIndex {
 
             Object hitsObject = response == null ? null : response.get("hits");
             if (!(hitsObject instanceof Map<?, ?> hits)) {
-
                 return List.of();
             }
             Object hitList = hits.get("hits");
             if (!(hitList instanceof List<?> list)) {
-
                 return List.of();
             }
 
@@ -248,7 +235,6 @@ public class ElasticIndexClient implements SearchIndex {
                     .map(ElasticIndexClient::mapSearchHit)
                     .toList();
         } catch (RestClientException ex) {
-
             return List.of();
         }
     }
@@ -261,7 +247,6 @@ public class ElasticIndexClient implements SearchIndex {
      */
     public List<Map<String, Object>> fieldCaps() {
         if (!properties.isEnabled()) {
-
             return List.of();
         }
         try {
@@ -272,7 +257,6 @@ public class ElasticIndexClient implements SearchIndex {
                     .body(Map.class);
             Object fieldsObject = response == null ? null : response.get("fields");
             if (!(fieldsObject instanceof Map<?, ?> fields)) {
-
                 return List.of();
             }
             List<Map<String, Object>> result = new java.util.ArrayList<>();
@@ -299,7 +283,6 @@ public class ElasticIndexClient implements SearchIndex {
 
             return result;
         } catch (RestClientException ex) {
-
             return List.of();
         }
     }
@@ -311,7 +294,6 @@ public class ElasticIndexClient implements SearchIndex {
      * default).
      */
     public List<String> termsEnum(String field, String prefix, int size) {
-
         return termsEnum(field, prefix, size, false);
     }
 
@@ -332,7 +314,6 @@ public class ElasticIndexClient implements SearchIndex {
      */
     public List<String> termsEnum(String field, String prefix, int size, boolean caseInsensitive) {
         if (!properties.isEnabled() || field == null || field.isBlank() || !TERMS_ENUM_FIELDS.contains(field)) {
-
             return List.of();
         }
         try {
@@ -350,13 +331,11 @@ public class ElasticIndexClient implements SearchIndex {
                     .body(Map.class);
             Object terms = response == null ? null : response.get("terms");
             if (!(terms instanceof List<?> list)) {
-
                 return List.of();
             }
 
             return list.stream().map(String::valueOf).toList();
         } catch (RestClientException ex) {
-
             return List.of();
         }
     }
@@ -375,7 +354,6 @@ public class ElasticIndexClient implements SearchIndex {
 
     private void ensureIndex() {
         if (indexReady.get()) {
-
             return;
         }
         try {
@@ -387,8 +365,8 @@ public class ElasticIndexClient implements SearchIndex {
             indexReady.set(true);
 
             return;
-        } catch (RestClientException ignored) {
-            // Create below. If another process wins the race, indexing will retry on the next event.
+        } catch (HttpClientErrorException.NotFound missing) {
+            // A timeout, outage or permissions error provides no evidence that the index is missing.
         }
 
         Map<String, Object> indexDefinition = Map.of(
@@ -418,7 +396,6 @@ public class ElasticIndexClient implements SearchIndex {
     }
 
     private static Map<String, Object> document(AgentSession session, AgentEvent event) {
-
         return Map.of(
                 "sessionId", session.id(),
                 "source", event.source(),
