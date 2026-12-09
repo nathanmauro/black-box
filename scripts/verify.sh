@@ -43,6 +43,10 @@ step "git diff --check (whitespace errors in tracked changes)"
 git diff --check
 git diff --cached --check
 
+step "Tracked public-repository data"
+python3 -B -m unittest discover -s scripts/privacy -p 'test_*.py'
+python3 -B scripts/privacy/public_privacy.py
+
 step "Hook durability and deployment recovery"
 ./scripts/test-agent-hook.sh
 ./scripts/test-deploy-local.sh

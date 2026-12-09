@@ -157,7 +157,8 @@ Maven distribution.
 
 Use a separate checkout for verification builds if a service is running from your working copy;
 packaging replaces files under `target/`. The full verification path includes packaged browser
-journeys against disposable storage. See
+journeys against disposable storage. To run the privacy check on staged filenames and text, use
+`python3 -B scripts/privacy/public_privacy.py`. See
 [frontend standards](docs/frontend-standards.md), [Java formatting](docs/java-formatting.md),
 [Java test stories](docs/java-tests.md), [architecture](docs/architecture.md), and
 [package conventions](docs/architecture/package-conventions.md).
