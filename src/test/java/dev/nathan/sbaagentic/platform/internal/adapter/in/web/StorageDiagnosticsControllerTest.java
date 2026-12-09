@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import dev.nathan.sbaagentic.TemporarySqliteDatabase;
 import dev.nathan.sbaagentic.memory.MemoryEmbeddingBackfillRequest;
 import dev.nathan.sbaagentic.memory.MemoryEmbeddingOperations;
 import dev.nathan.sbaagentic.memory.internal.application.port.TextEmbedder;
@@ -42,13 +43,15 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
+@ContextConfiguration(initializers = TemporarySqliteDatabase.class)
 @SpringBootTest(
         properties = {
-            "spring.datasource.url=jdbc:sqlite:${java.io.tmpdir}/bb-storage-diagnostics-${random.uuid}.db",
+
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
             "sba.elasticsearch.enabled=false",
