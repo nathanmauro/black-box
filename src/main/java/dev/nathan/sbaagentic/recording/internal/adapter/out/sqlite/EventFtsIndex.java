@@ -18,6 +18,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -225,69 +227,90 @@ public class EventFtsIndex implements FullTextIndexInspector {
      * restart resumes where it left off. Rows ingested after the target are trigger-covered and
      * never touched here.
      */
-    public void runBackfill() {
-        if (!available) {
-            return;
-        }
-        while (true) {
-            Map<String, Object> state = state();
-            if (state == null || ((Number) state.get("complete")).intValue() == 1) {
-                backfillComplete = state != null;
-
-                return;
-            }
-            long last = ((Number) state.get("last_rowid")).longValue();
-            long target = ((Number) state.get("target_rowid")).longValue();
-            Long batchEnd = jdbcTemplate.queryForObject("""
-                SELECT max(rowid) FROM (
-                  SELECT rowid FROM agent_events
-                   WHERE rowid > ? AND rowid <= ?
-                   ORDER BY rowid LIMIT ?
-                )
-                """, Long.class, last, target, BATCH_SIZE);
-            if (batchEnd == null) {
-                markComplete(target);
-
-                return;
-            }
-            jdbcTemplate.update("""
-                INSERT INTO event_fts(rowid, text, tool_name, extra)
-                SELECT rowid, coalesce(text, ''), coalesce(tool_name, ''), %s
-                  FROM agent_events
-                 WHERE rowid > ? AND rowid <= ?
-                """.formatted(extraExpression("")), last, batchEnd);
-            if (batchEnd >= target) {
-                markComplete(target);
-
-                return;
-            }
-            jdbcTemplate.update(
-                    "UPDATE search_index_state SET last_rowid = ?, updated_at = ? WHERE id = ?",
-                    batchEnd,
-                    clock.instant().toString(),
-                    STATE_ID);
-        }
-    }
-
-    /**
-     * Rebuild = delete-all + the same backfill job. The target is captured after the wipe, so a
-     * concurrent ingest can at worst be indexed twice (its trigger entry plus the backfill copy) —
-     * a duplicate entry is invisible to the {@code rowid IN} query shape — never lost.
-     */
-    public void rebuild() {
+    public synchronized void runBackfill() {
         if (!available) {
             return;
         }
         backfillComplete = false;
-        jdbcTemplate.execute("INSERT INTO event_fts(event_fts) VALUES('delete-all')");
-        jdbcTemplate.update("""
-            UPDATE search_index_state
-               SET last_rowid = 0,
-                   target_rowid = coalesce((SELECT max(rowid) FROM agent_events), 0),
-                   complete = CASE WHEN coalesce((SELECT max(rowid) FROM agent_events), 0) = 0 THEN 1 ELSE 0 END,
-                   updated_at = ?
-             WHERE id = ?
-            """, clock.instant().toString(), STATE_ID);
+        while (Boolean.TRUE.equals(writes.execute(status -> writeNextBatch()))) {
+            // Release the writer between bounded batches so incoming captures can commit.
+        }
+    }
+
+    private boolean writeNextBatch() {
+        var state = state();
+        if (state == null) {
+            return false;
+        }
+        if (((Number) state.get("complete")).intValue() == 1) {
+            publishReadyAfterCommit();
+
+            return false;
+        }
+        long last = ((Number) state.get("last_rowid")).longValue();
+        long target = ((Number) state.get("target_rowid")).longValue();
+        Long batchEnd = jdbcTemplate.queryForObject("""
+            SELECT max(rowid) FROM (
+              SELECT rowid FROM agent_events
+               WHERE rowid > ? AND rowid <= ?
+               ORDER BY rowid LIMIT ?
+            )
+            """, Long.class, last, target, BATCH_SIZE);
+        if (batchEnd != null) {
+            // A trigger may already have installed a document in this range. A plain FTS5
+            // INSERT can leave old postings for that rowid alongside the current content.
+            jdbcTemplate.update("""
+                INSERT OR REPLACE INTO event_fts(rowid, text, tool_name, extra)
+                SELECT rowid, coalesce(text, ''), coalesce(tool_name, ''), %s
+                  FROM agent_events
+                 WHERE rowid > ? AND rowid <= ?
+                """.formatted(extraExpression("")), last, batchEnd);
+        }
+        boolean complete = batchEnd == null || batchEnd >= target;
+        jdbcTemplate.update(
+                """
+            UPDATE search_index_state SET last_rowid = ?, complete = ?, updated_at = ? WHERE id = ?
+            """,
+                complete ? target : batchEnd,
+                complete ? 1 : 0,
+                clock.instant().toString(),
+                STATE_ID);
+        if (complete) {
+            publishReadyAfterCommit();
+        }
+
+        return !complete;
+    }
+
+    private void publishReadyAfterCommit() {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                backfillComplete = true;
+            }
+        });
+    }
+
+    /**
+     * Capture the rebuild target and clear its postings atomically. A restart sees either
+     * the previous complete index or the bounded work required to rebuild it.
+     */
+    public synchronized void rebuild() {
+        if (!available) {
+            return;
+        }
+        backfillComplete = false;
+        writes.executeWithoutResult(status -> {
+            jdbcTemplate.execute("INSERT INTO event_fts(event_fts) VALUES('delete-all')");
+            jdbcTemplate.update("""
+                UPDATE search_index_state
+                   SET last_rowid = 0,
+                       target_rowid = coalesce((SELECT max(rowid) FROM agent_events), 0),
+                       complete = CASE WHEN coalesce((SELECT max(rowid) FROM agent_events), 0) = 0 THEN 1 ELSE 0 END,
+                       updated_at = ?
+                 WHERE id = ?
+                """, clock.instant().toString(), STATE_ID);
+        });
         runBackfill();
     }
 
@@ -317,15 +340,6 @@ public class EventFtsIndex implements FullTextIndexInspector {
         } catch (RuntimeException ex) {
             log.warn("FTS5 backfill failed; free-text search stays on the LIKE fallback: {}", ex.getMessage());
         }
-    }
-
-    private void markComplete(long target) {
-        jdbcTemplate.update(
-                "UPDATE search_index_state SET last_rowid = ?, complete = 1, updated_at = ? WHERE id = ?",
-                target,
-                clock.instant().toString(),
-                STATE_ID);
-        backfillComplete = true;
     }
 
     private boolean stateComplete() {

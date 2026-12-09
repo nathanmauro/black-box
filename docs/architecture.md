@@ -300,8 +300,9 @@ queries for another model also use that path. Leaving the extension unconfigured
 SQLite maintains the rebuildable FTS index inside the canonical transaction. Inserts, deletes,
 and updates to indexed fields or the event rowid maintain the search postings. Updating only
 the derived human turn keeps the existing postings. Startup upgrades the update trigger
-atomically. A chunked background job backfills the index, and free-text search uses per-term
-LIKE while FTS is unavailable.
+atomically. Each backfill batch commits its current postings and progress together. A rebuild
+resets its target and postings in one transaction, so a restart can resume from the last
+committed checkpoint. Free-text search uses per-term LIKE while FTS is unavailable.
 The semantics differ: FTS5 matches token prefixes, while LIKE matches substrings; see
 [PostgreSQL behavior and limits](postgres-backend.md#behavior-and-limits). **Invariant: never `VACUUM` the live database without an FTS rebuild afterwards.**
 `agent_events` has a TEXT primary key, so its implicit rowids may be renumbered by VACUUM, silently

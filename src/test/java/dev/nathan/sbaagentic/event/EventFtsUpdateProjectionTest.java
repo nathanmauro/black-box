@@ -1,6 +1,7 @@
 package dev.nathan.sbaagentic.recording;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite.EventFtsIndex;
 import java.nio.file.Path;
@@ -13,7 +14,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.transaction.support.TransactionTemplate;
 
 class EventFtsUpdateProjectionTest {
     @TempDir
@@ -89,6 +92,76 @@ class EventFtsUpdateProjectionTest {
         jdbc.update("UPDATE agent_events SET text='newtoken' WHERE id='event'");
         assertThat(matches("newtoken")).containsExactly(1L);
         assertThat(matches("oldtoken")).isEmpty();
+    }
+
+    @Test
+    void aFailedRebuildResetLeavesThePreviouslyCommittedIndexAndCheckpointTogether() {
+        jdbc.execute("""
+            CREATE TRIGGER fail_reset BEFORE UPDATE OF target_rowid ON search_index_state BEGIN
+              SELECT RAISE(ABORT, 'fixture interrupted reset');
+            END
+            """);
+        assertThatThrownBy(index::rebuild).hasMessageContaining("fixture interrupted reset");
+        assertThat(matches("oldtoken")).containsExactly(1L);
+        assertThat(jdbc.queryForObject("SELECT complete FROM search_index_state", Integer.class))
+                .isOne();
+
+        jdbc.execute("DROP TRIGGER fail_reset");
+        index.runBackfill();
+        assertThat(index.ready()).isTrue();
+        assertThat(matches("oldtoken")).containsExactly(1L);
+    }
+
+    @Test
+    void aFailedBatchCheckpointRollsBackItsPostingsAndCanResume() {
+        jdbc.update("INSERT INTO agent_events(id,text) VALUES('two','secondtoken')");
+        jdbc.execute("INSERT INTO event_fts(event_fts) VALUES('delete-all')");
+        jdbc.update("UPDATE search_index_state SET last_rowid=0, target_rowid=2, complete=0");
+        jdbc.execute("""
+            CREATE TRIGGER fail_progress BEFORE UPDATE OF last_rowid ON search_index_state BEGIN
+              SELECT RAISE(ABORT, 'fixture interrupted checkpoint');
+            END
+            """);
+
+        assertThatThrownBy(index::runBackfill).hasMessageContaining("fixture interrupted checkpoint");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM event_fts", Integer.class))
+                .isZero();
+        assertThat(jdbc.queryForObject("SELECT last_rowid FROM search_index_state", Long.class))
+                .isZero();
+
+        jdbc.execute("DROP TRIGGER fail_progress");
+        index.runBackfill();
+        assertThat(matches("oldtoken")).containsExactly(1L);
+        assertThat(matches("secondtoken")).containsExactly(2L);
+        assertThat(index.ready()).isTrue();
+    }
+
+    @Test
+    void resumingReplacesStalePostingsForAnAlreadyIndexedRowid() {
+        jdbc.execute("INSERT INTO event_fts(event_fts) VALUES('delete-all')");
+        jdbc.update("INSERT INTO event_fts(rowid,text) VALUES (1,'staletoken')");
+        jdbc.update("UPDATE search_index_state SET last_rowid=0, target_rowid=1, complete=0");
+        index.runBackfill();
+        assertThat(matches("oldtoken")).containsExactly(1L);
+        assertThat(matches("staletoken")).isEmpty();
+    }
+
+    @Test
+    void readinessWaitsForAnEnclosingTransactionToCommit() {
+        jdbc.execute("INSERT INTO event_fts(event_fts) VALUES('delete-all')");
+        jdbc.update("UPDATE search_index_state SET last_rowid=0, target_rowid=1, complete=0");
+        var outer = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
+        outer.executeWithoutResult(status -> {
+            index.runBackfill();
+            assertThat(matches("oldtoken")).containsExactly(1L);
+            assertThat(index.ready()).isFalse();
+            status.setRollbackOnly();
+        });
+        assertThat(index.ready()).isFalse();
+        assertThat(matches("oldtoken")).isEmpty();
+        index.runBackfill();
+        assertThat(index.ready()).isTrue();
+        assertThat(matches("oldtoken")).containsExactly(1L);
     }
 
     private List<Long> matches(String term) {
