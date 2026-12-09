@@ -99,7 +99,8 @@ public class ElasticIndexClient implements SearchIndex {
 
             return new ElasticHealth(true, true, properties.getIndexName(), "reachable");
         } catch (RestClientException ex) {
-            return new ElasticHealth(true, false, properties.getIndexName(), ex.getMessage());
+            return new ElasticHealth(
+                    true, false, properties.getIndexName(), ProviderFailure.detail("Elasticsearch", ex));
         }
     }
 
