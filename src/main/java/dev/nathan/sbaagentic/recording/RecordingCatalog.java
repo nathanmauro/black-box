@@ -26,17 +26,18 @@ public interface RecordingCatalog {
 
     /** Flat listing that also includes subagent children; {@link #recentSessions(int)} hides them. */
     default List<AgentSession> recentSessions(int limit, boolean includeChildren) {
-
         return recentSessions(limit, includeChildren, false);
     }
 
     /** {@code humanOnly} keeps only sessions that have a classified human turn ({@code firstHumanTurn != null}). */
     List<AgentSession> recentSessions(int limit, boolean includeChildren, boolean humanOnly);
 
+    /** A picker can omit stored summary text while preserving search fields and session order. */
+    List<AgentSession> recentSessions(int limit, boolean includeChildren, boolean humanOnly, boolean includeSummary);
+
     List<AgentSession> recentSessionsMissingSummary(int limit);
 
     default List<AgentEvent> eventsForSession(String sessionId, int limit) {
-
         return eventsForSession(sessionId, limit, false);
     }
 
@@ -48,7 +49,6 @@ public interface RecordingCatalog {
 
     /** Cursor-paged event search with a hard internal-session boundary. */
     default EventFeedResponse feedForSession(String sessionId, String query, String before, int limit) {
-
         return feedForSession(sessionId, query, before, limit, false);
     }
 
@@ -63,7 +63,6 @@ public interface RecordingCatalog {
 
     default EventFeedResponse feed(
             String query, boolean meaningfulOnly, String before, String since, List<String> projectScopes, int limit) {
-
         return feed(query, meaningfulOnly, before, since, projectScopes, limit, false);
     }
 
@@ -78,19 +77,16 @@ public interface RecordingCatalog {
             boolean humanOnly);
 
     default EventFeedResponse feed(String query, boolean meaningfulOnly, String before, String since, int limit) {
-
         return feed(query, meaningfulOnly, before, since, List.of(), limit);
     }
 
     default EventFacetCounts facetCounts(String query, boolean meaningfulOnly, List<String> projectScopes) {
-
         return facetCounts(query, meaningfulOnly, projectScopes, false);
     }
 
     EventFacetCounts facetCounts(String query, boolean meaningfulOnly, List<String> projectScopes, boolean humanOnly);
 
     default EventFacetCounts facetCounts(String query, boolean meaningfulOnly) {
-
         return facetCounts(query, meaningfulOnly, List.of());
     }
 

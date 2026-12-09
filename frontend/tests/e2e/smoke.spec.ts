@@ -132,14 +132,21 @@ test("keyboard palette opens the named destination from a previous selection", a
       await expect(mode.getByRole("tab", { name: label })).toHaveAttribute("aria-selected", "true");
     } else {
       const title = label === "Graph" ? "Map recalled intent by project" : "Broadcasts";
-      await expect(page.getByRole("heading", { name: title })).toBeVisible();
+      await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
     }
   }
 });
 
 test("command palette jumps to a session", async ({ page }) => {
   await page.goto("/");
+  const choices = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === "/api/sessions" && url.searchParams.get("includeSummary") === "false";
+  });
   await page.keyboard.press("Meta+k");
+  const rows = (await (await choices).json()) as Array<{ summary?: string | null }>;
+  expect(rows.length).toBeGreaterThan(0);
+  expect(rows.every((row) => row.summary == null)).toBe(true);
   const input = page.getByPlaceholder("Jump to session or filter Stream...");
   await expect(input).toBeVisible();
   await input.fill("Frontend build");

@@ -141,7 +141,7 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
             return recordingCatalog.findSessionById(id).stream().toList();
         }
         List<AgentSession> sessions = recordingCatalog.recentSessions(
-                limit == null ? 3 : clampLimit(limit), false, Boolean.TRUE.equals(humanOnly));
+                limit == null ? 3 : clampLimit(limit), false, Boolean.TRUE.equals(humanOnly), full);
 
         if (full) {
             return sessions;

@@ -81,7 +81,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
   const [remoteQuery, setRemoteQuery] = createSignal<RemoteQuery>();
   const [sessions] = createResource(
     () => (props.open ? { human: humanOnly() } : undefined),
-    async ({ human }) => getSessions(120, false, human),
+    async ({ human }) => getSessions(120, false, human, { includeSummary: false }),
     {
       initialValue: [] as AgentSession[],
     },

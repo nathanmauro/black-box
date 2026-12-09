@@ -35,7 +35,6 @@ class McpTokenBudgetTest {
         try (var isolated = new URLClassLoader(urls, ClassLoader.getPlatformClassLoader()) {
             @Override
             public URL getResource(String name) {
-
                 return name.endsWith("o200k_base.tiktoken") ? null : super.getResource(name);
             }
         }) {
@@ -172,7 +171,7 @@ class McpTokenBudgetTest {
         for (int i = 0; i < 15; i++)
             sessions.add(new AgentSession(
                     "session-" + i, "fixture", "client-" + i, DENSE, null, null, NOW, NOW, 2, null, DENSE));
-        when(catalog.recentSessions(15, false, false)).thenReturn(sessions);
+        when(catalog.recentSessions(15, false, false, false)).thenReturn(sessions);
         when(catalog.findSessionById("session-0")).thenReturn(Optional.of(sessions.getFirst()));
         ToolCallback tool = Arrays.stream(new MemoryMcpTools(catalog, null, null, null, null, null).get())
                 .filter(candidate -> candidate.getToolDefinition().name().equals("recentSessions"))

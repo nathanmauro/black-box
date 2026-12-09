@@ -24,6 +24,10 @@ Enter to open that destination. Closing the palette, shortening the query below 
 characters, changing human-only mode, or unmounting cancels a pending search. Results from an older
 request are hidden immediately, including while the next request is pending.
 
+The palette requests recent sessions with `includeSummary=false`. The list keeps every field it
+searches, including the full first human turn. The default session listing and exact session
+lookups still return stored summaries. Compact MCP session indexes use the same SQL projection.
+
 Project story requests follow the selected view, including project switches and alias refreshes.
 An explicit `focus` deep link can need the trajectory detail card even when Timeline is selected;
 that case still loads both the selected timeline and its requested trajectory evidence.

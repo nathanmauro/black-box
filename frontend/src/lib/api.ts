@@ -647,10 +647,12 @@ export function getSessions(
   limit = 250,
   includeChildren = false,
   humanOnly = false,
+  options: { includeSummary?: boolean } = {},
 ): Promise<AgentSession[]> {
   const params = new URLSearchParams({ limit: String(limit) });
   if (includeChildren) params.set("includeChildren", "true");
   if (humanOnly) params.set("humanOnly", "true");
+  if (options.includeSummary === false) params.set("includeSummary", "false");
   return getJson(`/api/sessions?${params.toString()}`);
 }
 
