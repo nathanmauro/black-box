@@ -65,6 +65,24 @@ class StatelessMcpTransportTest {
     }
 
     @Test
+    void unsupportedMethodsReturnAJsonRpcErrorWithTheOriginalRequestId() throws Exception {
+        var app = start();
+        for (Object id : List.of(27, "discovery-probe")) {
+            var request =
+                    Map.<String, Object>of("jsonrpc", "2.0", "id", id, "method", "server/discover", "params", Map.of());
+            var response = post(app, CLIENT_ACCEPT, request);
+            assertThat(response.statusCode()).isEqualTo(200);
+            var body = json.readTree(response.body());
+            assertThat(body.path("jsonrpc").asText()).isEqualTo("2.0");
+            assertThat(body.path("id")).isEqualTo(json.valueToTree(id));
+            assertThat(body.path("error").path("code").asInt()).isEqualTo(-32601);
+            assertThat(body.path("error").path("message").asText()).isEqualTo("Method not found");
+            assertThat(response.body()).doesNotContain("stackTrace", "server/discover");
+        }
+        assertThat(toolNames(app)).contains("recallContext");
+    }
+
+    @Test
     void toolCallsWorkWithoutASessionAndAcrossARestart() throws Exception {
         var before = start();
 
