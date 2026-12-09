@@ -7,9 +7,10 @@ cannot attribute a difference to the heap limit or collector individually.
 
 ## Reproduce
 
-Use a POSIX host with JDK 21 (`java` and `jcmd` on PATH), Maven, Python 3.11+ and `ps`. Where
-`cockpit-svc` is installed, the harness uses it and `lsof` to manage temporary listeners. In CI
-it owns and reaps its own child processes. Run from the repository root.
+Use a POSIX host with JDK 21 (`java` and `jcmd` on PATH), Maven, Python 3.11+ and `ps`.
+In CI the harness owns and reaps its child processes. To use an existing service manager, set
+`BLACKBOX_BENCH_SERVICE_MANAGER` to an executable accepting `up NAME -- COMMAND ...` and
+`down NAME`. Managed runs use `lsof` to locate the JVM. Run from the repository root.
 
 ```sh
 mvn -q -DskipTests package
