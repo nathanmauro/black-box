@@ -48,8 +48,10 @@ public class BroadcastController {
 
     @GetMapping("/session-start")
     public SessionStartState sessionStart(
-            @RequestParam String project, @RequestParam(defaultValue = "false") boolean subagent) {
-        return broadcasts.sessionStart(project, subagent);
+            @RequestParam String project,
+            @RequestParam(defaultValue = "false") boolean subagent,
+            @RequestParam(required = false) String branch) {
+        return broadcasts.sessionStart(project, subagent, branch);
     }
 
     @PutMapping

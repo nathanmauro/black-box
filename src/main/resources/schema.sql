@@ -202,3 +202,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_project_broadcasts_open_key
 
 CREATE INDEX IF NOT EXISTS idx_project_broadcasts_kind_open
     ON project_broadcasts (kind, updated_at) WHERE cleared_at IS NULL;
+
+-- Only explicitly branch-qualified new handoffs enter this narrow lookup.
+CREATE TABLE IF NOT EXISTS branch_handoffs (
+    event_id TEXT PRIMARY KEY REFERENCES agent_events(id) ON DELETE CASCADE,
+    project_scope TEXT NOT NULL,
+    branch TEXT NOT NULL,
+    observed_key TEXT NOT NULL,
+    stream_position BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_branch_handoffs_lookup
+    ON branch_handoffs(project_scope, branch, observed_key DESC, stream_position DESC);

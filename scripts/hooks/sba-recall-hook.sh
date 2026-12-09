@@ -147,6 +147,13 @@ case "$MODE" in
       STATE_BYTES=120
     fi
     RECALL_URL="$SBA_AGENTIC_URL/api/broadcasts/session-start?project=$ENCODED_CWD&subagent=$SUBAGENT"
+    if [ "$SUBAGENT" = false ] && BRANCH_REF="$(
+      unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE
+      GIT_OPTIONAL_LOCKS=0 git -C "$CWD" symbolic-ref --quiet HEAD 2>/dev/null
+    )" && [[ "$BRANCH_REF" == refs/heads/* ]]; then
+      ENCODED_BRANCH="$(jq -nr --arg v "${BRANCH_REF#refs/heads/}" '$v | @uri')"
+      RECALL_URL="$RECALL_URL&branch=$ENCODED_BRANCH"
+    fi
     ;;
   *)
     recall_log "skipped:bad-mode" "$CWD" "$SESSION_ID" 0 0

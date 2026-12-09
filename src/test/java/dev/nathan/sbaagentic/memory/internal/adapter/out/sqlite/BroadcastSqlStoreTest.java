@@ -45,7 +45,12 @@ class BroadcastSqlStoreTest {
     void setUp() throws Exception {
         DataSource source = initializedDatabase();
         jdbc = new JdbcTemplate(source);
-        service = new BroadcastService(new BroadcastSqlStore(jdbc), scope -> List.of(scope), clock, published::add);
+        service = new BroadcastService(
+                new BroadcastSqlStore(jdbc),
+                scope -> List.of(scope),
+                (scopes, branch, since, asOf) -> java.util.Optional.empty(),
+                clock,
+                published::add);
     }
 
     protected DataSource initializedDatabase() throws Exception {
@@ -63,7 +68,7 @@ class BroadcastSqlStoreTest {
     @Test
     void sessionStartShowsCurrentProjectStateAndOnlyTheNextDayOfFollowUps() {
         service.set(hazard(CATALOG, "other", "Other project"));
-        assertThat(service.sessionStart(BLACK_BOX, false).context()).isEmpty();
+        assertThat(service.sessionStart(BLACK_BOX, false, null).context()).isEmpty();
         service.set(hazard(BLACK_BOX, "lock", "Database busy"));
         service.set(broadcast(BLACK_BOX, "contract", "invariant", "Use the stable API", null));
         service.set(broadcast(
@@ -84,14 +89,14 @@ class BroadcastSqlStoreTest {
                 "tentacle",
                 "Stale noise",
                 clock.instant().minusSeconds(2).toString()));
-        var parent = service.sessionStart(BLACK_BOX, false);
+        var parent = service.sessionStart(BLACK_BOX, false, null);
         assertThat(parent.items()).isEqualTo(3);
         assertThat(parent.context())
                 .contains("hazard [lock] Database busy", "invariant [contract]", "tentacle [soon]")
                 .doesNotContain("later", "overdue", "Other project");
-        assertThat(service.sessionStart(BLACK_BOX, true).context()).isEqualTo("hazard [lock] Database busy");
+        assertThat(service.sessionStart(BLACK_BOX, true, null).context()).isEqualTo("hazard [lock] Database busy");
         clock.advance(Duration.ofDays(1));
-        assertThat(service.sessionStart(BLACK_BOX, false).context()).doesNotContain("tentacle");
+        assertThat(service.sessionStart(BLACK_BOX, false, null).context()).doesNotContain("tentacle");
     }
 
     @Test
@@ -100,7 +105,7 @@ class BroadcastSqlStoreTest {
             service.set(hazard(BLACK_BOX, "long-" + i, "first\nnext " + "🧪".repeat(90)));
         }
         for (boolean subagent : List.of(false, true)) {
-            var state = service.sessionStart(BLACK_BOX, subagent);
+            var state = service.sessionStart(BLACK_BOX, subagent, null);
             assertThat((state.context() + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8).length)
                     .isLessThanOrEqualTo(subagent ? 120 : 300);
             assertThat(state.context()).contains("first next").doesNotContain("�", "\nnext");
