@@ -1,5 +1,8 @@
 package dev.nathan.sbaagentic.platform.internal.adapter.in.cli;
 
+import static dev.nathan.sbaagentic.platform.internal.adapter.in.cli.CliOptions.flag;
+import static dev.nathan.sbaagentic.platform.internal.adapter.in.cli.CliOptions.option;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.nathan.sbaagentic.memory.MemoryEmbeddingBackfillRequest;
 import dev.nathan.sbaagentic.memory.MemoryEmbeddingOperations;
@@ -197,11 +200,7 @@ public class SbaCli implements ApplicationRunner {
     }
 
     private void init(ApplicationArguments args) throws IOException {
-        Path homeDir = Path.of(option(args, "home", System.getProperty("user.home", ".")));
-        Path repoRoot = Path.of(option(args, "repo-root", System.getProperty("user.dir", ".")));
-        String url = option(args, "url", "http://127.0.0.1:8766");
-        boolean apply = flag(args, "apply");
-        writeJson(new ClientOnboardingPlanner(objectMapper).plan(homeDir, repoRoot, url, apply));
+        writeJson(new ClientOnboardingPlanner(objectMapper).plan(args));
     }
 
     private void exportAdr(ApplicationArguments args) throws IOException {
@@ -233,29 +232,5 @@ public class SbaCli implements ApplicationRunner {
     private static int optionInt(ApplicationArguments args, String name, int defaultValue) {
 
         return Integer.parseInt(option(args, name, Integer.toString(defaultValue)));
-    }
-
-    private static boolean flag(ApplicationArguments args, String name) {
-        List<String> values = args.getOptionValues(name);
-        if (values == null) {
-
-            return false;
-        }
-        if (values.isEmpty()) {
-
-            return true;
-        }
-
-        return Boolean.parseBoolean(values.getFirst());
-    }
-
-    private static String option(ApplicationArguments args, String name, String defaultValue) {
-        List<String> values = args.getOptionValues(name);
-        if (values == null || values.isEmpty()) {
-
-            return defaultValue;
-        }
-
-        return values.getFirst();
     }
 }

@@ -70,8 +70,9 @@ claude mcp add --transport http --scope user black-box http://localhost:8766/mcp
 ```
 
 (Existing client registrations using the historical `sba-agentic` alias continue working unchanged.)
-Or preview hooks, MCP commands, and the bundled agent skill in one dry-run command with
-`./scripts/blackbox init` (pass `--apply` to write them). Use your chosen port if it differs. Once
+From a source checkout, `./scripts/blackbox init` prints MCP registration commands and previews
+client hook and project skill files. Pass `--apply` to write available files, then run the printed
+registration commands for your clients. Use your chosen port if it differs. Once
 registered against a running server, agents can call `recallContext` at the start of a task and
 `captureDecision` or `captureHandoff` at closeout. Opt-in hooks can also record session events
 (including Claude `Stop` responses) or inject a compact startup recall packet; see

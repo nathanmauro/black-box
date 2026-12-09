@@ -25,6 +25,11 @@ public class SbaAgenticApplication {
 
             return;
         }
+        if (args.length > 0 && "init".equals(args[0])) {
+            System.out.println(CliCommands.initReport(args));
+
+            return;
+        }
         // Unknown/retired commands must never accidentally start an API server or open a database.
         if (args.length > 0 && !args[0].startsWith("--") && !CliCommands.isCommand(args[0])) {
             throw new IllegalArgumentException("Unknown command: " + args[0]);
