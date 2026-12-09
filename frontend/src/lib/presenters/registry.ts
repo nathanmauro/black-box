@@ -4,6 +4,7 @@ import { applyPatchPresenter } from "./applyPatch";
 import { bashPresenter } from "./bash";
 import { editPresenter } from "./edit";
 import { genericPresenter } from "./generic";
+import { planPresenter } from "./plan";
 import { readPresenter } from "./read";
 import type { Presentation, Presenter } from "./types";
 import { writePresenter } from "./write";
@@ -12,6 +13,9 @@ const REGISTRY: Record<string, Presenter> = {
   bash: bashPresenter,
   shell: bashPresenter,
   read: readPresenter,
+  update_plan: planPresenter,
+  "functions.update_plan": planPresenter,
+  todowrite: planPresenter,
   edit: editPresenter,
   write: writePresenter,
   apply_patch: applyPatchPresenter,
