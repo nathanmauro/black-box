@@ -1,0 +1,185 @@
+package dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.zaxxer.hikari.HikariDataSource;
+import dev.nathan.sbaagentic.project.ProjectKey;
+import java.sql.Connection;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.context.ApplicationContext;
+import org.springframework.dao.DataAccessException;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = {
+            "spring.profiles.active=offline",
+            "spring.datasource.url=jdbc:sqlite:${java.io.tmpdir}/bb-pools-${random.uuid}.db",
+            "spring.datasource.hikari.connection-timeout=1000"
+        })
+class SqliteReadPoolHttpTest {
+    @Autowired
+    ApplicationContext app;
+
+    @Autowired
+    TestRestTemplate http;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    @Autowired
+    PlatformTransactionManager manager;
+
+    @Test
+    void nestedReadsUseTheWriterAndOuterReadTransactionsRejectWrites() {
+        TransactionTemplate read = new TransactionTemplate(manager);
+        read.setReadOnly(true);
+        TransactionTemplate write = new TransactionTemplate(manager);
+        assertThat(app.getBean("sqliteWriter", HikariDataSource.class).getMaximumPoolSize())
+                .isOne();
+        assertThat(app.getBean("sqliteReader", HikariDataSource.class).getMaximumPoolSize())
+                .isEqualTo(4);
+        assertThatThrownBy(() -> read.executeWithoutResult(status -> {
+                    assertThat(jdbc.queryForObject("PRAGMA query_only", Integer.class))
+                            .isOne();
+                    assertThat(jdbc.queryForObject("PRAGMA cache_size", Integer.class))
+                            .isEqualTo(-8192);
+                    jdbc.update("DELETE FROM event_stream_state WHERE 0");
+                }))
+                .isInstanceOf(DataAccessException.class);
+        write.executeWithoutResult(status -> {
+            assertThat(jdbc.queryForObject("PRAGMA query_only", Integer.class)).isZero();
+            assertThat(jdbc.queryForObject("PRAGMA cache_size", Integer.class)).isEqualTo(-16384);
+            jdbc.execute("CREATE TABLE rollback_marker (id INTEGER PRIMARY KEY)");
+            jdbc.update("INSERT INTO rollback_marker VALUES (42)");
+            read.executeWithoutResult(
+                    inner -> assertThat(jdbc.queryForObject("SELECT id FROM rollback_marker", Integer.class))
+                            .isEqualTo(42));
+            status.setRollbackOnly();
+        });
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM sqlite_master WHERE name='rollback_marker'", Integer.class))
+                .isZero();
+    }
+
+    @Test
+    void slowSessionQueryReturnsRetryableErrorAndTheSameReaderIsReusable() throws Exception {
+        HikariDataSource pool = app.getBean("sqliteReader", HikariDataSource.class);
+        List<Connection> held = new ArrayList<>();
+        var event =
+                Map.of("source", "cli", "clientSessionId", "deadline", "eventType", "Observation", "text", "fixture");
+        assertThat(http.postForEntity("/api/events", event, String.class).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+        try {
+            while (held.size() < pool.getMaximumPoolSize() - 1) {
+                held.add(pool.getConnection());
+            }
+            // Replace only this disposable DB's session read with a deterministic, CPU-bound scan.
+            jdbc.execute("ALTER TABLE agent_sessions RENAME TO deadline_sessions");
+            try {
+                jdbc.execute("""
+                    CREATE VIEW agent_sessions AS
+                    SELECT s.* FROM deadline_sessions s WHERE (
+                        WITH RECURSIVE counts(n) AS (
+                            VALUES(0) UNION ALL SELECT n + 1 FROM counts WHERE n < 50000000
+                        ) SELECT max(n) FROM counts
+                    ) IS NOT NULL
+                    """);
+                long started = System.nanoTime();
+                var response = http.getForEntity("/api/sessions", String.class);
+                Duration elapsed = Duration.ofNanos(System.nanoTime() - started);
+                assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+                assertThat(response.getHeaders().getFirst("Retry-After")).isEqualTo("2");
+                assertThat(response.getBody()).contains("sqlite_read_timeout");
+                assertThat(elapsed).isBetween(Duration.ofMillis(1750), Duration.ofSeconds(6));
+            } finally {
+                jdbc.execute("DROP VIEW IF EXISTS agent_sessions");
+                jdbc.execute("ALTER TABLE deadline_sessions RENAME TO agent_sessions");
+            }
+            // Bypass transaction setup: an uncleared native handler would interrupt this next
+            // borrow after 4,096 VM instructions, even though it has no deadline of its own.
+            try (var raw = pool.getConnection();
+                    var statement = raw.createStatement();
+                    var result = statement.executeQuery("""
+                        WITH RECURSIVE counts(n) AS (
+                            VALUES(0) UNION ALL SELECT n + 1 FROM counts WHERE n < 10000
+                        ) SELECT max(n) FROM counts
+                        """)) {
+                assertThat(result.next()).isTrue();
+                assertThat(result.getInt(1)).isEqualTo(10000);
+            }
+            assertThat(http.getForEntity("/api/sessions", String.class).getStatusCode())
+                    .isEqualTo(HttpStatus.OK);
+        } finally {
+            for (Connection connection : held) {
+                connection.close();
+            }
+        }
+    }
+
+    @Test
+    void frequentReadsCompleteWhileTheWriterIsBusy() throws Exception {
+        String project = "/fixture/read-pool";
+        var message = Map.of("repo", project, "key", "fixture-marker", "kind", "hazard", "message", "Synthetic notice");
+        assertThat(http.postForEntity("/api/broadcasts", message, String.class).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+        String key = ProjectKey.of(project).encoded();
+        try (Connection held =
+                app.getBean("sqliteWriter", HikariDataSource.class).getConnection()) {
+            for (String endpoint : List.of(
+                    "/api/sessions",
+                    "/api/projects",
+                    "/api/projects/" + key + "/graph",
+                    "/api/recall?query=",
+                    "/api/events/facets?q=is:all")) {
+                assertThat(http.getForEntity(endpoint, String.class).getStatusCode())
+                        .as(endpoint)
+                        .isEqualTo(HttpStatus.OK);
+            }
+            var scoped = http.getForEntity("/api/recall?project=" + project, String.class);
+            assertThat(scoped.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(scoped.getBody()).contains("fixture-marker");
+        }
+    }
+
+    @Test
+    void captureCanCommitWithEveryReadConnectionHeld() throws Exception {
+        HikariDataSource pool = app.getBean("sqliteReader", HikariDataSource.class);
+        List<Connection> held = new ArrayList<>();
+        try {
+            while (held.size() < pool.getMaximumPoolSize()) {
+                held.add(pool.getConnection());
+            }
+            var result = http.postForEntity(
+                    "/api/events",
+                    Map.of(
+                            "source",
+                            "cli",
+                            "clientSessionId",
+                            "busy-readers",
+                            "cwd",
+                            "/fixture/read-pool",
+                            "eventType",
+                            "Observation",
+                            "text",
+                            "sample"),
+                    String.class);
+            assertThat(result.getStatusCode()).as(result.getBody()).isEqualTo(HttpStatus.OK);
+        } finally {
+            for (Connection connection : held) {
+                connection.close();
+            }
+        }
+    }
+}

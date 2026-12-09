@@ -11,18 +11,16 @@ import dev.nathan.sbaagentic.project.ProjectScopeOperations;
 import dev.nathan.sbaagentic.project.internal.application.port.ProjectAliasStore;
 import dev.nathan.sbaagentic.project.internal.domain.ProjectKeyCodec;
 import dev.nathan.sbaagentic.recording.EventRecorded;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
-import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,6 +30,8 @@ import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -49,16 +49,29 @@ public class ProjectAliasService implements ProjectScopeOperations {
             Pattern.compile("(?:\\d{4}-\\d{2}-\\d{2}/realtime-voice-chat(?:-[1-9]\\d*)?"
                     + "|\\d{4}-\\d{2}-\\d{2}-new-realtime-voice-chat)");
 
-    private static final List<String> NESTED_WORKTREE_MARKERS = List.of("/.claude/worktrees/", "/.worktrees/");
-
-    private static final int MAX_DISCOVERY_MISSES = 4096;
-    private static final long DISCOVERY_RETRY_NANOS = Duration.ofSeconds(30).toNanos();
-
     private record CachedAliases(long revision, long loadedAt, AliasSnapshot snapshot) {}
 
     private static final long SNAPSHOT_MAX_AGE_NANOS = Duration.ofSeconds(30).toNanos();
     private volatile CachedAliases cachedAliases;
-    private final LinkedHashMap<String, Long> discoveryMisses = new LinkedHashMap<>();
+    private final WorktreeDiscovery worktrees = new WorktreeDiscovery();
+    private final Map<String, SessionPin> sessionPins = WorktreeDiscovery.boundedCache();
+
+    private record SessionPin(String cwd, Long mutableRevision, WorktreeDiscovery.Observation miss) {
+        boolean currentFor(String scope, ProjectAliasStore repository) {
+            if (!cwd.equals(scope)) {
+
+                return false;
+            }
+            if (miss != null) {
+
+                return miss.current();
+            }
+
+            // Structural aliases are durable. Manual and voice aliases support explicit deletion.
+            return mutableRevision == null || mutableRevision.longValue() == repository.revision();
+        }
+    }
+
     private final ProjectAliasStore repository;
     private final String voiceCanonicalScope;
 
@@ -77,28 +90,32 @@ public class ProjectAliasService implements ProjectScopeOperations {
     @EventListener
     @Order(10)
     public void discoverRecordedProject(EventRecorded recorded) {
-        discoverVerifiedAlias(recorded.session().cwd(), true);
+        discoverVerifiedAlias(recorded.session().cwd(), recorded.session().id());
     }
 
     @Override
+    @Transactional(readOnly = true)
     public String resolve(String scope) {
 
         return snapshot().resolve(scope);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<String> scopesFor(String scope) {
 
         return snapshot().scopesFor(scope);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<ProjectScope> projectScopesFor(String scope) {
 
         return snapshot().projectScopesFor(scope);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public ProjectAliasSnapshot snapshot() {
 
         return currentSnapshot();
@@ -106,7 +123,8 @@ public class ProjectAliasService implements ProjectScopeOperations {
 
     private AliasSnapshot currentSnapshot() {
         // A caller's transaction may see its own writes or an older database snapshot.
-        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()
+                && !TransactionSynchronizationManager.isCurrentTransactionReadOnly()) {
 
             return new AliasSnapshot(repository.findAll());
         }
@@ -117,12 +135,57 @@ public class ProjectAliasService implements ProjectScopeOperations {
 
             return current.snapshot();
         }
-        // A writer can commit between the two reads. A newer graph tagged with the older revision
-        // is harmless: the next revision check reloads it. Never publish transaction-local graphs.
         AliasSnapshot snapshot = new AliasSnapshot(repository.findAll());
-        cachedAliases = new CachedAliases(revision, now, snapshot);
+        // Unscoped discovery and READ COMMITTED can span a commit. An older read transaction
+        // must never reuse that newer graph under its own revision.
+        if (repository.revision() == revision) {
+            cacheCommittedSnapshot(revision, now, snapshot);
+        }
 
         return snapshot;
+    }
+
+    private synchronized void cacheCommittedSnapshot(long revision, long now, AliasSnapshot snapshot) {
+        if (cachedAliases == null || cachedAliases.revision() <= revision) {
+            cachedAliases = new CachedAliases(revision, now, snapshot);
+        }
+    }
+
+    private <T> T mutate(Supplier<T> operation) {
+
+        return repository.mutate(() -> {
+            T result = operation.get();
+            if (TransactionSynchronizationManager.isSynchronizationActive()
+                    && TransactionSynchronizationManager.getSynchronizations().stream()
+                            .noneMatch(sync ->
+                                    sync instanceof PublishAliases publication && publication.owner() == this)) {
+                TransactionSynchronizationManager.registerSynchronization(new PublishAliases());
+            }
+
+            return result;
+        });
+    }
+
+    private final class PublishAliases implements TransactionSynchronization {
+        private long revision;
+        private AliasSnapshot snapshot;
+
+        private ProjectAliasService owner() {
+
+            return ProjectAliasService.this;
+        }
+
+        @Override
+        public void beforeCommit(boolean readOnly) {
+            // Read once after all mutations, including any savepoint rollbacks.
+            revision = repository.revision();
+            snapshot = new AliasSnapshot(repository.findAll());
+        }
+
+        @Override
+        public void afterCommit() {
+            cacheCommittedSnapshot(revision, System.nanoTime(), snapshot);
+        }
     }
 
     public ProjectAlias put(ProjectAliasRequest request) {
@@ -134,7 +197,7 @@ public class ProjectAliasService implements ProjectScopeOperations {
         rejectProtected(aliasKey);
         rejectProtected(requestedCanonical);
 
-        return repository.mutate(() -> putLocked(aliasKey, requestedCanonical));
+        return mutate(() -> putLocked(aliasKey, requestedCanonical));
     }
 
     private ProjectAlias putLocked(String aliasKey, String requestedCanonical) {
@@ -160,7 +223,7 @@ public class ProjectAliasService implements ProjectScopeOperations {
 
     public void delete(String aliasKey) {
         String normalized = requiredScope(aliasKey, "Alias key");
-        repository.mutate(() -> {
+        mutate(() -> {
             ProjectAlias existing = repository
                     .findByAliasKey(normalized)
                     .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Unknown project alias: " + normalized));
@@ -183,189 +246,85 @@ public class ProjectAliasService implements ProjectScopeOperations {
      */
     @EventListener(ApplicationReadyEvent.class)
     public void discoverVerifiedAliases() {
+        AliasSnapshot known = currentSnapshot();
         for (String observedScope : repository.distinctObservedScopes()) {
-            discoverVerifiedAlias(observedScope);
+            if (!known.hasAlias(observedScope)) {
+                discoverVerifiedAlias(observedScope);
+            }
         }
     }
 
     public void discoverVerifiedAlias(String observedScope) {
-        discoverVerifiedAlias(observedScope, false);
+        discoverVerifiedAlias(observedScope, null);
     }
 
-    private void discoverVerifiedAlias(String observedScope, boolean reuseMiss) {
+    private void discoverVerifiedAlias(String observedScope, String sessionId) {
         try {
             if (observedScope == null || observedScope.isBlank() || protectedScope(observedScope)) {
 
                 return;
             }
-            String aliasKey = ProjectKeyCodec.canonicalize(observedScope);
-            if (currentSnapshot().hasAlias(aliasKey) || (reuseMiss && recentlyChecked(aliasKey))) {
+            String cwd = ProjectKeyCodec.canonicalize(observedScope);
+            // Pins are shared between requests. A caller's uncommitted work or old snapshot
+            // must neither consume nor publish one.
+            boolean pin = sessionId != null && !TransactionSynchronizationManager.isActualTransactionActive();
+            SessionPin previous = pin ? sessionPins.get(sessionId) : null;
+            if (previous != null && previous.currentFor(cwd, repository)) {
 
                 return;
             }
-            if (voiceCanonicalScope != null && isCodexVoiceScope(observedScope)) {
-                persistDiscovered(observedScope, voiceCanonicalScope, CODEX_VOICE_SOURCE);
 
-                return;
-            }
-            Optional<String> gitOwner = linkedGitOwner(observedScope);
-            if (gitOwner.isPresent()) {
-                persistDiscovered(observedScope, gitOwner.get(), GIT_COMMONDIR_SOURCE);
+            long revision = pin ? repository.revision() : 0;
+            Optional<ProjectAlias> existing = repository.findByAliasKey(cwd);
+            if (existing.isEmpty()) {
+                if (voiceCanonicalScope != null && isCodexVoiceScope(cwd)) {
+                    existing = persistDiscovered(cwd, voiceCanonicalScope, CODEX_VOICE_SOURCE);
+                } else {
+                    var observed = worktrees.lookup(cwd, sessionId == null);
+                    if (observed.owner() == null) {
+                        if (pin) {
+                            sessionPins.put(sessionId, new SessionPin(cwd, null, observed));
+                        }
 
-                return;
+                        return;
+                    }
+                    existing = persistDiscovered(cwd, observed.owner(), observed.source());
+                }
             }
-            Optional<String> nestedOwner = nestedWorktreeOwner(observedScope);
-            if (nestedOwner.isPresent()) {
-                persistDiscovered(observedScope, nestedOwner.get(), NESTED_WORKTREE_SOURCE);
-            } else {
-                rememberDiscoveryMiss(aliasKey);
+            if (pin && existing.isPresent()) {
+                String source = existing.get().source();
+                boolean structural = GIT_COMMONDIR_SOURCE.equals(source) || NESTED_WORKTREE_SOURCE.equals(source);
+                sessionPins.put(sessionId, new SessionPin(cwd, structural ? null : revision, null));
             }
         } catch (RuntimeException ex) {
-            // Alias discovery is supporting metadata. It must never turn a successfully persisted
-            // event into an ingestion failure; the raw project scope remains fully usable.
+            // Discovery runs after recording. A historical or inaccessible cwd must stay usable.
             LOGGER.warn("Unable to discover a verified project alias for scope {}", observedScope, ex);
         }
     }
 
-    private synchronized boolean recentlyChecked(String scope) {
-        Long checkedAt = discoveryMisses.get(scope);
-
-        return checkedAt != null && System.nanoTime() - checkedAt < DISCOVERY_RETRY_NANOS;
-    }
-
-    private synchronized void rememberDiscoveryMiss(String scope) {
-        discoveryMisses.putLast(scope, System.nanoTime());
-        if (discoveryMisses.size() > MAX_DISCOVERY_MISSES) {
-            discoveryMisses.pollFirstEntry();
-        }
-    }
-
-    private void persistDiscovered(String aliasScope, String canonicalScope, String source) {
+    private Optional<ProjectAlias> persistDiscovered(String aliasScope, String canonicalScope, String source) {
         String aliasKey = ProjectKeyCodec.canonicalize(aliasScope);
         String canonicalKey = ProjectKeyCodec.canonicalize(canonicalScope);
         if (protectedScope(aliasKey) || protectedScope(canonicalKey) || aliasKey.equals(canonicalKey)) {
 
-            return;
+            return Optional.empty();
         }
-        repository.mutate(() -> {
+
+        return mutate(() -> {
             AliasSnapshot graph = new AliasSnapshot(repository.findAll());
             if (aliasKey.equals(graph.resolve(canonicalKey))) {
                 LOGGER.warn(
                         "Skipping discovered project alias {} -> {} because it would create a cycle",
                         aliasKey,
                         canonicalKey);
-            } else {
-                repository.insert(UUID.randomUUID().toString(), aliasKey, canonicalKey, source, Instant.now());
+
+                return Optional.empty();
             }
 
-            return null;
+            return repository
+                    .insert(UUID.randomUUID().toString(), aliasKey, canonicalKey, source, Instant.now())
+                    .or(() -> repository.findByAliasKey(aliasKey));
         });
-    }
-
-    private Optional<String> nestedWorktreeOwner(String scope) {
-        int nearestMarkerAt = -1;
-        String nearestMarker = null;
-        for (String marker : NESTED_WORKTREE_MARKERS) {
-            int markerAt = scope.lastIndexOf(marker);
-            if (markerAt > nearestMarkerAt) {
-                nearestMarkerAt = markerAt;
-                nearestMarker = marker;
-            }
-        }
-        if (nearestMarkerAt <= 0
-                || nearestMarker == null
-                || nearestMarkerAt + nearestMarker.length() >= scope.length()) {
-
-            return Optional.empty();
-        }
-
-        try {
-            Path owner =
-                    Path.of(scope.substring(0, nearestMarkerAt)).normalize().toAbsolutePath();
-            Path home = Path.of(System.getProperty("user.home")).normalize().toAbsolutePath();
-            Path dotGit = owner.resolve(".git");
-            if (owner.equals(home)
-                    || protectedScope(owner.toString())
-                    || (!Files.isDirectory(dotGit) && !Files.isRegularFile(dotGit))) {
-
-                return Optional.empty();
-            }
-
-            return Optional.of(owner.toString());
-        } catch (InvalidPathException | SecurityException ignored) {
-
-            return Optional.empty();
-        }
-    }
-
-    private Optional<String> linkedGitOwner(String scope) {
-        try {
-            Path candidate = Path.of(scope);
-            if (!candidate.isAbsolute() || !Files.exists(candidate)) {
-
-                return Optional.empty();
-            }
-            Path current = Files.isDirectory(candidate) ? candidate : candidate.getParent();
-            while (current != null) {
-                Path dotGit = current.resolve(".git");
-                if (Files.isRegularFile(dotGit)) {
-
-                    return ownerFromGitFile(dotGit, current);
-                }
-                if (Files.isDirectory(dotGit)) {
-
-                    return Optional.empty();
-                }
-                current = current.getParent();
-            }
-        } catch (InvalidPathException | SecurityException ignored) {
-            // An ingested cwd is untrusted historical data. Invalid or inaccessible paths remain
-            // separate scopes and can still be explicitly aliased later.
-        }
-
-        return Optional.empty();
-    }
-
-    private Optional<String> ownerFromGitFile(Path dotGit, Path worktreeRoot) {
-        try {
-            String pointer = Files.readString(dotGit).trim();
-            if (!pointer.startsWith("gitdir:")) {
-
-                return Optional.empty();
-            }
-            Path gitDir = Path.of(pointer.substring("gitdir:".length()).trim());
-            if (!gitDir.isAbsolute()) {
-                gitDir = worktreeRoot.resolve(gitDir);
-            }
-            gitDir = gitDir.normalize().toAbsolutePath();
-            Path commonDirFile = gitDir.resolve("commondir");
-            if (!Files.isRegularFile(commonDirFile)) {
-
-                return Optional.empty();
-            }
-            Path commonDir = Path.of(Files.readString(commonDirFile).trim());
-            if (!commonDir.isAbsolute()) {
-                commonDir = gitDir.resolve(commonDir);
-            }
-            commonDir = commonDir.normalize().toAbsolutePath();
-            if (!Files.isDirectory(commonDir)
-                    || commonDir.getFileName() == null
-                    || !".git".equals(commonDir.getFileName().toString())
-                    || !gitDir.startsWith(commonDir.resolve("worktrees"))) {
-
-                return Optional.empty();
-            }
-            Path owner = commonDir.getParent();
-            if (owner == null || owner.equals(worktreeRoot) || protectedScope(owner.toString())) {
-
-                return Optional.empty();
-            }
-
-            return Optional.of(owner.toString());
-        } catch (IOException | InvalidPathException | SecurityException ignored) {
-
-            return Optional.empty();
-        }
     }
 
     private static String requiredScope(String value, String label) {
@@ -405,7 +364,7 @@ public class ProjectAliasService implements ProjectScopeOperations {
         }
     }
 
-    private static boolean protectedScope(String scope) {
+    static boolean protectedScope(String scope) {
         String normalized = ProjectKeyCodec.canonicalize(scope);
 
         return "/".equals(normalized) || ProjectKeyCodec.NO_PROJECT_KEY.equals(normalized);

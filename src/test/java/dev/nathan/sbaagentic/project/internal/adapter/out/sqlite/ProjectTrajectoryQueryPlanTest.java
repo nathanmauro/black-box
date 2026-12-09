@@ -172,7 +172,7 @@ class ProjectTrajectoryQueryPlanTest {
 
         assertThat(jdbcTemplate.queryForList("SELECT idx FROM sqlite_stat1 WHERE tbl = 'agent_events'", String.class))
                 .contains("idx_agent_events_type_chronology_v1", "idx_agent_events_session_milestone_v2");
-        assertThat(repository.totalCaptures(ROOT)).isEqualTo(8);
+        assertThat(repository.totalCaptures(List.of(ROOT, ALIAS))).isEqualTo(8);
         var time = SqlInstant.column("e.observed_at", false);
         String typedReads = "SELECT e.id FROM agent_events e WHERE e.event_type = ? AND " + time.expression()
                 + " >= ? ORDER BY " + time.descending("e.id");
@@ -205,7 +205,7 @@ class ProjectTrajectoryQueryPlanTest {
 
     @Test
     void trajectoryQueriesKeepCountsOrderingJoinsAliasScopesAndMilestoneIndexPlan() {
-        assertThat(repository.totalCaptures(ROOT)).isEqualTo(8);
+        assertThat(repository.totalCaptures(List.of(ROOT, ALIAS))).isEqualTo(8);
 
         List<RecentCapture> recent = jdbcTemplate.query(
                 ProjectRepository.recentEventCapturesSql(2),

@@ -100,7 +100,9 @@ class SavedMeldReadPoolHttpTest {
         app = (ServletWebServerApplicationContext)
                 new SpringApplicationBuilder(SbaAgenticApplication.class).run(args.toArray(String[]::new));
         mapper = app.getBean(ObjectMapper.class);
-        pool = app.getBean(HikariDataSource.class);
+        pool = app.containsBean("sqliteReader")
+                ? app.getBean("sqliteReader", HikariDataSource.class)
+                : app.getBean(HikariDataSource.class);
         assertThat(pool.getConnectionTimeout()).isEqualTo(CONNECTION_TIMEOUT.toMillis());
         base = "http://127.0.0.1:" + app.getWebServer().getPort();
         rpc(

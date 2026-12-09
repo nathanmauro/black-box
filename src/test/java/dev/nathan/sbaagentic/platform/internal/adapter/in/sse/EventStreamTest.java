@@ -36,6 +36,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
@@ -67,6 +68,9 @@ class EventStreamTest {
 
     @Autowired
     JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    TransactionOperations writes;
 
     @Autowired
     FailingListener failingListener;
@@ -370,7 +374,7 @@ class EventStreamTest {
             )
             VALUES (?, ?, 'codex', ?, 'Decision', 'assistant', ?, ?)
             """, eventId, sessionId, sessionId + "-client", text, observedAt);
-        StreamPositionStore.initialize(jdbcTemplate);
+        StreamPositionStore.initialize(jdbcTemplate, writes);
     }
 
     private String cursorFor(String id) {

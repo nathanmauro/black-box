@@ -17,8 +17,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.transaction.support.TransactionTemplate;
 
 class SqliteVecRecoveryTest {
     @TempDir
@@ -49,7 +51,8 @@ class SqliteVecRecoveryTest {
             embeddingSettings.setModel("current");
             embeddingSettings.setDimensions(2);
             var bruteForce = new BruteForceVectorStore(jdbc);
-            var vectors = new SqliteVecVectorStore(jdbc, source, vectorSettings, embeddingSettings, bruteForce);
+            var writes = new TransactionTemplate(new DataSourceTransactionManager(source));
+            var vectors = new SqliteVecVectorStore(jdbc, source, vectorSettings, embeddingSettings, bruteForce, writes);
             vectors.initialize();
             assertThat(vectors.available()).isTrue();
             var query = new EmbeddingVector("current", new float[] {1, 0});
@@ -62,7 +65,7 @@ class SqliteVecRecoveryTest {
             // Simulate canonical writes surviving an interrupted accelerator update, then restart.
             canonical.deleteFor("event", "one");
             canonical.upsert(stored("two", "current", new float[] {0, 1}));
-            vectors = new SqliteVecVectorStore(jdbc, source, vectorSettings, embeddingSettings, bruteForce);
+            vectors = new SqliteVecVectorStore(jdbc, source, vectorSettings, embeddingSettings, bruteForce, writes);
             vectors.initialize();
             assertThat(vectors.available()).isTrue();
             assertThat(vectors.knn(query, 10, key -> true))
@@ -94,7 +97,7 @@ class SqliteVecRecoveryTest {
                     FROM memory_embeddings ORDER BY target_kind, target_id
                     """);
             embeddingSettings.setDimensions(3);
-            vectors = new SqliteVecVectorStore(jdbc, source, vectorSettings, embeddingSettings, bruteForce);
+            vectors = new SqliteVecVectorStore(jdbc, source, vectorSettings, embeddingSettings, bruteForce, writes);
             vectors.initialize();
             assertThat(vectors.available()).isFalse();
             assertThat(vectors.knn(new EmbeddingVector("current", new float[] {0, 0, 1}), 10, key -> true))

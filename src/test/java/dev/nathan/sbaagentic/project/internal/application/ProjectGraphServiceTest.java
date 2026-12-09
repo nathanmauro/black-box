@@ -24,6 +24,14 @@ class ProjectGraphServiceTest {
     private static final String CANONICAL = "/repos/trajectory";
 
     @Test
+    void graphGetsItsCanonicalNameAndSqlScopesFromOneSnapshot() {
+        var aliases = new AliasStub();
+        new ProjectGraphService(new StubGraphStore(), aliases)
+                .graph(ProjectKey.of(CANONICAL).encoded());
+        assertThat(aliases.snapshotReads).isOne();
+    }
+
+    @Test
     void graphCapsCapturesAndTasksAtTheFeedLimit() {
         StubGraphStore store = new StubGraphStore();
         Instant base = Instant.parse("2026-08-05T12:00:00Z");
@@ -252,8 +260,8 @@ class ProjectGraphServiceTest {
         private int taskLimit;
 
         @Override
-        public List<CaptureRow> recentCaptures(String canonicalKey, int limit) {
-            assertThat(canonicalKey).isEqualTo(CANONICAL);
+        public List<CaptureRow> recentCaptures(List<String> scopes, int limit) {
+            assertThat(scopes).containsExactly(CANONICAL, "/fixture/linked");
             captureLimit = limit;
 
             return captures;
@@ -268,14 +276,15 @@ class ProjectGraphServiceTest {
         }
 
         @Override
-        public long totalCaptures(String canonicalKey) {
-            assertThat(canonicalKey).isEqualTo(CANONICAL);
+        public long totalCaptures(List<String> scopes) {
+            assertThat(scopes).containsExactly(CANONICAL, "/fixture/linked");
 
             return totalCaptures;
         }
     }
 
-    private static final class AliasStub implements ProjectScopeOperations {
+    private static final class AliasStub implements ProjectScopeOperations, ProjectAliasSnapshot {
+        private int snapshotReads;
 
         @Override
         public String resolve(String scope) {
@@ -287,7 +296,7 @@ class ProjectGraphServiceTest {
         @Override
         public List<String> scopesFor(String scope) {
 
-            return List.of(scope);
+            return List.of(scope, "/fixture/linked");
         }
 
         @Override
@@ -298,7 +307,9 @@ class ProjectGraphServiceTest {
 
         @Override
         public ProjectAliasSnapshot snapshot() {
-            throw new UnsupportedOperationException("not used");
+            snapshotReads++;
+
+            return this;
         }
     }
 }

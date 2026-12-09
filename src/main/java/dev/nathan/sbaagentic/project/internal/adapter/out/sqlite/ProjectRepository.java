@@ -36,8 +36,10 @@ import org.springframework.context.annotation.DependsOn;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
+@Transactional(readOnly = true)
 @DependsOn("meldSchemaMigration")
 public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore, BraidReader {
 
@@ -448,10 +450,15 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                         dialect.sortableInstant("e.observed_at"));
     }
 
-    public List<CaptureRow> recentCaptures(String canonicalKey, int limit) {
+    public List<CaptureRow> recentCaptures(List<String> scopes, int limit) {
         int safeLimit = Math.max(1, Math.min(limit, MAX_TRAJECTORY_CAPTURES));
-        List<CaptureRow> captures = new ArrayList<>(recentEventCaptures(canonicalKey, safeLimit));
-        savedMeldsForProject(canonicalKey).stream().map(this::mapMeldCapture).forEach(captures::add);
+        List<CaptureRow> captures = new ArrayList<>(recentEventCaptures(scopes, safeLimit));
+        captures.addAll(
+                jdbcTemplate.query("""
+                SELECT id, title, body, metadata_json, created_at
+                  FROM session_melds
+                 WHERE project_key IN (%s)
+                """.formatted(placeholders(scopes.size())), this::mapMeldCapture, scopes.toArray()));
 
         return captures.stream()
                 .sorted(Comparator.comparing(CaptureRow::observedAt, Comparator.nullsLast(Comparator.reverseOrder()))
@@ -466,8 +473,7 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
         return List.of();
     }
 
-    public long totalCaptures(String canonicalKey) {
-        List<String> scopes = aliasService.scopesFor(canonicalKey);
+    public long totalCaptures(List<String> scopes) {
         List<Object> args = new ArrayList<>(scopes);
         args.addAll(scopes);
         Long count = jdbcTemplate.queryForObject(totalCapturesSql(scopes.size(), dialect), Long.class, args.toArray());
@@ -499,8 +505,7 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                         placeholders(scopeCount));
     }
 
-    private List<CaptureRow> recentEventCaptures(String canonicalKey, int limit) {
-        List<String> scopes = aliasService.scopesFor(canonicalKey);
+    private List<CaptureRow> recentEventCaptures(List<String> scopes, int limit) {
         List<Object> args = new ArrayList<>(scopes);
         args.add(limit);
 
@@ -537,6 +542,7 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                         dialect.sortableInstant("e.observed_at"));
     }
 
+    @Transactional
     public void insertSavedMeld(
             String id,
             String canonicalKey,
@@ -984,20 +990,20 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                 Instant.parse(rs.getString("observed_at")));
     }
 
-    private CaptureRow mapMeldCapture(ProjectSavedMeld meld) {
+    private CaptureRow mapMeldCapture(ResultSet rs, int rowNum) throws SQLException {
 
         return new CaptureRow(
-                meld.id(),
+                rs.getString("id"),
                 "saved_meld",
                 "SavedMeld",
                 null,
                 null,
                 null,
                 "meld",
-                meld.title(),
-                meld.body(),
-                meld.metadata(),
-                meld.createdAt());
+                rs.getString("title"),
+                rs.getString("body"),
+                fromJsonMap(rs.getString("metadata_json")),
+                Instant.parse(rs.getString("created_at")));
     }
 
     private TaskRow mapTrajectoryTask(ResultSet rs, int rowNum) throws SQLException {

@@ -2,6 +2,11 @@ package dev.nathan.sbaagentic.project;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -13,6 +18,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.nathan.sbaagentic.project.internal.application.ProjectAliasService;
 import dev.nathan.sbaagentic.project.internal.application.port.ProjectAliasStore;
+import dev.nathan.sbaagentic.recording.AgentSession;
+import dev.nathan.sbaagentic.recording.EventRecorded;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -101,6 +108,49 @@ class ProjectAliasIntegrationTest {
         assertThat(projectAliasService.resolve(alias)).isEqualTo(root);
         transaction.executeWithoutResult(status -> projectAliasService.delete(alias));
         assertThat(projectAliasService.resolve(alias)).isEqualTo(alias);
+    }
+
+    @Test
+    void committingMultipleAliasChangesPublishesTheFinalGraphBeforeTheNextRead() {
+        String alias = "/fixture/alias-" + uniqueKey();
+        String branch = "/fixture/branch-" + uniqueKey();
+        String root = "/fixture/root-" + uniqueKey();
+        ProjectAliasStore counted = mock(ProjectAliasStore.class, delegatesTo(aliasStore));
+        ProjectAliasService writer = new ProjectAliasService(counted, "");
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            writer.put(new ProjectAliasRequest(alias, branch));
+            writer.put(new ProjectAliasRequest(branch, root));
+        });
+
+        clearInvocations(counted);
+        assertThat(writer.resolve(alias)).isEqualTo(root);
+        assertThat(writer.resolve(branch)).isEqualTo(root);
+        verify(counted, never()).findAll();
+    }
+
+    @Test
+    void readSnapshotSeesItsOwnRevisionAfterAnotherThreadCommits() throws Exception {
+        String alias = "/fixture/alias-" + uniqueKey();
+        String root = "/fixture/root-" + uniqueKey();
+        ProjectAliasSnapshot initial = projectAliasService.snapshot();
+        TransactionTemplate read = new TransactionTemplate(transactions);
+        read.setReadOnly(true);
+        try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            read.executeWithoutResult(status -> {
+                assertThat(projectAliasService.snapshot()).isSameAs(initial);
+                try {
+                    executor.submit(() -> {
+                                projectAliasService.put(new ProjectAliasRequest(alias, root));
+                                assertThat(projectAliasService.resolve(alias)).isEqualTo(root);
+                            })
+                            .get(5, TimeUnit.SECONDS);
+                } catch (Exception ex) {
+                    throw new AssertionError(ex);
+                }
+                assertThat(projectAliasService.resolve(alias)).isEqualTo(alias);
+            });
+        }
+        assertThat(projectAliasService.resolve(alias)).isEqualTo(root);
     }
 
     @Test
@@ -266,16 +316,58 @@ class ProjectAliasIntegrationTest {
     }
 
     @Test
-    void repeatedEventsReuseDiscoveryMissUntilAnExplicitRescan() throws Exception {
+    void sameSessionDiscoversGitMetadataCreatedAfterAnEarlierMiss() throws Exception {
         Path owner = tempDir.resolve("new-repo");
         String worktree = owner.resolve(".worktrees/task").toString();
-        seedEvent(uniqueKey(), worktree, "Decision", "Before git initialization");
-        Files.createDirectories(owner.resolve(".git"));
-        seedEvent(uniqueKey(), worktree, "Decision", "Same cwd within the retry interval");
+        String session = uniqueKey();
+        seedEvent(session, worktree, "Decision", "Before git initialization");
         assertThat(projectAliasService.resolve(worktree)).isEqualTo(worktree);
-
-        projectAliasService.discoverVerifiedAlias(worktree);
+        Files.createDirectories(owner.resolve(".git"));
+        seedEvent(session, worktree, "Decision", "Same cwd after git initialization");
         assertThat(projectAliasService.resolve(worktree)).isEqualTo(owner.toString());
+    }
+
+    @Test
+    void aPeerDeletingAManualAliasUnpinsAnActiveSession() throws Exception {
+        ProjectAliasService peer = new ProjectAliasService(aliasStore, "");
+        Path owner = Files.createDirectory(tempDir.resolve("source"));
+        Files.createDirectory(owner.resolve(".git"));
+        String cwd = owner.resolve(".worktrees/task").toString();
+        String manual = tempDir.resolve("manual").toString();
+        String session = uniqueKey();
+        peer.put(new ProjectAliasRequest(cwd, manual));
+        seedEvent(session, cwd, "Decision", "Manual owner");
+        assertThat(projectAliasService.resolve(cwd)).isEqualTo(manual);
+
+        peer.delete(cwd);
+        seedEvent(session, cwd, "Decision", "Verified worktree owner");
+        assertThat(projectAliasService.resolve(cwd)).isEqualTo(owner.toString());
+        assertThat(aliasSource(cwd)).isEqualTo("nested-worktree");
+
+        peer.put(new ProjectAliasRequest(owner.toString(), manual));
+        seedEvent(session, cwd, "Decision", "Owner grouped under a new canonical project");
+        assertThat(projectAliasService.resolve(cwd)).isEqualTo(manual);
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT cwd FROM agent_sessions WHERE client_session_id = ?", String.class, session))
+                .isEqualTo(cwd);
+    }
+
+    @Test
+    void discoveryInsideARolledBackWriteDoesNotLeaveASessionPin() throws Exception {
+        Path owner = Files.createDirectory(tempDir.resolve("root"));
+        Files.createDirectory(owner.resolve(".git"));
+        String cwd = owner.resolve(".worktrees/task").toString();
+        var session = new AgentSession("rollback", "cli", "rollback", null, cwd, null, null, null, 1, null);
+        var event = new EventRecorded(session, null);
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            projectAliasService.discoverRecordedProject(event);
+            assertThat(projectAliasService.resolve(cwd)).isEqualTo(owner.toString());
+            status.setRollbackOnly();
+        });
+
+        assertThat(projectAliasService.resolve(cwd)).isEqualTo(cwd);
+        projectAliasService.discoverRecordedProject(event);
+        assertThat(projectAliasService.resolve(cwd)).isEqualTo(owner.toString());
     }
 
     @Test
