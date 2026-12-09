@@ -68,6 +68,13 @@ running server from a **Control–Option–B** shortcut. It installs its own app
 [companion](companion.md)'s recall field is the embedded alternative. Both open the Recall page with
 `run=1`; the helper uses the legacy `scope` parameter, which the page still accepts.
 
+### HTTP caching and compression
+
+The server enables HTTP compression for eligible responses when the client accepts it. The
+content-hashed Vite files under `/assets/` have a one-year, private, immutable cache lifetime.
+HTML, the web manifest, and other unversioned static resources use `no-store`, so a page reload
+can discover a new bundle.
+
 ### macOS launchd
 
 The deployment script updates an **existing healthy installation**. For initial setup, render and install
@@ -78,6 +85,19 @@ bootstrap the service, and verify `/api/status`. For subsequent updates, use:
 ```bash
 ./scripts/deploy-local.sh
 ```
+
+The launchd template sends application records to `@LOG_DIR@/black-box.log` through Logback.
+It rotates at 20 MB per segment and retains up to seven daily periods of compressed archives,
+with a combined archive cap of 200 MB. Several segments can roll on a busy day. The active
+file is separate from the archive cap. Foreground runs, containers and journald keep their
+normal console output unless file logging is configured.
+
+For an existing launch agent, set `LOGGING_FILE_NAME` to a writable absolute log path and
+`LOGGING_THRESHOLD_CONSOLE=OFF` in the plist environment at its next planned update.
+Use a different file from both `StandardOutPath` and `StandardErrorPath`: launchd holds
+those descriptors open while Logback rotates its own file. They still receive direct process
+output such as the startup banner or JVM diagnostics. Existing stdout logs require separate
+operator handling. Replacing the JAR alone preserves the installed plist.
 
 The script supports only an **unauthenticated loopback** installation: its readiness check is an
 unauthenticated `GET /api/status` on `127.0.0.1`, `localhost`, or `::1`, and enabling

@@ -26,9 +26,8 @@ spring:
           mcp-endpoint: /mcp
   mustache:
     check-template-location: false
-  # Local dev recorder: never serve stale UI assets. no-store forces the browser to refetch
-  # index.html/app.js/graph.js/styles.css each load, so a rebuilt jar shows up on a plain refresh
-  # (no hard-refresh needed) and new JS can never run against a cached old DOM.
+  # HTML and unversioned files must pick up the current build. The /assets/ handler
+  # supplies a separate cache policy for content-hashed Vite bundles.
   web:
     resources:
       cache:
@@ -36,12 +35,23 @@ spring:
           no-store: true
 
 server:
+  compression:
+    enabled: true
   port: ${SBA_PORT:8766}
   # Localhost-only by default. Network deployments must enable SBA_AUTH_ENABLED and HTTPS.
   address: ${SBA_BIND_ADDRESS:127.0.0.1}
   # Finish in-flight captures and their post-commit fan-out before stopping (Spring Boot's default,
   # stated because spring.lifecycle.timeout-per-shutdown-phase above bounds it).
   shutdown: graceful
+
+# Spring Boot configures Logback's SizeAndTimeBasedRollingPolicy when file logging is enabled.
+logging:
+  logback:
+    rollingpolicy:
+      max-file-size: 20MB
+      max-history: 7
+      total-size-cap: 200MB
+      clean-history-on-start: true
 
 management:
   endpoints:
