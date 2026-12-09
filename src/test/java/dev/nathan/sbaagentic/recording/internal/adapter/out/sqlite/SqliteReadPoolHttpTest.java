@@ -3,10 +3,12 @@ package dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.zaxxer.hikari.HikariDataSource;
 import dev.nathan.sbaagentic.TemporarySqliteDatabase;
 import dev.nathan.sbaagentic.project.ProjectKey;
 import dev.nathan.sbaagentic.recording.EventFacetCounts;
+import dev.nathan.sbaagentic.recording.RecordingCatalog;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
@@ -47,6 +49,74 @@ class SqliteReadPoolHttpTest {
 
     @Autowired
     PlatformTransactionManager manager;
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/status", "/api/events/{event}", "/api/sessions/{session}"})
+    void recorderStatusAndStableReferencesReadThroughAnOccupiedWriter(String endpoint) throws Exception {
+        var capture = http.postForObject(
+                "/api/events",
+                Map.of(
+                        "source",
+                        "manual",
+                        "clientSessionId",
+                        "catalog-reference-read",
+                        "eventType",
+                        "Observation",
+                        "text",
+                        "Exact reference while capturing"),
+                JsonNode.class);
+        String event = capture.path("eventId").asText();
+        String session = capture.path("sessionId").asText();
+        assertThat(event).isNotBlank();
+        assertThat(session).isNotBlank();
+        String path = endpoint.replace("{event}", event).replace("{session}", session);
+        try (var heldWriter =
+                app.getBean("sqliteWriter", HikariDataSource.class).getConnection()) {
+            var response = http.getForEntity(path, JsonNode.class);
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+            if (endpoint.equals("/api/status")) {
+                assertThat(response.getBody().path("storage").path("events").asLong())
+                        .isPositive();
+            } else {
+                assertThat(response.getBody().path("id").asText())
+                        .isEqualTo(endpoint.contains("{event}") ? event : session);
+            }
+        }
+    }
+
+    @Test
+    void summaryAndTranscriptLookupsShareTheReadPool() throws Exception {
+        String client = "catalog-transcript-owner";
+        var capture = http.postForObject(
+                "/api/events",
+                Map.of(
+                        "source",
+                        "manual",
+                        "clientSessionId",
+                        client,
+                        "eventType",
+                        "UserPromptSubmit",
+                        "role",
+                        "user",
+                        "text",
+                        "Find this human turn"),
+                JsonNode.class);
+        String event = capture.path("eventId").asText();
+        String session = capture.path("sessionId").asText();
+        var catalog = app.getBean(RecordingCatalog.class);
+        try (var heldWriter =
+                app.getBean("sqliteWriter", HikariDataSource.class).getConnection()) {
+            assertThat(catalog.findSession("manual", client)).isPresent();
+            assertThat(catalog.sessionHeaders(List.of(session))).containsKey(session);
+            assertThat(catalog.eventsForSession(session, 10, true)).hasSize(1);
+            assertThat(catalog.conversationEventsForSession(session)).hasSize(1);
+            assertThat(catalog.turnFollowup(event, 10)).isPresent();
+            assertThat(catalog.transcriptPathsForSession(session)).isEmpty();
+            assertThat(catalog.recentSessionsMissingSummary(100))
+                    .anyMatch(row -> row.id().equals(session));
+            assertThat(catalog.summarySource(session)).isEmpty();
+        }
+    }
 
     @Test
     void durableReplayCanOpenAndDeliverAnEventWhileTheWriterIsCheckedOut() throws Exception {
