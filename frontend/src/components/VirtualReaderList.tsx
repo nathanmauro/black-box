@@ -16,6 +16,7 @@ export type ReaderScroll = (index: number, align: "start" | "center") => void;
 export default function VirtualReaderList<T extends { id: string }>(props: {
   items: T[];
   pane: HTMLElement;
+  estimate?: number;
   children: (item: T) => JSX.Element;
   onReady: (scroll?: ReaderScroll) => void;
   onVisible?: (item: T) => void;
@@ -38,7 +39,7 @@ export default function VirtualReaderList<T extends { id: string }>(props: {
     get scrollMargin() {
       return margin();
     },
-    estimateSize: () => 108,
+    estimateSize: () => props.estimate ?? 108,
     overscan: 3,
     anchorTo: "end",
     followOnAppend: true,

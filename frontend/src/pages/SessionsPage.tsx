@@ -14,6 +14,8 @@ import {
   useContext,
   untrack,
 } from "solid-js";
+import CommandRow from "../components/CommandRow";
+import { sessionCommands } from "../lib/sessionCommands";
 import VirtualReaderList, { type ReaderScroll } from "../components/VirtualReaderList";
 import ConversationNavigator, {
   type ConversationNavigatorTurn,
@@ -135,6 +137,20 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
   let timelinePane!: HTMLDivElement;
   const [virtualScroll, setVirtualScroll] = createSignal<ReaderScroll>();
   const [visibleTurn, setVisibleTurn] = createSignal("");
+  const [readerMode, setReaderMode] = createSignal<"turns" | "commands">("turns");
+  const commandsMode = () => readerMode() === "commands";
+  let readingPositions: Partial<Record<"turns" | "commands", { id: string; top: number }>> = {};
+  function switchReaderMode(mode: "turns" | "commands") {
+    if (mode === readerMode()) return;
+    readingPositions[readerMode()] =
+      (timelinePane && captureReaderAnchor(timelinePane)) || undefined;
+    setActiveSearchTurnId("");
+    setReaderMode(mode);
+    if (!timelinePane) return;
+    const anchor = readingPositions[mode];
+    if (anchor) void restoreReaderAnchor(anchor, () => readerMode() === mode);
+    else timelinePane.scrollTop = 0;
+  }
   const [sessionFilter, setSessionFilter] = createSignal("");
   const [transcriptQuery, setTranscriptQuery] = createSignal("");
   const [debouncedTranscriptQuery, setDebouncedTranscriptQuery] = createSignal("");
@@ -490,6 +506,25 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
       }));
     }),
   );
+  const commands = createMemo(() => {
+    if (!commandsMode()) return [];
+    const rows = sessionCommands(timelineEvents());
+    const query = transcriptData().query;
+    if (!query) return rows;
+    const ids = searchResultIds();
+    return rows.filter((row) => {
+      if (
+        !transcriptData().legacyFallback &&
+        (ids.has(row.id) || (row.result && ids.has(row.result.id)))
+      )
+        return true;
+      const events =
+        row.result && row.result !== row.source ? [row.source, row.result] : [row.source];
+      return filterSessionTranscriptTurns([{ events }], query).length > 0;
+    });
+  });
+  const matches = createMemo(() => (commandsMode() ? commands() : matchingPromptTurns()));
+  const matchLabel = () => (commandsMode() ? "command" : "turn");
   const memoryEventCount = createMemo(() => timelineEvents().filter(isMemoryEvent).length);
   const transcriptStatusNote = createMemo(() => {
     if (transcript.error) return "Session events could not be loaded.";
@@ -502,7 +537,7 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
     return "";
   });
   const activeSearchPosition = createMemo(() =>
-    matchingPromptTurns().findIndex((turn) => turn.id === activeSearchTurnId()),
+    matches().findIndex((row) => row.id === activeSearchTurnId()),
   );
   const navigatorTurns = createMemo<ConversationNavigatorTurn[]>(() =>
     displayedPromptTurns().flatMap((turn) =>
@@ -539,10 +574,21 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
     }
   });
 
+  createEffect(
+    on(
+      () => props.targetEventId,
+      (id) => {
+        if (id) setReaderMode("turns");
+      },
+    ),
+  );
+
   let searchSessionId = "";
   createEffect(() => {
     const nextSessionId = selectedId();
     if (searchSessionId && nextSessionId !== searchSessionId) {
+      setReaderMode("turns");
+      readingPositions = {};
       setTranscriptQuery("");
       setDebouncedTranscriptQuery("");
       setActiveSearchTurnId("");
@@ -622,6 +668,7 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
 
   createEffect(() => {
     const targetId = props.targetEventId;
+    if (commandsMode()) return;
     if (!targetId) focusedExactTarget = "";
     if (!targetId || transcript.loading || (compactReader() && (chooserVisible() || detailsOpen())))
       return;
@@ -678,13 +725,14 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
   }
 
   function updateTranscriptQuery(value: string) {
+    readingPositions = {};
     setTranscriptQuery(value);
     setActiveSearchTurnId("");
     setOlderEventsError("");
   }
 
   function moveTranscriptSearch(direction: -1 | 1) {
-    const turns = matchingPromptTurns();
+    const turns = matches();
     if (transcriptLoading() || !transcriptQuery().trim() || !turns.length) return;
     const current = activeSearchPosition();
     const next =
@@ -695,7 +743,11 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
         : (current + direction + turns.length) % turns.length;
     const turn = turns[next];
     setActiveSearchTurnId(turn.id);
-    queueMicrotask(() => scrollToTurn(turn.id, "center"));
+    queueMicrotask(() => {
+      if (!commandsMode()) scrollToTurn(turn.id, "center");
+      else if (virtualScroll()) virtualScroll()?.(next, "center");
+      else document.getElementById(`command-${turn.id}`)?.scrollIntoView?.({ block: "center" });
+    });
   }
 
   async function restoreReaderAnchor(anchor: { id: string; top: number }, active: () => boolean) {
@@ -706,7 +758,9 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
       if (!active()) return;
       const element = document.getElementById(anchor.id);
       if (!element) {
-        const index = readerRows().findIndex((row) => `event-${row.id}` === anchor.id);
+        const index = commandsMode()
+          ? commands().findIndex((row) => `command-${row.id}` === anchor.id)
+          : readerRows().findIndex((row) => `event-${row.id}` === anchor.id);
         if (index >= 0) virtualScroll()?.(index, "start");
       } else {
         const delta =
@@ -991,7 +1045,22 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                     <div class="detail-kicker">
                       <SourceDot source={session().source} label />
                       <span>{session().eventCount.toLocaleString()} recorded</span>
-                      <span>{timeAgo(session().lastSeenAt)}</span>
+                      <span class="detail-last-seen" title={formatDate(session().lastSeenAt)}>
+                        {timeAgo(session().lastSeenAt)}
+                      </span>
+                      <div class="session-view-switch" role="group" aria-label="Transcript view">
+                        <For each={["turns", "commands"] as const}>
+                          {(mode) => (
+                            <button
+                              type="button"
+                              aria-pressed={readerMode() === mode}
+                              onClick={() => switchReaderMode(mode)}
+                            >
+                              {mode === "turns" ? "Turns" : "Commands"}
+                            </button>
+                          )}
+                        </For>
+                      </div>
                     </div>
                     <h1
                       ref={readerHeading}
@@ -1023,7 +1092,7 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                         {formatDate(session().startedAt)} → {formatDate(session().lastSeenAt)}
                       </small>
                     </div>
-                    <Show when={memoryEventCount() > 0}>
+                    <Show when={!commandsMode() && memoryEventCount() > 0}>
                       <label class="reading-toggle">
                         <input
                           type="checkbox"
@@ -1077,13 +1146,17 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                   <output for="session-transcript-search" aria-live="polite">
                     <Show
                       when={transcriptQuery().trim()}
-                      fallback="Search user and agent messages plus tool activity"
+                      fallback={
+                        commandsMode()
+                          ? `${commands().length.toLocaleString()} loaded commands`
+                          : "Search user and agent messages plus tool activity"
+                      }
                     >
                       <Show when={!transcriptLoading()} fallback="Searching…">
-                        <Show when={matchingPromptTurns().length} fallback="No matching turns">
+                        <Show when={matches().length} fallback={`No matching ${matchLabel()}s`}>
                           {activeSearchPosition() >= 0
-                            ? `${activeSearchPosition() + 1} of ${matchingPromptTurns().length} matching ${matchingPromptTurns().length === 1 ? "turn" : "turns"}`
-                            : `${matchingPromptTurns().length} matching ${matchingPromptTurns().length === 1 ? "turn" : "turns"}`}
+                            ? `${activeSearchPosition() + 1} of ${matches().length} matching ${matches().length === 1 ? matchLabel() : matchLabel() + "s"}`
+                            : `${matches().length} matching ${matches().length === 1 ? matchLabel() : matchLabel() + "s"}`}
                         </Show>
                       </Show>
                     </Show>
@@ -1093,9 +1166,7 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                       type="button"
                       aria-label="Previous transcript match"
                       disabled={
-                        transcriptLoading() ||
-                        !transcriptQuery().trim() ||
-                        !matchingPromptTurns().length
+                        transcriptLoading() || !transcriptQuery().trim() || !matches().length
                       }
                       onClick={() => moveTranscriptSearch(-1)}
                     >
@@ -1105,9 +1176,7 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                       type="button"
                       aria-label="Next transcript match"
                       disabled={
-                        transcriptLoading() ||
-                        !transcriptQuery().trim() ||
-                        !matchingPromptTurns().length
+                        transcriptLoading() || !transcriptQuery().trim() || !matches().length
                       }
                       onClick={() => moveTranscriptSearch(1)}
                     >
@@ -1132,7 +1201,7 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                   )}
                 </Show>
 
-                <div class="detail-body">
+                <div class="detail-body" classList={{ "detail-body--commands": commandsMode() }}>
                   <div
                     class="timeline-pane"
                     ref={timelinePane}
@@ -1179,36 +1248,73 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                       fallback={<p class="empty-state">Loading transcript…</p>}
                     >
                       <Show
-                        when={displayedPromptTurns().length}
+                        when={!commandsMode()}
                         fallback={
-                          <p class="empty-state transcript-empty-state">
-                            {transcriptQuery().trim()
-                              ? "No transcript turns match this search."
-                              : "No readable transcript events were captured."}
-                          </p>
+                          <Show
+                            when={commands().length}
+                            fallback={
+                              <p class="empty-state">
+                                {transcriptQuery().trim()
+                                  ? "No matching commands."
+                                  : "No shell commands on the loaded pages."}
+                              </p>
+                            }
+                          >
+                            <Show
+                              when={
+                                commands().length > VIRTUAL_READER_THRESHOLD &&
+                                typeof ResizeObserver !== "undefined"
+                              }
+                              fallback={
+                                <For each={commands()}>{(row) => <CommandRow row={row} />}</For>
+                              }
+                            >
+                              <VirtualReaderList
+                                items={commands()}
+                                pane={timelinePane}
+                                estimate={28}
+                                onReady={(scroll) => setVirtualScroll(() => scroll)}
+                              >
+                                {(row) => <CommandRow row={row} />}
+                              </VirtualReaderList>
+                            </Show>
+                          </Show>
                         }
                       >
                         <Show
-                          when={virtualMode()}
-                          fallback={<For each={readerRows()}>{renderGroup}</For>}
+                          when={displayedPromptTurns().length}
+                          fallback={
+                            <p class="empty-state transcript-empty-state">
+                              {transcriptQuery().trim()
+                                ? "No transcript turns match this search."
+                                : "No readable transcript events were captured."}
+                            </p>
+                          }
                         >
-                          <VirtualReaderList
-                            items={readerRows()}
-                            pane={timelinePane}
-                            onReady={(scroll) => setVirtualScroll(() => scroll)}
-                            onVisible={(row) => setVisibleTurn(row.turnId)}
+                          <Show
+                            when={virtualMode()}
+                            fallback={<For each={readerRows()}>{renderGroup}</For>}
                           >
-                            {renderGroup}
-                          </VirtualReaderList>
+                            <VirtualReaderList
+                              items={readerRows()}
+                              pane={timelinePane}
+                              onReady={(scroll) => setVirtualScroll(() => scroll)}
+                              onVisible={(row) => setVisibleTurn(row.turnId)}
+                            >
+                              {renderGroup}
+                            </VirtualReaderList>
+                          </Show>
                         </Show>
                       </Show>
                     </Show>
                   </div>
-                  <ConversationNavigator
-                    turns={navigatorTurns()}
-                    virtualActive={virtualScroll() ? visibleTurn() : undefined}
-                    onSelect={(id) => scrollToTurn(id, "start")}
-                  />
+                  <Show when={!commandsMode()}>
+                    <ConversationNavigator
+                      turns={navigatorTurns()}
+                      virtualActive={virtualScroll() ? visibleTurn() : undefined}
+                      onSelect={(id) => scrollToTurn(id, "start")}
+                    />
+                  </Show>
                 </div>
               </>
             )}
@@ -1410,7 +1516,7 @@ function ConversationMessage(props: {
 
 function captureReaderAnchor(pane: HTMLElement) {
   const bounds = pane.getBoundingClientRect();
-  const row = [...pane.querySelectorAll(".event-flow-row")].find(
+  const row = [...pane.querySelectorAll(".event-flow-row, .command-row")].find(
     (element) => element.getBoundingClientRect().bottom > bounds.top + 2,
   );
   return row ? { id: row.id, top: row.getBoundingClientRect().top - bounds.top } : null;

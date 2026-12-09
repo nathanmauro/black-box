@@ -162,5 +162,24 @@ for (const width of [1440, 390]) {
     await page.getByRole("button", { name: "Clear transcript search" }).click();
     await expect(outline).toContainText("4,000");
     await expect(loadOlder).toHaveCount(0);
+    const savedTurn = await topRow(page);
+    const modes = page.getByRole("group", { name: "Transcript view" });
+    await modes.getByRole("button", { name: "Commands" }).click();
+    await expect(pane.locator(".virtual-reader-row").first()).toBeVisible();
+    await pane.focus();
+    await page.keyboard.press("Home");
+    await expect(
+      pane.getByRole("button", { name: "echo command-2", exact: true }),
+    ).toBeInViewport();
+    await pane.focus();
+    await page.keyboard.press("End");
+    const last = pane.getByRole("button", { name: "echo command-16000", exact: true });
+    await expect(last).toBeInViewport();
+    await last.click();
+    await expect(pane.getByLabel("Output tail")).toHaveText("Output number 16000");
+    await metrics(page, `${width}px 8,000 commands`);
+    await modes.getByRole("button", { name: "Turns" }).click();
+    await expect.poll(async () => (await topRow(page)).id).toBe(savedTurn.id);
+    expect(Math.abs((await topRow(page)).y - savedTurn.y)).toBeLessThan(5);
   });
 }
