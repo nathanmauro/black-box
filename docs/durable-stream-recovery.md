@@ -33,7 +33,9 @@ socket stays full, the server ends that subscription. A client can also have up 
 pending signals. Overflow ends only that subscription. The client resumes from its last
 delivered cursor. The default limit of 32 simultaneous stream workers
 can be set from 1 to 256 with `SBA_STREAM_MAX_SUBSCRIBERS`. A new connection at capacity
-receives HTTP 503. A slot becomes available when its worker finishes.
+receives HTTP 503. A slot becomes available when its worker finishes. An idle peer that
+disappears may occupy a slot until a subsequent frame or heartbeat detects the disconnect.
+Clients that open their own streams should back off before retrying a capacity response.
 
 A stopping server interrupts delivery and completes the streams before waiting for in-flight
 requests. A stream opened while it stops delivers its opening comment and checkpoint, then
