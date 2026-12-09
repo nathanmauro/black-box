@@ -53,7 +53,35 @@ record RecallFetch(String mode, int count, List<Entry> items, List<String> missi
             clipped |= cut;
         }
 
-        return new RecallFetch("fetch", entries.size(), List.copyOf(entries), List.copyOf(missing), clipped);
+        var fetch = new RecallFetch("fetch", entries.size(), List.copyOf(entries), List.copyOf(missing), clipped);
+        if (fetch.fits()) {
+
+            return fetch;
+        }
+
+        int maximum = entries.stream()
+                .map(Entry::text)
+                .filter(Objects::nonNull)
+                .mapToInt(ContextIndexText::bytes)
+                .max()
+                .orElse(0);
+
+        return McpTokenBudget.fitExcerpts(maximum, fetch::withTextAllowance, RecallFetch::fits)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "The requested identifiers exceed the response budget. Fetch fewer at once."));
+    }
+
+    private boolean fits() {
+
+        return McpTokenBudget.fitsReceiptBody(this, MAX_BYTES, McpTokenBudget.FETCH);
+    }
+
+    private RecallFetch withTextAllowance(int allowance) {
+        var adjusted =
+                items.stream().map(item -> item.withTextAllowance(allowance)).toList();
+
+        return new RecallFetch(
+                mode, count, adjusted, missingIds, adjusted.stream().anyMatch(Entry::truncated));
     }
 
     record Entry(
@@ -64,6 +92,19 @@ record RecallFetch(String mode, int count, List<Entry> items, List<String> missi
             String observedAt,
             String text,
             boolean truncated) {
+        Entry withTextAllowance(int allowance) {
+            String clipped = McpTokenBudget.excerpt(text, allowance);
+
+            return new Entry(
+                    eventId,
+                    sessionId,
+                    source,
+                    eventType,
+                    observedAt,
+                    clipped,
+                    truncated || !Objects.equals(text, clipped));
+        }
+
         static Entry of(EventTextExcerpt row) {
 
             return new Entry(

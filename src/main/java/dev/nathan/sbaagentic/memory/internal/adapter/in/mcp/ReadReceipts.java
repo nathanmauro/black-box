@@ -33,6 +33,15 @@ final class ReadReceipts {
         key = new SecretKeySpec(randomKey, "HmacSHA256");
     }
 
+    ObjectNode boundedReply(Object request, Object result, String previous, int maxBytes, int maxTokens) {
+        ObjectNode reply = reply(request, result, previous);
+        if (!McpTokenBudget.fits(JsonParser.toJson(reply), maxBytes, maxTokens)) {
+            throw new IllegalArgumentException("The requested metadata exceeds the compact response budget.");
+        }
+
+        return reply;
+    }
+
     ObjectNode reply(Object request, Object result, String previous) {
         ObjectNode body = JsonParser.getObjectMapper().valueToTree(result);
         byte[] selector = JsonParser.toJson(request).getBytes(StandardCharsets.UTF_8);

@@ -34,7 +34,7 @@ final class ContextIndexText {
         return text.substring(0, text.offsetByCodePoints(0, low)) + "…";
     }
 
-    private static int bytes(String value) {
+    static int bytes(String value) {
 
         return JsonStringEncoder.getInstance().quoteAsUTF8(value).length;
     }
