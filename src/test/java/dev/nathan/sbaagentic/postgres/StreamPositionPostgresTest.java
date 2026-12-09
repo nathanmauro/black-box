@@ -65,7 +65,7 @@ class StreamPositionPostgresTest {
                 var tx = new TransactionTemplate(new DataSourceTransactionManager(ds));
                 var store = new RecordingSqlStore(jdbc, new ObjectMapper(), Clock.systemUTC(), null, "postgres", tx);
                 store.ensureSchema();
-                var replay = new StreamReplayRepository(jdbc);
+                var replay = new StreamReplayRepository(jdbc, "postgres");
                 String empty = replay.start(null, null).cursor();
                 var allocated = new CountDownLatch(1);
                 var release = new CountDownLatch(1);
@@ -121,7 +121,7 @@ class StreamPositionPostgresTest {
                             .isEqualTo(rollback ? 1 : 2);
                     String cursor = replay.start(null, null).cursor();
                     StreamPositionStore.initialize(jdbc, tx);
-                    assertThat(new StreamReplayRepository(jdbc)
+                    assertThat(new StreamReplayRepository(jdbc, "postgres")
                                     .start(cursor, null)
                                     .reset())
                             .isFalse();

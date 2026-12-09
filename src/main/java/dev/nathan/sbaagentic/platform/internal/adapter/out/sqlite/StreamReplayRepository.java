@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -34,9 +35,11 @@ public class StreamReplayRepository {
     }
 
     private final JdbcTemplate jdbc;
+    private final boolean sqlite;
 
-    public StreamReplayRepository(JdbcTemplate jdbc) {
+    public StreamReplayRepository(JdbcTemplate jdbc, @Value("${sba.storage.backend:sqlite}") String backend) {
         this.jdbc = jdbc;
+        this.sqlite = "sqlite".equals(backend);
     }
 
     /** Legacy and invalid cursors explicitly request a snapshot reset, never a silent empty replay. */
@@ -64,15 +67,36 @@ public class StreamReplayRepository {
         // for every fractional precision in that second; page() retains the exact time filter.
         // Include extended-year text conservatively because its lexical order differs. Cap at
         // the captured high-water so a concurrent late append can never be skipped by the seek.
-        Long first = jdbc.queryForObject("""
-                SELECT MIN(p.position)
-                  FROM agent_events e
-                  JOIN event_stream_positions p ON p.event_id = e.id
-                 WHERE (e.observed_at >= ? OR e.observed_at LIKE '+%' OR e.observed_at LIKE '-%')
-                   AND p.position <= ?
-                """, Long.class, second.substring(0, second.length() - 1), state.position());
+        String lowerBound = second.substring(0, second.length() - 1);
+        Long first = sqlite
+                ? firstSqlitePosition(lowerBound, state.position())
+                : jdbc.queryForObject("""
+                    SELECT MIN(p.position)
+                      FROM agent_events e
+                      JOIN event_stream_positions p ON p.event_id = e.id
+                     WHERE (e.observed_at >= ? OR e.observed_at LIKE '+%' OR e.observed_at LIKE '-%')
+                       AND p.position <= ?
+                    """, Long.class, lowerBound, state.position());
 
         return checkpoint(new State(state.generation(), first == null ? state.position() : first - 1));
+    }
+
+    private Long firstSqlitePosition(String lowerBound, long highWater) {
+
+        // The first anchor settles a full-history seek with two point lookups. For a recent
+        // cutoff, find candidate IDs in the timestamp index before joining their positions.
+        return jdbc.queryForObject("""
+            SELECT COALESCE(
+                (SELECT p.position FROM event_stream_positions p JOIN agent_events e ON e.id = p.event_id
+                  WHERE p.position = 1 AND p.position <= ?
+                    AND (e.observed_at >= ? OR e.observed_at GLOB '+*' OR e.observed_at GLOB '-*')),
+                (SELECT MIN(p.position) FROM (
+                     SELECT id FROM agent_events WHERE observed_at >= ?
+                     UNION ALL SELECT id FROM agent_events WHERE observed_at GLOB '+*'
+                     UNION ALL SELECT id FROM agent_events WHERE observed_at GLOB '-*'
+                 ) e CROSS JOIN event_stream_positions p
+                 WHERE p.event_id = e.id AND p.position <= ?))
+            """, Long.class, highWater, lowerBound, lowerBound, highWater);
     }
 
     public Page page(String value, Instant since, int limit) {

@@ -380,7 +380,7 @@ class EventStreamTest {
     }
 
     private String cursorFor(String id) {
-        var repository = new StreamReplayRepository(jdbcTemplate);
+        var repository = new StreamReplayRepository(jdbcTemplate, "sqlite");
 
         return repository.page(repository.start(null, Instant.EPOCH).cursor(), null, 2000).entries().stream()
                 .filter(entry -> entry.event() != null && entry.event().id().equals(id))

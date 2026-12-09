@@ -271,7 +271,7 @@ class StreamReplayOrderingTest {
                 jdbc,
                 store,
                 new TransactionTemplate(new DataSourceTransactionManager(ds)),
-                new StreamReplayRepository(jdbc));
+                new StreamReplayRepository(jdbc, "sqlite"));
     }
 
     static EventIngestRequest request(String session, String time) {
