@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -111,7 +112,10 @@ class RedactionStressTest {
             String result = entryPoint.apply(text);
 
             assertThat(result).doesNotContain(SECRET).startsWith("🔑" + MARK).endsWith(MARK + "🔒");
-            assertThat(result.chars().filter(unit -> Character.isSurrogate((char) unit)).count()).isEqualTo(4);
+            assertThat(result.chars()
+                            .filter(unit -> Character.isSurrogate((char) unit))
+                            .count())
+                    .isEqualTo(4);
         }
     }
 
@@ -141,12 +145,22 @@ class RedactionStressTest {
         Object redacted = assertTimeoutPreemptively(ADVERSARIAL_BUDGET, () -> redactor.redactDeep(input));
 
         // Past the depth cap the subtree is replaced, not walked, so stack use stays bounded.
-        assertThat(String.valueOf(redacted))
-                .doesNotContain(SECRET)
-                .contains("nested deeper than 256 levels");
+        assertThat(String.valueOf(redacted)).doesNotContain(SECRET).contains("nested deeper than 256 levels");
     }
 
     // ---------------------------------------------------------------- Adversarial regex inputs
+
+    @Test
+    void oversizedStructuredFieldsAreReplacedAsAWholeWithoutExposingAPartialTree() {
+        String marker = "[REDACTED: structured field exceeds scan budget]";
+        var wide = Collections.nCopies(50_000, 1);
+        var field = Map.of("early", "fixture marker", "wide", wide);
+        assertThat(redactor.redactDeep(field)).isEqualTo(Map.of("_redaction", marker));
+
+        var longLeaves = Collections.nCopies(17, "ordinary ".repeat(8192));
+        assertThat(redactor.redactDeep(longLeaves)).isEqualTo(List.of(marker));
+        assertThat(redactor.redactDeep(List.of("ordinary", 3))).isEqualTo(List.of("ordinary", 3));
+    }
 
     /** Near-miss inputs aimed at each rule family's quantifiers, all at the full scan budget. */
     static Stream<Arguments> adversarialInputs() {

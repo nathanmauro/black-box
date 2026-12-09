@@ -8,6 +8,7 @@ import dev.nathan.sbaagentic.SbaAgenticApplication;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -163,6 +164,18 @@ class ConfiguredSecretMaskingHttpTest {
         assertThat(ftsHits(id, control)).isOne();
         assertThat(ftsHits(id, STORAGE_CANARY)).isZero();
         assertNoStoredCanary(STORAGE_CANARY);
+    }
+
+    @Test
+    void anOversizedMetadataFieldKeepsTheRecordedEventAndDropsTheWholeField() {
+        var payload = event("budget-" + UUID.randomUUID(), "Observation", null, "safe event");
+        payload.put("metadata", Map.of("early", STORAGE_CANARY, "wide", Collections.nCopies(50_000, 1)));
+        String id = capture(base, payload);
+        var found = http.getForObject(base + "/api/events/" + id, JsonNode.class);
+        assertThat(found.path("text").asText()).isEqualTo("safe event");
+        assertThat(found.path("metadata").size()).isOne();
+        assertThat(found.path("metadata").path("_redaction").asText()).contains("exceeds scan budget");
+        assertThat(ftsHits(id, STORAGE_CANARY)).isZero();
     }
 
     @Test

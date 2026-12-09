@@ -698,11 +698,23 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
     private static Object redactTree(
             Object value, UnaryOperator<String> leaf, boolean structured, boolean acrossElements) {
 
-        return redactTree(value, leaf, structured, acrossElements, 0);
+        try {
+
+            return redactTree(value, leaf, structured, acrossElements, 0, new RedactionBudget());
+        } catch (RedactionBudget.Exhausted exhausted) {
+
+            return RedactionBudget.replacementFor(value);
+        }
     }
 
     private static Object redactTree(
-            Object value, UnaryOperator<String> leaf, boolean structured, boolean acrossElements, int depth) {
+            Object value,
+            UnaryOperator<String> leaf,
+            boolean structured,
+            boolean acrossElements,
+            int depth,
+            RedactionBudget budget) {
+        budget.visit(value);
         if (depth > MAX_TREE_DEPTH && (value instanceof Map<?, ?> || value instanceof List<?>)) {
 
             return TOO_DEEP;
@@ -712,10 +724,12 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             return leaf.apply(text);
         }
         if (value instanceof Map<?, ?> map) {
+            budget.requireNodes(map.size());
             Map<Object, Object> redacted = new LinkedHashMap<>();
             int keyCollision = 0;
             for (Map.Entry<?, ?> entry : map.entrySet()) {
                 Object key = entry.getKey();
+                budget.visit(key);
                 boolean secretValue = false;
                 if (key instanceof String name) {
                     secretValue = structured && isSecretKey(name);
@@ -734,18 +748,19 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
                         key,
                         secretValue
                                 ? REDACTED
-                                : redactTree(entry.getValue(), leaf, structured, acrossElements, depth + 1));
+                                : redactTree(entry.getValue(), leaf, structured, acrossElements, depth + 1, budget));
             }
 
             return redacted;
         }
         if (value instanceof List<?> list) {
+            budget.requireNodes(list.size());
             List<Object> redacted = new ArrayList<>(list.size());
             // A property-list name and its value can arrive as separate list elements, such as the
             // lines of an Edit tool's structuredPatch: the open name carries over to the next one.
             String openName = null;
             for (Object item : list) {
-                Object safe = redactTree(item, leaf, structured, acrossElements, depth + 1);
+                Object safe = redactTree(item, leaf, structured, acrossElements, depth + 1, budget);
                 if (structured && safe instanceof String line) {
                     String leading = openName == null ? line : redactLeadingPropertyListValue(line, openName);
                     String tailName = openSecretMember(leading);
