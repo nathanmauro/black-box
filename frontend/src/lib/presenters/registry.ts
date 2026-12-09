@@ -3,6 +3,7 @@ import { shellToolName } from "../shellInput";
 import { applyPatchPresenter } from "./applyPatch";
 import { bashPresenter } from "./bash";
 import { editPresenter } from "./edit";
+import { fileSearchPresenter } from "./fileSearch";
 import { genericPresenter } from "./generic";
 import { planPresenter } from "./plan";
 import { readPresenter } from "./read";
@@ -13,6 +14,8 @@ const REGISTRY: Record<string, Presenter> = {
   bash: bashPresenter,
   shell: bashPresenter,
   read: readPresenter,
+  grep: fileSearchPresenter,
+  glob: fileSearchPresenter,
   update_plan: planPresenter,
   "functions.update_plan": planPresenter,
   todowrite: planPresenter,

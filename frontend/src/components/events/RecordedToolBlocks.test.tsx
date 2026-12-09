@@ -22,6 +22,34 @@ function open(label: string) {
 }
 
 describe("recorded reader blocks", () => {
+  it("keeps a file search collapsed and copies the complete recorded result after opening", async () => {
+    const filenames = Array.from({ length: 750 }, (_, index) => `src/file-${index}.ts`);
+    const output = JSON.stringify({ filenames, truncated: true, countIsComplete: false });
+    const copy = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: copy } });
+    try {
+      const { container } = render(() => (
+        <EventRow
+          event={{
+            ...base,
+            toolName: "Glob",
+            toolInputJson: '{"pattern":"**/*.ts","path":"src"}',
+            toolOutputJson: output,
+          }}
+        />
+      ));
+      expect(container.querySelector("pre")).toBeNull();
+      const detail = open("Files returned (750)");
+      expect(container.querySelector("pre")?.textContent).toContain("src/file-23.ts");
+      expect(container.querySelector("pre")?.textContent).not.toContain("src/file-24.ts");
+      expect(detail.getByText("Total count is incomplete")).toBeVisible();
+      await fireEvent.click(detail.getByRole("button", { name: "Copy search result" }));
+      expect(copy).toHaveBeenCalledWith(output);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("shows plan steps and honest states only after expanding, with the exact plan available", async () => {
     const input = JSON.stringify({
       explanation: "Review before shipping",
