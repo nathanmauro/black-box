@@ -4,6 +4,7 @@ DELETE /api/project-aliases
 GET /api/ask/retrieve
 GET /api/ask/status
 GET /api/broadcasts
+GET /api/broadcasts/session-start
 GET /api/continuations
 GET /api/dag
 GET /api/diagnostics/continuity
