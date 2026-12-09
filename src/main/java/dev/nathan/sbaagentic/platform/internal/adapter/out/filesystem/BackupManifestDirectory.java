@@ -7,11 +7,11 @@ import dev.nathan.sbaagentic.platform.internal.application.StorageDiagnostics.Ma
 import dev.nathan.sbaagentic.platform.internal.application.port.BackupManifestInspector;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
@@ -77,6 +77,17 @@ public class BackupManifestDirectory implements BackupManifestInspector {
 
     @Override
     public BackupStatus inspect(boolean verifyChecksums) {
+
+        return inspect(verifyChecksums, null);
+    }
+
+    @Override
+    public BackupStatus inspectLabel(String label) {
+
+        return inspect(false, label);
+    }
+
+    private BackupStatus inspect(boolean verifyChecksums, String labelFilter) {
         if (directory.isEmpty()) {
 
             return new BackupStatus("not_configured", false, maxAgeHours, 0, List.of());
@@ -89,7 +100,7 @@ public class BackupManifestDirectory implements BackupManifestInspector {
 
         List<Path> manifests;
         try {
-            manifests = manifestFiles(root);
+            manifests = manifestFiles(root, labelFilter);
         } catch (IOException ex) {
 
             return new BackupStatus("failed", false, maxAgeHours, 0, List.of());
@@ -112,11 +123,12 @@ public class BackupManifestDirectory implements BackupManifestInspector {
     }
 
     /** Newest first. Names embed a sortable UTC stamp, so name order is creation order per label. */
-    private static List<Path> manifestFiles(Path root) throws IOException {
+    private static List<Path> manifestFiles(Path root, String labelFilter) throws IOException {
         List<Path> files = new ArrayList<>();
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(root, "*" + MANIFEST_SUFFIX)) {
             for (Path path : stream) {
-                if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
+                if ((labelFilter == null || labelOf(path).equals(labelFilter))
+                        && Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
                     files.add(path);
                 }
             }

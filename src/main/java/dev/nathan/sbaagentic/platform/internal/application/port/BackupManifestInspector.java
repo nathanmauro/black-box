@@ -6,4 +6,6 @@ public interface BackupManifestInspector {
 
     /** {@code verifyChecksums} rehashes archives, which reads every archive byte. */
     BackupStatus inspect(boolean verifyChecksums);
+    /** Inspect just this backup label without reading the archive body. */
+    BackupStatus inspectLabel(String label);
 }

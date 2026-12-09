@@ -50,6 +50,22 @@ public class StorageFootprintRepository implements StorageInspector {
     }
 
     @Override
+    public String latestLinkCreatedAt() {
+
+        // Canonical UTC instants have variable fractional precision. Strip Z before sorting.
+        return jdbc.queryForObject("SELECT MAX(rtrim(created_at, 'Z')) || 'Z' FROM session_links", String.class);
+    }
+
+    @Override
+    public long databaseBytes() {
+        String sql = sqlite
+                ? "SELECT page_count * page_size FROM pragma_page_count, pragma_page_size"
+                : "SELECT pg_database_size(current_database())";
+
+        return jdbc.queryForObject(sql, Long.class);
+    }
+
+    @Override
     public Map<String, Long> tableRows() {
         Map<String, Long> rows = new TreeMap<>();
         for (String table : ordinaryTables()) {
