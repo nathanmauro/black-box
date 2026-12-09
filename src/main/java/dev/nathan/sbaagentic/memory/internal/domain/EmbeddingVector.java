@@ -23,6 +23,11 @@ public record EmbeddingVector(String model, float[] values) {
         return values.clone();
     }
 
+    public int dimensions() {
+
+        return values.length;
+    }
+
     public byte[] toBlob() {
         byte[] blob = new byte[values.length * Float.BYTES];
         for (int index = 0; index < values.length; index++) {

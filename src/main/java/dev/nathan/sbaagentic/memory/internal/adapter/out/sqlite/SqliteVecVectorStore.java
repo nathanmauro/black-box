@@ -27,6 +27,7 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.TransactionException;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionOperations;
 
 @Primary
@@ -85,11 +86,11 @@ public class SqliteVecVectorStore implements MemoryVectorStore {
             writes.executeWithoutResult(status -> {
                 jdbcTemplate.update("DELETE FROM memory_vec");
                 jdbcTemplate.update("""
-                        INSERT INTO memory_vec(key, embedding)
-                        SELECT target_kind || ':' || target_id, vector
-                          FROM memory_embeddings
-                         WHERE model = ? AND dimensions = ?
-                        """, embeddingProperties.getModel(), embeddingProperties.getDimensions());
+                    INSERT INTO memory_vec(key, embedding)
+                    SELECT target_kind || ':' || target_id, vector
+                      FROM memory_embeddings
+                     WHERE model = ? AND dimensions = ?
+                    """, embeddingProperties.getModel(), embeddingProperties.getDimensions());
             });
             available.set(true);
         } catch (DataAccessException | TransactionException ex) {
@@ -100,9 +101,9 @@ public class SqliteVecVectorStore implements MemoryVectorStore {
     private boolean createTable(boolean logFailure) {
         try {
             jdbcTemplate.execute("""
-                    CREATE VIRTUAL TABLE IF NOT EXISTS memory_vec
-                    USING vec0(key TEXT PRIMARY KEY, embedding float[%d])
-                    """.formatted(embeddingProperties.getDimensions()));
+                CREATE VIRTUAL TABLE IF NOT EXISTS memory_vec
+                USING vec0(key TEXT PRIMARY KEY, embedding float[%d])
+                """.formatted(embeddingProperties.getDimensions()));
 
             return true;
         } catch (DataAccessException ex) {
@@ -116,7 +117,20 @@ public class SqliteVecVectorStore implements MemoryVectorStore {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<ScoredKey> knn(EmbeddingVector query, int k, Predicate<String> keyFilter) {
+
+        return nearest(query, k, keyFilter, false);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ScoredKey> knnEvents(EmbeddingVector query, int k, Predicate<String> keyFilter) {
+
+        return nearest(query, k, key -> key.startsWith("event:") && keyFilter.test(key), true);
+    }
+
+    private List<ScoredKey> nearest(EmbeddingVector query, int k, Predicate<String> keyFilter, boolean eventsOnly) {
         Objects.requireNonNull(query, "query");
         Objects.requireNonNull(keyFilter, "keyFilter");
         if (k <= 0) {
@@ -125,7 +139,7 @@ public class SqliteVecVectorStore implements MemoryVectorStore {
         }
         if (!available.get() || !matchesConfiguredModel(query)) {
 
-            return fallback.knn(query, k, keyFilter);
+            return eventsOnly ? fallback.knnEvents(query, k, keyFilter) : fallback.knn(query, k, keyFilter);
         }
         try {
             int vectorCount = vectorCount();
@@ -151,11 +165,12 @@ public class SqliteVecVectorStore implements MemoryVectorStore {
             available.set(false);
             LOGGER.info("sqlite-vec query failed; using brute-force memory vectors", ex);
 
-            return fallback.knn(query, k, keyFilter);
+            return eventsOnly ? fallback.knnEvents(query, k, keyFilter) : fallback.knn(query, k, keyFilter);
         }
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Map<String, EmbeddingVector> fetchVectors(Collection<String> keys, String model, int dimensions) {
         Objects.requireNonNull(keys, "keys");
         Objects.requireNonNull(model, "model");
