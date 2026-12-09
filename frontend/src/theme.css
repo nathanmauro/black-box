@@ -1657,6 +1657,34 @@ a {
   padding: 18px clamp(16px, 2.6vw, 34px) 28px;
   scroll-behavior: smooth;
 }
+.timeline-pane:has(.virtual-reader-list) {
+  scroll-behavior: auto;
+  overflow-anchor: none;
+}
+.timeline-pane:has(.virtual-reader-list) > .transcript-page-controls {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--bg);
+}
+.virtual-reader-list {
+  position: relative;
+  width: 100%;
+}
+.virtual-reader-row {
+  position: absolute;
+  inset: 0 0 auto;
+}
+.virtual-reader-row .prompt-turn--start {
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+.outline-page {
+  color: var(--text-dim);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
 .prompt-turn {
   position: relative;
   max-width: 940px;
