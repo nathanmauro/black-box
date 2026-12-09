@@ -28,6 +28,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.TransactionException;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Primary
@@ -114,12 +115,14 @@ public class SqliteVecVectorStore implements MemoryVectorStore {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<ScoredKey> knn(EmbeddingVector query, int k, Predicate<String> keyFilter) {
 
         return nearest(query, k, keyFilter, false);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<ScoredKey> knnEvents(EmbeddingVector query, int k, Predicate<String> keyFilter) {
 
         return nearest(query, k, key -> key.startsWith("event:") && keyFilter.test(key), true);
@@ -165,6 +168,7 @@ public class SqliteVecVectorStore implements MemoryVectorStore {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Map<String, EmbeddingVector> fetchVectors(Collection<String> keys, String model, int dimensions) {
         Objects.requireNonNull(keys, "keys");
         Objects.requireNonNull(model, "model");

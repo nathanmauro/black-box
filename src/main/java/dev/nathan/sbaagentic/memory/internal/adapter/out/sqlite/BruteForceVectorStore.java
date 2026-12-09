@@ -9,11 +9,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.PriorityQueue;
 import java.util.function.Predicate;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 public class BruteForceVectorStore implements MemoryVectorStore {
@@ -25,18 +28,27 @@ public class BruteForceVectorStore implements MemoryVectorStore {
             Comparator.comparingDouble(ScoredKey::score).thenComparing(ScoredKey::key, Comparator.reverseOrder());
 
     private final JdbcTemplate jdbcTemplate;
+    private final Optional<InMemoryVectorIndex> eventIndex;
+
+    @Autowired
+    public BruteForceVectorStore(JdbcTemplate jdbcTemplate, Optional<InMemoryVectorIndex> eventIndex) {
+        this.jdbcTemplate = jdbcTemplate;
+        this.eventIndex = eventIndex;
+    }
 
     public BruteForceVectorStore(JdbcTemplate jdbcTemplate) {
-        this.jdbcTemplate = jdbcTemplate;
+        this(jdbcTemplate, Optional.empty());
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<ScoredKey> knn(EmbeddingVector query, int k, Predicate<String> keyFilter) {
 
         return rank(query, k, keyFilter, false);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<ScoredKey> knnEvents(EmbeddingVector query, int k, Predicate<String> keyFilter) {
 
         return rank(query, k, keyFilter, true);
@@ -50,6 +62,15 @@ public class BruteForceVectorStore implements MemoryVectorStore {
             return List.of();
         }
         PriorityQueue<ScoredKey> top = new PriorityQueue<>(Math.max(1, k), WORST_FIRST);
+        if (eventsOnly && eventIndex.isPresent()) {
+            for (var entry : eventIndex.get().entries(query.model(), query.dimensions())) {
+                if (keyFilter.test(entry.key())) {
+                    consider(top, k, entry.key(), query.cosineSimilarity(entry.vector()));
+                }
+            }
+
+            return top.stream().sorted(BEST_FIRST).toList();
+        }
         String sql = """
                 SELECT target_kind, target_id, vector
                   FROM memory_embeddings
@@ -62,20 +83,25 @@ public class BruteForceVectorStore implements MemoryVectorStore {
                 return;
             }
             EmbeddingVector vector = EmbeddingVector.fromBlob(query.model(), row.getBytes("vector"));
-            ScoredKey candidate = new ScoredKey(key, query.cosineSimilarity(vector));
-            if (top.size() < k) {
-                top.add(candidate);
-            } else if (BEST_FIRST.compare(candidate, top.peek()) < 0) {
-                top.poll();
-                top.add(candidate);
-            }
+            consider(top, k, key, query.cosineSimilarity(vector));
         };
-        jdbcTemplate.query(sql, score, query.model(), query.values().length);
+        jdbcTemplate.query(sql, score, query.model(), query.dimensions());
 
         return top.stream().sorted(BEST_FIRST).toList();
     }
 
+    private static void consider(PriorityQueue<ScoredKey> top, int k, String key, double score) {
+        ScoredKey candidate = new ScoredKey(key, score);
+        if (top.size() < k) {
+            top.add(candidate);
+        } else if (BEST_FIRST.compare(candidate, top.peek()) < 0) {
+            top.poll();
+            top.add(candidate);
+        }
+    }
+
     @Override
+    @Transactional(readOnly = true)
     public Map<String, EmbeddingVector> fetchVectors(Collection<String> keys, String model, int dimensions) {
         Objects.requireNonNull(keys, "keys");
         Objects.requireNonNull(model, "model");

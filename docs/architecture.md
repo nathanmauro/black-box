@@ -206,6 +206,10 @@ remain a continuity read model with their existing identity-curation controls.
   Non-empty session summaries are stored in the memory embedding index for backfill and future
   retrieval, but no recall path surfaces them today; the full captured event corpus is not
   semantically indexed.
+  SQLite's portable ranker retains one immutable event-vector snapshot for the current model and
+  dimension pair. A committed insert, update, or deletion of an event embedding advances the
+  database revision. The next recall refreshes from a consistent SQLite read transaction.
+  Summary backfills leave the snapshot warm. PostgreSQL streams matching event vectors from SQL.
   Recall item `score` is true cosine similarity or `null` when no query/vector score exists. A
   measured 0.61 relevance floor (live corpus, 2026-07-28) gates semantic-only additions;
   `sba.memory.recall.relevance-floor=0` disables it. Re-measure with the env-gated harness after
