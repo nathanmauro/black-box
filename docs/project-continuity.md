@@ -22,8 +22,12 @@ recorded `duration_ms` from tool completions in the current list. Search narrows
 matching commands. The coverage count includes explicit zeroes and excludes missing durations.
 When the recorded timings vary, expand **Duration distribution** to see the observed range and
 command count in each occupied bar. Positive durations use a logarithmic scale. Zero has its own bar.
-Overlapping commands each contribute their recorded duration to the sum. An identified tool call
-and its matching completion share one row. Open a command to see up to twelve final output
+Overlapping commands each contribute their recorded duration to the sum.
+
+Turns and Commands recognize Bash, Shell, `exec_command`, `run_command`, `run_terminal_command`
+and `shell_command` captures. Turns keeps extra alias options and structured diagnostics
+available alongside the command. An identified tool call and its matching completion share
+one row. Open a command to see up to twelve final output
 lines and its recorded exit code. Expanded commands stay open across searches and live updates.
 **Copy command** keeps the captured shell text, including
 line breaks. For a complete recording, **Copy output** preserves the recorded output. When stdout

@@ -34,6 +34,7 @@ describe("recorded session commands", () => {
       shell("boolean", { metadata: { duration_ms: false } }),
       shell("outlier", { metadata: { duration_ms: 180_000_000 } }),
     ]);
+
     expect(commands.map((row) => row.durationMs)).toEqual([
       0,
       2450.5,
@@ -54,6 +55,7 @@ describe("recorded session commands", () => {
     const event = shell("receipt", {
       metadata: { duration_ms: 5, commandReceipt: { truncated: true } },
     });
+
     Object.defineProperty(event, "toolOutputJson", {
       get() {
         throw new Error("Summary opened a command output");
@@ -71,6 +73,7 @@ describe("recorded session commands", () => {
     const rows = sessionCommands(
       invalid.map((duration_ms, i) => shell("bad-" + i, { metadata: { duration_ms } })),
     );
+
     expect(commandTiming(rows)).toEqual({ timed: 0, totalMs: 0 });
   });
 
@@ -100,6 +103,7 @@ describe("recorded session commands", () => {
       shell("not-shell", { toolName: "Read" }),
       shell("codex", { toolName: "functions.exec_command", toolInputJson: '{"cmd":"pwd"}' }),
       shell("antigravity", { toolName: "run_command", toolInputJson: '{"CommandLine":"pwd"}' }),
+      shell("terminal", { toolName: "run_terminal_command", toolInputJson: '{"command":"pwd"}' }),
     ]);
 
     expect(rows.map((row) => row.id)).toEqual([
@@ -108,6 +112,7 @@ describe("recorded session commands", () => {
       "different",
       "codex",
       "antigravity",
+      "terminal",
     ]);
     expect(rows[0].result).toBeNull();
   });
