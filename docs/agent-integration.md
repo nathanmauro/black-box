@@ -285,8 +285,8 @@ The event's `text` holds a separate prompt or status message when supplied. Anti
 supplied output is retained alongside them. Hook-provided `duration_ms`, `prompt_id` and
 `tool_use_id` travel in metadata. Direct capture retains replay provenance in event metadata
 and remaining hook fields in `hookExtras`. Durable capture queues only projected fields.
-The bridge skips `PostToolUse` responses from Black Box's own MCP namespaces before delivery or
-enqueue. It recognizes the `sba-agentic` and `black-box` server names, their underscore forms,
+The bridge skips both `PostToolUse` and `PostToolUseFailure` responses from Black Box's own MCP
+namespaces before delivery or enqueue. It recognizes the `sba-agentic` and `black-box` server names, their underscore forms,
 the Black Box context connector, and Antigravity's `call_mcp_tool` server and tool fields.
 Structured captures written by those MCP tools retain their canonical events.
 SQLite feed search covers the first 6,000 characters of stored structured tool output.

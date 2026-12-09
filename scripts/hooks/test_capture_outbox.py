@@ -267,11 +267,11 @@ class OutboxTest(unittest.TestCase):
         ]
 
         def run(case):
-            durable, (source, fields) = case
+            durable, kind, (source, fields) = case
             return self.hook(
                 {
                     "session_id": "self-response",
-                    "hook_event_name": "post-tool-use",
+                    "hook_event_name": kind,
                     "result": "fixture-only response",
                     **fields,
                 },
@@ -281,7 +281,12 @@ class OutboxTest(unittest.TestCase):
             )
 
         with ThreadPoolExecutor(max_workers=4) as workers:
-            deliveries = [(durable, case) for durable in ("0", "1") for case in cases * 2]
+            deliveries = [
+                (durable, kind, case)
+                for durable in ("0", "1")
+                for kind in ("post-tool-use", "post_tool_use_failure")
+                for case in cases
+            ]
             for result in workers.map(run, deliveries):
                 self.assertEqual(result.returncode, 0)
                 self.assertEqual(result.stderr, "")
@@ -293,6 +298,7 @@ class OutboxTest(unittest.TestCase):
         cases = [
             ("PostToolUse", {"tool_name": "mcp__black-box-mirror__recallContext"}),
             ("PostToolUse", {"tool_name": "mcp__other__recallContext"}),
+            ("PostToolUseFailure", {"tool_name": "mcp__other__recallContext"}),
             (
                 "PostToolUse",
                 {"tool_name": "Bash", "tool_input": {"command": "mcp__sba-agentic__recallContext"}},
@@ -2130,8 +2136,13 @@ class OutboxTest(unittest.TestCase):
     def test_failed_command_keeps_the_error_through_durable_delivery(self):
         server = self.server()
         self.hook(
-            {"session_id": "failed-command", "hook_event_name": "post_tool_use_failure",
-             "tool_name": "Bash", "tool_use_id": "call", "error": "fixture failed"},
+            {
+                "session_id": "failed-command",
+                "hook_event_name": "post_tool_use_failure",
+                "tool_name": "Bash",
+                "tool_use_id": "call",
+                "error": "fixture failed",
+            },
             server.origin,
             source="claude",
         )

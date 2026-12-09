@@ -121,8 +121,8 @@ read_identity() {
 # pre-tool-use). Compare a separator-free, case-insensitive key while preserving the original event
 # type in the recorded payload.
 EVENT_KEY="$(printf '%s' "$EVENT_TYPE" | LC_ALL=C tr A-Z a-z | LC_ALL=C tr -cd a-z0-9)"
-if [[ "$EVENT_KEY" == "posttooluse" && "$SELF_MCP" == "true" ]]; then
-    # A Black Box tool has already returned its own record. Skip its hook echo before either sink.
+if [[ "$SELF_MCP" == "true" && ("$EVENT_KEY" == "posttooluse" || "$EVENT_KEY" == "posttoolusefailure") ]]; then
+    # A Black Box MCP response can contain recorder data even when the tool fails.
     exit 0
 fi
 # A tool result already has a structured output column. Only a separate message belongs in text.
