@@ -330,6 +330,19 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
         return counters.ingest.record(text, ingestText(text));
     }
 
+    void requireSafeCaptureIdentifiers(String... values) {
+        if (ownSecrets.isEmpty()) {
+
+            return;
+        }
+        for (String value : values) {
+            if (value != null && !value.equals(ownSecrets.mask(value))) {
+                // Replacing an identity with a common marker could merge unrelated sessions or receipts.
+                throw new IllegalArgumentException("A capture identifier contains a configured credential.");
+            }
+        }
+    }
+
     /** Counts and configuration flags since this service was created. */
     public RedactionStatistics statistics() {
 
