@@ -7,6 +7,8 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.OptionalLong;
+import javax.sql.DataSource;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -16,28 +18,27 @@ import org.springframework.stereotype.Component;
 @ConditionalOnProperty(name = "sba.storage.backend", havingValue = "sqlite", matchIfMissing = true)
 public class SqliteReadEpoch implements CommittedReadEpoch {
 
-    private final JdbcTemplate jdbc;
+    private final JdbcTemplate reader;
     private Connection observer;
     private boolean privateDatabase;
     private long generation;
     private long lastVersion = -1;
 
-    public SqliteReadEpoch(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public SqliteReadEpoch(@Qualifier("sqliteReader") DataSource readerDataSource) {
+        this.reader = new JdbcTemplate(readerDataSource);
     }
 
     @Override
     public synchronized OptionalLong current() {
         try {
             if (privateDatabase) {
-
                 return OptionalLong.empty();
             }
             if (observer == null) {
                 // data_version is relative to a single physical handle. Never reserve a pool slot
                 // or leave a transaction open on this read-only observer between polls.
                 String file =
-                        jdbc.queryForObject("SELECT file FROM pragma_database_list WHERE name='main'", String.class);
+                        reader.queryForObject("SELECT file FROM pragma_database_list WHERE name='main'", String.class);
                 if (file == null || file.isBlank()) {
                     privateDatabase = true;
 
