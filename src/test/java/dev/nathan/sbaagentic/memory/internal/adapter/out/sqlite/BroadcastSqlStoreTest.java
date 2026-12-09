@@ -491,11 +491,11 @@ class BroadcastSqlStoreTest {
         clock.advance(Duration.ofHours(48).minusMillis(1));
         var current = list(BLACK_BOX, "hazard", false, false).broadcasts();
         assertThat(current).hasSize(2).allSatisfy(b -> assertThat(b.expiresAt()).isEqualTo(deadline));
-        assertThat(service.sessionStart(BLACK_BOX, true, null).items()).isEqualTo(2);
+        assertThat(service.sessionStart(BLACK_BOX, true, null, null).items()).isEqualTo(2);
         clock.advance(Duration.ofMillis(1));
         assertThat(list(BLACK_BOX, "hazard", false, false).broadcasts()).isEmpty();
         assertThat(service.digestFor(List.of(BLACK_BOX)).items()).isEmpty();
-        assertThat(service.sessionStart(BLACK_BOX, true, null).items()).isZero();
+        assertThat(service.sessionStart(BLACK_BOX, true, null, null).items()).isZero();
         assertThat(list(BLACK_BOX, "hazard", false, true).broadcasts())
                 .hasSize(2)
                 .allSatisfy(b -> {
