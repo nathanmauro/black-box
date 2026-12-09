@@ -69,12 +69,17 @@ public class StreamController {
         Instant sinceFilter = filter;
         var start = replay.start(lastEventId, sinceFilter);
 
-        return broadcaster.register(authorized, start.cursor(), start.reset(), cursor -> {
-            var page = replay.page(cursor, sinceFilter, EventBroadcaster.REPLAY_LIMIT);
+        return broadcaster.register(
+                authorized,
+                start.cursor(),
+                start.reset(),
+                cursor -> {
+                    var page = replay.page(cursor, sinceFilter, EventBroadcaster.REPLAY_LIMIT);
 
-            return new EventBroadcaster.Page(
-                    payloadFactory.replayFrames(page.entries()), page.more(), page.resetCursor());
-        });
+                    return new EventBroadcaster.Page(
+                            payloadFactory.replayFrames(page.entries()), page.more(), page.resetCursor());
+                },
+                StreamOutputFilter.transport(request));
     }
 
     SseEmitter stream(HttpServletRequest request) {

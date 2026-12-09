@@ -21,10 +21,24 @@ this automatically. The versioned cursor binds a database generation, append pos
 identity. A `stream.checkpoint` frame establishes a cursor even when a connection has seen no
 captures, and advances through positions whose payloads were deleted or filtered out.
 
-A server that is stopping ends every stream cleanly, without resetting the connection, before it
-waits for in-flight requests; a stream opened while it stops delivers its opening comment and
-checkpoint, then ends. Reconnect with the last ID as usual: the restarted server resumes after it,
-including captures committed while the client was away.
+Each connected client has one delivery worker. Capture publishes a wakeup and returns while
+the worker reads committed positions and writes frames. Repeated wakeups coalesce. A pending
+`session.updated` hint is replaced by a later hint for the same session, as is a pending
+`broadcast.changed` hint for the same project and key. The worker rechecks authorization before
+each send. Clients that need current session or broadcast state can read a canonical snapshot
+after reconnecting.
+
+The delivery worker waits up to two seconds for the servlet socket to become writable. If the
+socket stays full, the server ends that subscription. A client can also have up to 64 distinct
+pending signals. Overflow ends only that subscription. The client resumes from its last
+delivered cursor. The default limit of 32 simultaneous stream workers
+can be set from 1 to 256 with `SBA_STREAM_MAX_SUBSCRIBERS`. A new connection at capacity
+receives HTTP 503. A slot becomes available when its worker finishes.
+
+A stopping server interrupts delivery and completes the streams before waiting for in-flight
+requests. A stream opened while it stops delivers its opening comment and checkpoint, then
+ends. The restarted server resumes after the last ID the client received, including captures
+committed while it was away.
 
 Each drain examines at most 2,000 positions plus one look-ahead. If another page exists,
 `replay.more` includes the last examined cursor and closes the connection. Reconnect to continue.

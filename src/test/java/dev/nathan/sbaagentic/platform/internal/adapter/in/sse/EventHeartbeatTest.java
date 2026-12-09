@@ -1,6 +1,7 @@
 package dev.nathan.sbaagentic.platform.internal.adapter.in.sse;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 
@@ -34,10 +35,11 @@ class EventHeartbeatTest {
         var allowed = new AtomicBoolean(true);
         var stream = open(allowed::get);
         broadcaster.heartbeat();
-        assertThat(stream.getResponse().getContentAsString()).isEqualTo(":connected\n\n:heartbeat\n\n");
+        await().untilAsserted(() ->
+                assertThat(stream.getResponse().getContentAsString()).isEqualTo(":connected\n\n:heartbeat\n\n"));
         allowed.set(false);
         broadcaster.heartbeat();
-        assertThat(broadcaster.subscriberCount()).isZero();
+        await().untilAsserted(() -> assertThat(broadcaster.subscriberCount()).isZero());
         assertThat(stream.getAsyncResult(1000)).isNull();
         assertThat(stream.getResponse().getContentAsString()).isEqualTo(":connected\n\n:heartbeat\n\n");
     }
@@ -82,7 +84,8 @@ class EventHeartbeatTest {
         broadcaster.heartbeat();
         assertThat(failed.getAsyncResult(1000)).isNull();
         assertThat(broadcaster.subscriberCount()).isEqualTo(1);
-        assertThat(healthy.getResponse().getContentAsString()).contains(":heartbeat\n\n");
+        await().untilAsserted(() ->
+                assertThat(healthy.getResponse().getContentAsString()).contains(":heartbeat\n\n"));
     }
 
     @Test
@@ -139,7 +142,6 @@ class EventHeartbeatTest {
 
         @GetMapping("/fixture-stream")
         SseEmitter stream() {
-
             return broadcaster.register(allowed);
         }
     }

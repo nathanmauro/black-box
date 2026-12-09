@@ -29,7 +29,7 @@ class EventStreamListener {
         AgentEvent event = recorded.event();
         try {
             broadcaster.publishEventAppended(() -> payloadFactory.eventAppended(session, event));
-            broadcaster.publishSessionUpdated(() -> payloadFactory.sessionUpdated(session));
+            broadcaster.publishSessionUpdated(session.id(), () -> payloadFactory.sessionUpdated(session));
         } catch (RuntimeException ex) {
             // Broadcasting is best-effort; never let it break ingest.
             log.warn("Failed to broadcast recorded event {}", event == null ? null : event.id(), ex);
