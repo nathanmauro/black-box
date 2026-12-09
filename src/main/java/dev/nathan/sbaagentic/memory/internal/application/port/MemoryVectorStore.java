@@ -10,6 +10,12 @@ public interface MemoryVectorStore {
 
     List<ScoredKey> knn(EmbeddingVector query, int k, Predicate<String> keyFilter);
 
+    /** Recall ranks structured events. Other target kinds remain available through the generic search. */
+    default List<ScoredKey> knnEvents(EmbeddingVector query, int k, Predicate<String> keyFilter) {
+
+        return knn(query, k, key -> key.startsWith("event:") && keyFilter.test(key));
+    }
+
     Map<String, EmbeddingVector> fetchVectors(Collection<String> keys, String model, int dimensions);
 
     record ScoredKey(String key, double score) {}

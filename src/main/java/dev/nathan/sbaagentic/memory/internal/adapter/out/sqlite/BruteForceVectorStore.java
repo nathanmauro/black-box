@@ -1,11 +1,7 @@
 package dev.nathan.sbaagentic.memory.internal.adapter.out.sqlite;
 
-import dev.nathan.sbaagentic.memory.internal.application.port.EmbeddingStore.StoredEmbedding;
 import dev.nathan.sbaagentic.memory.internal.application.port.MemoryVectorStore;
 import dev.nathan.sbaagentic.memory.internal.domain.EmbeddingVector;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -16,6 +12,7 @@ import java.util.Objects;
 import java.util.PriorityQueue;
 import java.util.function.Predicate;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.stereotype.Repository;
 
 @Repository
@@ -35,6 +32,17 @@ public class BruteForceVectorStore implements MemoryVectorStore {
 
     @Override
     public List<ScoredKey> knn(EmbeddingVector query, int k, Predicate<String> keyFilter) {
+
+        return rank(query, k, keyFilter, false);
+    }
+
+    @Override
+    public List<ScoredKey> knnEvents(EmbeddingVector query, int k, Predicate<String> keyFilter) {
+
+        return rank(query, k, keyFilter, true);
+    }
+
+    private List<ScoredKey> rank(EmbeddingVector query, int k, Predicate<String> keyFilter, boolean eventsOnly) {
         Objects.requireNonNull(query, "query");
         Objects.requireNonNull(keyFilter, "keyFilter");
         if (k <= 0) {
@@ -42,19 +50,27 @@ public class BruteForceVectorStore implements MemoryVectorStore {
             return List.of();
         }
         PriorityQueue<ScoredKey> top = new PriorityQueue<>(Math.max(1, k), WORST_FIRST);
-        for (StoredEmbedding embedding : loadAll(query.model(), query.values().length)) {
-            String key = MemoryVectorKeys.key(embedding);
+        String sql = """
+                SELECT target_kind, target_id, vector
+                  FROM memory_embeddings
+                 WHERE model = ? AND dimensions = ?
+                """ + (eventsOnly ? " AND target_kind = 'event'" : "");
+        RowCallbackHandler score = row -> {
+            String key = MemoryVectorKeys.key(row.getString("target_kind"), row.getString("target_id"));
             if (!keyFilter.test(key)) {
-                continue;
+
+                return;
             }
-            ScoredKey candidate = new ScoredKey(key, query.cosineSimilarity(embedding.vector()));
+            EmbeddingVector vector = EmbeddingVector.fromBlob(query.model(), row.getBytes("vector"));
+            ScoredKey candidate = new ScoredKey(key, query.cosineSimilarity(vector));
             if (top.size() < k) {
                 top.add(candidate);
             } else if (BEST_FIRST.compare(candidate, top.peek()) < 0) {
                 top.poll();
                 top.add(candidate);
             }
-        }
+        };
+        jdbcTemplate.query(sql, score, query.model(), query.values().length);
 
         return top.stream().sorted(BEST_FIRST).toList();
     }
@@ -92,27 +108,5 @@ public class BruteForceVectorStore implements MemoryVectorStore {
         rows.forEach(row -> vectors.put(row.getKey(), row.getValue()));
 
         return vectors;
-    }
-
-    private List<StoredEmbedding> loadAll(String model, int dimensions) {
-
-        return jdbcTemplate.query("""
-                SELECT target_kind, target_id, model, vector, content_hash, embedded_at
-                  FROM memory_embeddings
-                 WHERE model = ?
-                   AND dimensions = ?
-                 ORDER BY target_kind, target_id
-                """, this::mapEmbedding, model, dimensions);
-    }
-
-    private StoredEmbedding mapEmbedding(ResultSet rs, int rowNum) throws SQLException {
-        EmbeddingVector vector = EmbeddingVector.fromBlob(rs.getString("model"), rs.getBytes("vector"));
-
-        return new StoredEmbedding(
-                rs.getString("target_kind"),
-                rs.getString("target_id"),
-                vector,
-                rs.getString("content_hash"),
-                Instant.parse(rs.getString("embedded_at")));
     }
 }

@@ -373,7 +373,7 @@ public class ContextService implements MemoryRecallOperations {
 
         started = System.nanoTime();
         try {
-            List<ScoredKey> scoredKeys = vectorStore.knn(query, RECALL_LIMIT, keyFilter);
+            List<ScoredKey> scoredKeys = vectorStore.knnEvents(query, RECALL_LIMIT, keyFilter);
             List<MemoryHit> hits = new ArrayList<>();
             for (ScoredKey scored : scoredKeys) {
                 if (!admitsSemanticScore(scored.score())) {

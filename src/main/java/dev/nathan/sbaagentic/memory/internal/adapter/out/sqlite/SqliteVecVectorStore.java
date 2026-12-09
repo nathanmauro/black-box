@@ -115,6 +115,17 @@ public class SqliteVecVectorStore implements MemoryVectorStore {
 
     @Override
     public List<ScoredKey> knn(EmbeddingVector query, int k, Predicate<String> keyFilter) {
+
+        return nearest(query, k, keyFilter, false);
+    }
+
+    @Override
+    public List<ScoredKey> knnEvents(EmbeddingVector query, int k, Predicate<String> keyFilter) {
+
+        return nearest(query, k, key -> key.startsWith("event:") && keyFilter.test(key), true);
+    }
+
+    private List<ScoredKey> nearest(EmbeddingVector query, int k, Predicate<String> keyFilter, boolean eventsOnly) {
         Objects.requireNonNull(query, "query");
         Objects.requireNonNull(keyFilter, "keyFilter");
         if (k <= 0) {
@@ -123,7 +134,7 @@ public class SqliteVecVectorStore implements MemoryVectorStore {
         }
         if (!available.get() || !matchesConfiguredModel(query)) {
 
-            return fallback.knn(query, k, keyFilter);
+            return eventsOnly ? fallback.knnEvents(query, k, keyFilter) : fallback.knn(query, k, keyFilter);
         }
         try {
             int vectorCount = vectorCount();
@@ -149,7 +160,7 @@ public class SqliteVecVectorStore implements MemoryVectorStore {
             available.set(false);
             LOGGER.info("sqlite-vec query failed; using brute-force memory vectors", ex);
 
-            return fallback.knn(query, k, keyFilter);
+            return eventsOnly ? fallback.knnEvents(query, k, keyFilter) : fallback.knn(query, k, keyFilter);
         }
     }
 
