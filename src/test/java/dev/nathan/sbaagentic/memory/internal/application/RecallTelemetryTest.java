@@ -292,6 +292,24 @@ class RecallTelemetryTest {
     }
 
     @Test
+    void routineSidebarRefreshesCountWithoutWritingIndividualCompletionRows() throws Exception {
+        var mvc = MockMvcBuilders.standaloneSetup(
+                        new ContextController(service, mock(RecordingCaptureOperations.class)))
+                .build();
+        for (int i = 0; i < 20; i++) {
+            mvc.perform(get("/api/recall").param("query", "").header("X-Blackbox-Client", "sidebar"))
+                    .andExpect(status().isOk());
+        }
+        assertThat(registry.get("blackbox.recall.requests").counter().count()).isEqualTo(20);
+        assertThat(records).isEmpty();
+        mvc.perform(get("/api/recall").header("X-Blackbox-Client", "sidebar").header("X-Blackbox-Purpose", "audit"))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/recall").param("scope", "/fixture").header("X-Blackbox-Client", "sidebar"))
+                .andExpect(status().isOk());
+        assertThat(records).hasSize(2);
+    }
+
+    @Test
     void callersCannotDeclareTheServerAssignedContinuationPurpose() throws Exception {
         var mvc = MockMvcBuilders.standaloneSetup(
                         new ContextController(service, mock(RecordingCaptureOperations.class)))
@@ -361,8 +379,8 @@ class RecallTelemetryTest {
                 .findFirst()
                 .orElseThrow();
         callback.call("""
-                {"repoOrTopic":"/private/path","telemetryClient":"claude","telemetryPurpose":"test","telemetryProject":"safe-project"}
-                """);
+            {"repoOrTopic":"/private/path","telemetryClient":"claude","telemetryPurpose":"test","telemetryProject":"safe-project"}
+            """);
         assertThat(record())
                 .containsEntry("transport", "mcp")
                 .containsEntry("client", "claude")
