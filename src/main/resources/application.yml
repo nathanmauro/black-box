@@ -126,6 +126,7 @@ sba:
     index-name: ${SBA_ELASTICSEARCH_INDEX:sba-agentic-events}
     number-of-replicas: ${SBA_ELASTICSEARCH_REPLICAS:0}
     timeout: 5s
+    capture-timeout: ${SBA_ELASTICSEARCH_CAPTURE_TIMEOUT:250ms}
   memory:
     embedding:
       enabled: ${SBA_MEMORY_EMBEDDING_ENABLED:true}

@@ -11,9 +11,9 @@ public class ElasticsearchProperties {
     private String indexName = "sba-agentic-events";
     private int numberOfReplicas;
     private Duration timeout = Duration.ofSeconds(5);
+    private Duration captureTimeout = Duration.ofMillis(250);
 
     public boolean isEnabled() {
-
         return enabled;
     }
 
@@ -22,7 +22,6 @@ public class ElasticsearchProperties {
     }
 
     public String getBaseUrl() {
-
         return baseUrl;
     }
 
@@ -31,7 +30,6 @@ public class ElasticsearchProperties {
     }
 
     public String getIndexName() {
-
         return indexName;
     }
 
@@ -40,7 +38,6 @@ public class ElasticsearchProperties {
     }
 
     public int getNumberOfReplicas() {
-
         return numberOfReplicas;
     }
 
@@ -49,11 +46,25 @@ public class ElasticsearchProperties {
     }
 
     public Duration getTimeout() {
-
         return timeout;
     }
 
     public void setTimeout(Duration timeout) {
         this.timeout = timeout;
+    }
+
+    public Duration getCaptureTimeout() {
+        return timeout.compareTo(Duration.ofMillis(1)) >= 0 && timeout.compareTo(captureTimeout) < 0
+                ? timeout
+                : captureTimeout;
+    }
+
+    public void setCaptureTimeout(Duration captureTimeout) {
+        if (captureTimeout == null
+                || captureTimeout.compareTo(Duration.ofMillis(1)) < 0
+                || captureTimeout.compareTo(Duration.ofMillis(Integer.MAX_VALUE)) > 0) {
+            throw new IllegalArgumentException("Elasticsearch capture timeout must be between 1 and 2147483647 ms.");
+        }
+        this.captureTimeout = captureTimeout;
     }
 }
