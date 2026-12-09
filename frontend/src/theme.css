@@ -2389,6 +2389,7 @@ a {
   white-space: nowrap;
 }
 .event-card-time {
+  margin-inline-start: auto;
   color: var(--text-dim);
   font-family: var(--font-mono);
   font-size: 11px;
