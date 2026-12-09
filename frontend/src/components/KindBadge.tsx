@@ -4,6 +4,8 @@ const KIND_CLASSES: Record<string, string> = {
   Handoff: "kind-badge--handoff",
   Observation: "kind-badge--observation",
   Idea: "kind-badge--idea",
+  Evidence: "kind-badge--evidence",
+  Projection: "kind-badge--projection",
   PostToolUse: "kind-badge--muted",
   UserPromptSubmit: "kind-badge--prompt",
   SessionStart: "kind-badge--session",

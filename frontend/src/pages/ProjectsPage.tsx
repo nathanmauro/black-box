@@ -12,7 +12,6 @@ import {
   type JSX,
 } from "solid-js";
 import BroadcastList from "../components/BroadcastList";
-import KindBadge from "../components/KindBadge";
 import SavedBraidsReader from "../components/SavedBraidsReader";
 import ProjectPicker from "../components/ProjectPicker";
 import SourceDot from "../components/SourceDot";
@@ -989,55 +988,7 @@ function TimelineBlockCard(props: { block: ProjectTimelineBlock; project: Projec
     return <SavedMeldTimelineCard block={props.block} project={props.project} />;
   }
 
-  if (
-    displayEventType(
-      props.block.eventType || props.block.blockType || props.block.sourceType || "Timeline",
-    ) === "Projection"
-  ) {
-    return <ProjectionTimelineCard block={props.block} />;
-  }
-
   return <EventRenderer event={timelineBlockToEvent(props.block)} />;
-}
-
-function ProjectionTimelineCard(props: { block: ProjectTimelineBlock }) {
-  const metadata = createMemo(() => metadataRecord(props.block.metadata));
-  const paths = createMemo(() => projectionPaths(metadata().paths));
-  const basis = createMemo(() => metadataValue(metadata(), "basis", ""));
-  const headline = createMemo(
-    () => props.block.headline || paths()[0]?.title || "Projected futures",
-  );
-
-  return (
-    <article class="event-card">
-      <div class="event-card-head">
-        <SourceDot source={props.block.source} />
-        <KindBadge kind="Projection" />
-        <strong>{truncatePath(headline())}</strong>
-        <span class="event-card-time">{timeAgo(props.block.observedAt)}</span>
-      </div>
-      <Show when={basis()}>{(text) => <p class="event-rationale">{truncatePath(text())}</p>}</Show>
-      <Show
-        when={paths().length}
-        fallback={props.block.text ? <p class="reader-text">{props.block.text}</p> : null}
-      >
-        <div class="metadata-list">
-          <span>paths</span>
-          <ul>
-            <For each={paths()}>
-              {(path) => (
-                <li>
-                  <strong>{truncatePath(path.title)}</strong>
-                  {path.description ? ` - ${truncatePath(path.description)}` : ""}
-                  {path.confidence === undefined ? "" : ` (${Math.round(path.confidence * 100)}%)`}
-                </li>
-              )}
-            </For>
-          </ul>
-        </div>
-      </Show>
-    </article>
-  );
 }
 
 function SavedMeldTimelineCard(props: { block: ProjectTimelineBlock; project: ProjectSummary }) {
@@ -1325,38 +1276,6 @@ function timelineMetadata(block: ProjectTimelineBlock): unknown {
   }
 
   return Object.keys(metadata).length ? metadata : block.metadata;
-}
-
-function projectionPaths(
-  value: unknown,
-): Array<{ title: string; description?: string; confidence?: number }> {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-
-  return value.flatMap((path) => {
-    if (!path || typeof path !== "object" || Array.isArray(path)) {
-      return [];
-    }
-
-    const record = path as Record<string, unknown>;
-    const title = typeof record.title === "string" ? record.title.trim() : "";
-
-    if (!title) {
-      return [];
-    }
-
-    const description =
-      typeof record.description === "string" && record.description.trim()
-        ? record.description.trim()
-        : undefined;
-    const confidence =
-      typeof record.confidence === "number" && Number.isFinite(record.confidence)
-        ? Math.max(0, Math.min(1, record.confidence))
-        : undefined;
-
-    return [{ title, description, confidence }];
-  });
 }
 
 function projectScopeOrigin(scope: ProjectScope): string {

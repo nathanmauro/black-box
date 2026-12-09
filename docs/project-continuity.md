@@ -127,6 +127,15 @@ Decision cards show rejected options with a strike-through. Record an alternativ
 `Option: reason` to keep the reason readable beside the option. Entries containing only an option
 display that option on its own.
 
+Evidence cards show the original source reference, observed time, digest, and excerpt when recorded.
+**Supports** and **Refutes** keep the writer’s direction. Selecting an event reference opens its
+owning session at that event. Selecting an idea key opens its latest recorded revision.
+The reader resolves a reference when selected. An unavailable target leaves the evidence in view.
+
+Projection cards list the recorded possibilities, their descriptions, and each path’s own
+confidence when supplied. **Recorded text** opens the stored body for either kind of capture.
+Long captures use **Show full message**.
+
 ## Record a changed decision
 
 In the web interface, choose a project in **Recall**, then enter a separate question. Suggestions

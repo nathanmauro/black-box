@@ -954,7 +954,10 @@ function clampConfidence(value: number | null | undefined): number {
 }
 
 function RelatedDecisionLink(props: { eventId: string; label: string }) {
-  const [event] = createResource(() => props.eventId, getEvent);
+  const [event] = createResource(
+    () => props.eventId,
+    (id) => getEvent(id),
+  );
   return (
     <Show
       when={event.error ? undefined : event()}

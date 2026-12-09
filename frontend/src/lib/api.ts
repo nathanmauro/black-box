@@ -653,8 +653,8 @@ export function getSession(id: string): Promise<AgentSession> {
   return getJson(`/api/sessions/${encodeURIComponent(id)}`);
 }
 
-export function getEvent(id: string): Promise<AgentEvent> {
-  return getJson(`/api/events/${encodeURIComponent(id)}`);
+export function getEvent(id: string, signal?: AbortSignal): Promise<AgentEvent> {
+  return getJson(`/api/events/${encodeURIComponent(id)}`, signal);
 }
 
 /** An optional archive may expire after capture. Keep its exact redacted JSON bytes. */
@@ -935,8 +935,8 @@ export function getEvidence(params: EvidenceListParams = {}): Promise<EvidenceLi
   return getJson(`/api/evidence${suffix ? `?${suffix}` : ""}`);
 }
 
-export function getIdeaDetail(ideaKey: string): Promise<IdeaDetail> {
-  return getJson(`/api/ideas/detail?ideaKey=${encodeURIComponent(ideaKey)}`);
+export function getIdeaDetail(ideaKey: string, signal?: AbortSignal): Promise<IdeaDetail> {
+  return getJson(`/api/ideas/detail?ideaKey=${encodeURIComponent(ideaKey)}`, signal);
 }
 
 // Dry run only: the migration endpoint writes nothing unless apply=true, which the UI never sends.
