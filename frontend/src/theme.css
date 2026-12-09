@@ -1754,6 +1754,13 @@ a {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.command-digest {
+  margin-bottom: 8px;
+  overflow-wrap: anywhere;
+}
+.command-digest summary {
+  cursor: pointer;
+}
 .command-actions {
   display: flex;
   flex-wrap: wrap;

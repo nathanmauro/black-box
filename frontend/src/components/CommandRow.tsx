@@ -1,10 +1,32 @@
-import { createMemo, createSignal, Show } from "solid-js";
-import { commandOutput, outputTail, type SessionCommand } from "../lib/sessionCommands";
+import { createMemo, createSignal, onCleanup, Show } from "solid-js";
+import { getCommandArchive } from "../lib/api";
+import { downloadBlob } from "../lib/download";
+import {
+  commandReceipt,
+  commandOutput,
+  outputTail,
+  type SessionCommand,
+} from "../lib/sessionCommands";
 
 export default function CommandRow(props: { row: SessionCommand }) {
   const [open, setOpen] = createSignal(false);
   const [feedback, setFeedback] = createSignal("");
   const result = createMemo(() => (open() ? commandOutput(props.row.result) : null));
+
+  const receipt = createMemo(() => (open() ? commandReceipt(props.row.result) : null));
+  const copyLabel = () =>
+    receipt()?.truncated ? "tail" : receipt()?.captureLimited ? "captured output" : "output";
+  const receiptSize = createMemo(() => {
+    const item = receipt();
+    if (!item) return "";
+    const parts: string[] = [];
+    if (item.truncated) {
+      const tailBytes = new TextEncoder().encode(result()?.output ?? "").length;
+      parts.push(`Retained tail ${byteCount(tailBytes)}`);
+    }
+    if (item.outputBytes !== null) parts.push(`Redacted JSON ${byteCount(item.outputBytes)}`);
+    return parts.join(" · ");
+  });
 
   async function copy(text: string, label: string) {
     try {
@@ -31,6 +53,24 @@ export default function CommandRow(props: { row: SessionCommand }) {
       </button>
       <Show when={open()}>
         <div class="command-details">
+          <Show when={receipt()}>
+            {(item) => (
+              <>
+                <Show when={receiptSize()}>{(size) => <p>{size()}</p>}</Show>
+                <Show when={item().captureLimited}>
+                  <p>The redactor withheld unscanned source content.</p>
+                </Show>
+                <Show when={item().sha256}>
+                  {(hash) => (
+                    <details class="command-digest">
+                      <summary>SHA-256 of redacted JSON</summary>
+                      <code>{hash()}</code>
+                    </details>
+                  )}
+                </Show>
+              </>
+            )}
+          </Show>
           <Show when={result()} fallback={<p>Output not recorded.</p>}>
             {(current) => (
               <>
@@ -64,16 +104,59 @@ export default function CommandRow(props: { row: SessionCommand }) {
                       ? "Copy both streams as recorded JSON"
                       : undefined
                   }
-                  onClick={() => void copy(current().copy, "Output")}
+                  onClick={() =>
+                    void copy(current().copy, receipt()?.truncated ? "Tail" : "Output")
+                  }
                 >
-                  Copy output
+                  Copy {copyLabel()}
                 </button>
               )}
+            </Show>
+            <Show when={receipt()?.fullAtCapture && props.row.result?.id}>
+              {(id) => <ArchiveButton eventId={id()} report={setFeedback} />}
             </Show>
             <span role="status">{feedback()}</span>
           </div>
         </div>
       </Show>
     </article>
+  );
+}
+
+function byteCount(size: number) {
+  return `${size.toLocaleString()} ${size === 1 ? "byte" : "bytes"}`;
+}
+
+function ArchiveButton(props: { eventId: string; report: (text: string) => void }) {
+  const [busy, setBusy] = createSignal(false);
+  const [expired, setExpired] = createSignal(false);
+  let pending: AbortController | undefined;
+  onCleanup(() => pending?.abort());
+  async function download() {
+    if (busy() || expired()) return;
+    const controller = new AbortController();
+    pending = controller;
+    setBusy(true);
+    props.report("");
+    try {
+      const blob = await getCommandArchive(props.eventId, controller.signal);
+      if (controller.signal.aborted) return;
+      if (blob === null) {
+        setExpired(true);
+        props.report("Archived JSON is no longer available.");
+      } else {
+        downloadBlob(blob, "command-output.json");
+        props.report("Archived JSON download started.");
+      }
+    } catch {
+      if (!controller.signal.aborted) props.report("Could not download archived JSON. Try again.");
+    } finally {
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
+  return (
+    <button type="button" disabled={busy() || expired()} onClick={() => void download()}>
+      {busy() ? "Downloading archived JSON…" : "Download archived JSON"}
+    </button>
   );
 }
