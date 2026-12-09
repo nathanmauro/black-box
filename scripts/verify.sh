@@ -49,6 +49,7 @@ python3 -B scripts/privacy/public_privacy.py
 
 step "Hook durability and deployment recovery"
 ./scripts/test-agent-hook.sh
+./scripts/test-recall-hook.sh
 ./scripts/test-deploy-local.sh
 
 step "Cloud startup configuration guard (offline)"
@@ -69,8 +70,8 @@ step "Frontend: eslint"
 step "Frontend: prettier --check"
 (cd frontend && npm run format:check --silent)
 
-step "Frontend: type check"
-(cd frontend && npx tsc --noEmit)
+step "Frontend type check and packaged asset comparison"
+./scripts/check-frontend-assets.sh
 
 step "Frontend: vitest"
 (cd frontend && npm test --silent)
