@@ -1,6 +1,7 @@
 package dev.nathan.sbaagentic.platform.internal.adapter.in.web;
 
 import dev.nathan.sbaagentic.lineage.LinkDomainException;
+import dev.nathan.sbaagentic.query.SqliteReadInterrupt;
 import dev.nathan.sbaagentic.recording.CaptureIdConflictException;
 import java.util.Locale;
 import java.util.stream.Collectors;
@@ -20,8 +21,6 @@ import org.springframework.web.context.request.async.AsyncRequestNotUsableExcept
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
-import org.sqlite.SQLiteErrorCode;
-import org.sqlite.SQLiteException;
 
 /**
  * Turns every API failure into a small, typed JSON envelope instead of a raw stack trace. This
@@ -37,7 +36,6 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(CaptureIdConflictException.class)
     public ResponseEntity<ApiError> handleCaptureIdConflict(CaptureIdConflictException ex) {
-
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(ApiError.of(HttpStatus.CONFLICT, "capture_id_conflict", ex.getMessage()));
     }
@@ -47,7 +45,6 @@ public class ApiExceptionHandler {
         public record ErrorBody(int status, String type, String message) {}
 
         static ApiError of(HttpStatus status, String type, String message) {
-
             return new ApiError(new ErrorBody(status.value(), type, message));
         }
     }
@@ -101,7 +98,6 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(MissingServletRequestParameterException.class)
     public ResponseEntity<ApiError> handleMissingParameter(MissingServletRequestParameterException ex) {
-
         return ResponseEntity.badRequest()
                 .body(ApiError.of(
                         HttpStatus.BAD_REQUEST,
@@ -119,7 +115,6 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiError> handleUnreadableMessage(HttpMessageNotReadableException ex) {
-
         return ResponseEntity.badRequest()
                 .body(ApiError.of(HttpStatus.BAD_REQUEST, "malformed_json", "Malformed JSON request body."));
     }
@@ -133,7 +128,6 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<ApiError> handleMissingResource(NoResourceFoundException ex) {
-
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .body(ApiError.of(HttpStatus.NOT_FOUND, "not_found", "Resource not found."));
     }
@@ -165,7 +159,7 @@ public class ApiExceptionHandler {
 
             return ResponseEntity.noContent().build();
         }
-        if (causedBySqliteInterrupt(ex)) {
+        if (SqliteReadInterrupt.causedBy(ex)) {
             log.warn("SQLite read exceeded its time budget");
 
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
@@ -185,17 +179,6 @@ public class ApiExceptionHandler {
                         "The recorder hit an unexpected error handling this request."));
     }
 
-    private static boolean causedBySqliteInterrupt(Throwable ex) {
-        for (int depth = 0; ex != null && depth < MAX_CAUSE_DEPTH; depth++, ex = ex.getCause()) {
-            if (ex instanceof SQLiteException sqlite && sqlite.getResultCode() == SQLiteErrorCode.SQLITE_INTERRUPT) {
-
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     /**
      * Matches only Tomcat's typed abort within a bounded cause chain. Plain {@code IOException},
      * {@code EOFException}, and message text are deliberately ignored so real I/O failures in
@@ -205,7 +188,6 @@ public class ApiExceptionHandler {
         Throwable current = ex;
         for (int depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth++) {
             if (current instanceof ClientAbortException) {
-
                 return true;
             }
             Throwable cause = current.getCause();

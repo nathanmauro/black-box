@@ -1,5 +1,6 @@
 package dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite;
 
+import dev.nathan.sbaagentic.query.SqliteReadInterrupt;
 import dev.nathan.sbaagentic.recording.FullTextIndexStatus;
 import dev.nathan.sbaagentic.recording.internal.application.port.FullTextIndexInspector;
 import jakarta.annotation.PostConstruct;
@@ -78,47 +79,47 @@ public class EventFtsIndex implements FullTextIndexInspector {
         if (!sqlite) return;
         try {
             jdbcTemplate.execute("""
-                    CREATE VIRTUAL TABLE IF NOT EXISTS event_fts
-                    USING fts5(text, tool_name, extra, content='', contentless_delete=1)
-                    """);
+                CREATE VIRTUAL TABLE IF NOT EXISTS event_fts
+                USING fts5(text, tool_name, extra, content='', contentless_delete=1)
+                """);
             jdbcTemplate.execute("SELECT count(*) FROM event_fts WHERE event_fts MATCH '\"__fts_probe__\"'");
             jdbcTemplate.execute("""
-                    CREATE TRIGGER IF NOT EXISTS agent_events_fts_ai AFTER INSERT ON agent_events BEGIN
-                      INSERT INTO event_fts(rowid, text, tool_name, extra)
-                      VALUES (new.rowid, coalesce(new.text, ''), coalesce(new.tool_name, ''), %s);
-                    END
-                    """.formatted(extraExpression("new.")));
+                CREATE TRIGGER IF NOT EXISTS agent_events_fts_ai AFTER INSERT ON agent_events BEGIN
+                  INSERT INTO event_fts(rowid, text, tool_name, extra)
+                  VALUES (new.rowid, coalesce(new.text, ''), coalesce(new.tool_name, ''), %s);
+                END
+                """.formatted(extraExpression("new.")));
             jdbcTemplate.execute("""
-                    CREATE TRIGGER IF NOT EXISTS agent_events_fts_ad AFTER DELETE ON agent_events BEGIN
-                      DELETE FROM event_fts WHERE rowid = old.rowid;
-                    END
-                    """);
+                CREATE TRIGGER IF NOT EXISTS agent_events_fts_ad AFTER DELETE ON agent_events BEGIN
+                  DELETE FROM event_fts WHERE rowid = old.rowid;
+                END
+                """);
             jdbcTemplate.execute("""
-                    CREATE TRIGGER IF NOT EXISTS agent_events_fts_au AFTER UPDATE ON agent_events BEGIN
-                      DELETE FROM event_fts WHERE rowid = old.rowid;
-                      INSERT INTO event_fts(rowid, text, tool_name, extra)
-                      VALUES (new.rowid, coalesce(new.text, ''), coalesce(new.tool_name, ''), %s);
-                    END
-                    """.formatted(extraExpression("new.")));
+                CREATE TRIGGER IF NOT EXISTS agent_events_fts_au AFTER UPDATE ON agent_events BEGIN
+                  DELETE FROM event_fts WHERE rowid = old.rowid;
+                  INSERT INTO event_fts(rowid, text, tool_name, extra)
+                  VALUES (new.rowid, coalesce(new.text, ''), coalesce(new.tool_name, ''), %s);
+                END
+                """.formatted(extraExpression("new.")));
             jdbcTemplate.execute("""
-                    CREATE TABLE IF NOT EXISTS search_index_state (
-                      id TEXT PRIMARY KEY,
-                      last_rowid INTEGER NOT NULL,
-                      target_rowid INTEGER NOT NULL,
-                      complete INTEGER NOT NULL,
-                      updated_at TEXT NOT NULL
-                    )
-                    """);
+                CREATE TABLE IF NOT EXISTS search_index_state (
+                  id TEXT PRIMARY KEY,
+                  last_rowid INTEGER NOT NULL,
+                  target_rowid INTEGER NOT NULL,
+                  complete INTEGER NOT NULL,
+                  updated_at TEXT NOT NULL
+                )
+                """);
             // Seed the progress row once: everything ingested after this moment is trigger-covered,
             // so the backfill's job is exactly rowids up to the target captured here.
             jdbcTemplate.update("""
-                    INSERT INTO search_index_state (id, last_rowid, target_rowid, complete, updated_at)
-                    SELECT ?, 0,
-                           coalesce((SELECT max(rowid) FROM agent_events), 0),
-                           CASE WHEN coalesce((SELECT max(rowid) FROM agent_events), 0) = 0 THEN 1 ELSE 0 END,
-                           ?
-                     WHERE NOT EXISTS (SELECT 1 FROM search_index_state WHERE id = ?)
-                    """, STATE_ID, clock.instant().toString(), STATE_ID);
+                INSERT INTO search_index_state (id, last_rowid, target_rowid, complete, updated_at)
+                SELECT ?, 0,
+                       coalesce((SELECT max(rowid) FROM agent_events), 0),
+                       CASE WHEN coalesce((SELECT max(rowid) FROM agent_events), 0) = 0 THEN 1 ELSE 0 END,
+                       ?
+                 WHERE NOT EXISTS (SELECT 1 FROM search_index_state WHERE id = ?)
+                """, STATE_ID, clock.instant().toString(), STATE_ID);
             available = true;
             backfillComplete = stateComplete();
         } catch (RuntimeException ex) {
@@ -156,6 +157,10 @@ public class EventFtsIndex implements FullTextIndexInspector {
             indexed = jdbcTemplate.queryForObject("SELECT count(*) FROM event_fts", Long.class);
             state = state();
         } catch (RuntimeException ex) {
+            if (SqliteReadInterrupt.causedBy(ex)) {
+                throw ex;
+            }
+
             return new FullTextIndexStatus("unavailable", events, null, null, null, false);
         }
         Long last = state == null ? null : ((Number) state.get("last_rowid")).longValue();
@@ -213,23 +218,23 @@ public class EventFtsIndex implements FullTextIndexInspector {
             long last = ((Number) state.get("last_rowid")).longValue();
             long target = ((Number) state.get("target_rowid")).longValue();
             Long batchEnd = jdbcTemplate.queryForObject("""
-                    SELECT max(rowid) FROM (
-                      SELECT rowid FROM agent_events
-                       WHERE rowid > ? AND rowid <= ?
-                       ORDER BY rowid LIMIT ?
-                    )
-                    """, Long.class, last, target, BATCH_SIZE);
+                SELECT max(rowid) FROM (
+                  SELECT rowid FROM agent_events
+                   WHERE rowid > ? AND rowid <= ?
+                   ORDER BY rowid LIMIT ?
+                )
+                """, Long.class, last, target, BATCH_SIZE);
             if (batchEnd == null) {
                 markComplete(target);
 
                 return;
             }
             jdbcTemplate.update("""
-                    INSERT INTO event_fts(rowid, text, tool_name, extra)
-                    SELECT rowid, coalesce(text, ''), coalesce(tool_name, ''), %s
-                      FROM agent_events
-                     WHERE rowid > ? AND rowid <= ?
-                    """.formatted(extraExpression("")), last, batchEnd);
+                INSERT INTO event_fts(rowid, text, tool_name, extra)
+                SELECT rowid, coalesce(text, ''), coalesce(tool_name, ''), %s
+                  FROM agent_events
+                 WHERE rowid > ? AND rowid <= ?
+                """.formatted(extraExpression("")), last, batchEnd);
             if (batchEnd >= target) {
                 markComplete(target);
 
@@ -255,13 +260,13 @@ public class EventFtsIndex implements FullTextIndexInspector {
         backfillComplete = false;
         jdbcTemplate.execute("INSERT INTO event_fts(event_fts) VALUES('delete-all')");
         jdbcTemplate.update("""
-                UPDATE search_index_state
-                   SET last_rowid = 0,
-                       target_rowid = coalesce((SELECT max(rowid) FROM agent_events), 0),
-                       complete = CASE WHEN coalesce((SELECT max(rowid) FROM agent_events), 0) = 0 THEN 1 ELSE 0 END,
-                       updated_at = ?
-                 WHERE id = ?
-                """, clock.instant().toString(), STATE_ID);
+            UPDATE search_index_state
+               SET last_rowid = 0,
+                   target_rowid = coalesce((SELECT max(rowid) FROM agent_events), 0),
+                   complete = CASE WHEN coalesce((SELECT max(rowid) FROM agent_events), 0) = 0 THEN 1 ELSE 0 END,
+                   updated_at = ?
+             WHERE id = ?
+            """, clock.instant().toString(), STATE_ID);
         runBackfill();
     }
 

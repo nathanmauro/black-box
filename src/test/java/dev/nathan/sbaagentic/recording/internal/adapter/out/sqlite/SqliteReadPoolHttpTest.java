@@ -5,12 +5,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.zaxxer.hikari.HikariDataSource;
 import dev.nathan.sbaagentic.project.ProjectKey;
+import dev.nathan.sbaagentic.recording.EventFacetCounts;
 import java.sql.Connection;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
@@ -126,6 +129,41 @@ class SqliteReadPoolHttpTest {
                 connection.close();
             }
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {"/api/events?q=deadlineprobe", "/api/events/facets?q=deadlineprobe", "/api/diagnostics/storage"})
+    void aSlowReadNeverDisablesAHealthyFullTextIndex(String endpoint) {
+        var fts = app.getBean(EventFtsIndex.class);
+        fts.ensureFtsSchema();
+        var event = Map.of(
+                "source", "cli", "clientSessionId", "fts-budget", "eventType", "Observation", "text", "deadlineprobe");
+        assertThat(http.postForEntity("/api/events", event, String.class).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+        assertThat(fts.ready()).isTrue();
+
+        String table = endpoint.endsWith("/storage") ? "search_index_state" : "agent_sessions";
+        jdbc.execute("ALTER TABLE " + table + " RENAME TO slow_fixture");
+        try {
+            jdbc.execute("CREATE VIEW " + table + " AS SELECT s.* FROM slow_fixture s WHERE " + """
+                (WITH RECURSIVE counts(n) AS (
+                    VALUES(0) UNION ALL SELECT n + 1 FROM counts WHERE n < 50000000
+                ) SELECT max(n) FROM counts) IS NOT NULL
+                """);
+            var response = http.getForEntity(endpoint, String.class);
+            assertThat(response.getStatusCode()).as(endpoint).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+            assertThat(response.getHeaders().getFirst("Retry-After")).isEqualTo("2");
+            assertThat(response.getBody()).contains("sqlite_read_timeout");
+            assertThat(fts.ready()).isTrue();
+        } finally {
+            jdbc.execute("DROP VIEW IF EXISTS " + table);
+            jdbc.execute("ALTER TABLE slow_fixture RENAME TO " + table);
+        }
+        var recovered = http.getForEntity("/api/events/facets?q=deadlineprobe", EventFacetCounts.class);
+        assertThat(recovered.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(recovered.getBody().reason()).isNull();
+        assertThat(recovered.getBody().total()).isPositive();
     }
 
     @Test

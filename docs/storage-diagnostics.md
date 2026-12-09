@@ -32,6 +32,10 @@ reader pool. The per-table counts share one read transaction. Each parity check 
 its own counts in one read transaction. Captures can commit between sections. Backup
 listing and optional checksumming run after those transactions release their connections.
 
+If a SQLite full-text feed, facet count or parity check exceeds its read deadline, HTTP returns
+`503` with `sqlite_read_timeout` and `Retry-After: 2`. The next search can use the same index.
+A broken index still triggers the existing fallback and re-probe.
+
 An isolated recorder scanned copies of a 622,085-event backup while accepting synthetic
 captures. Each of four scans overlapped 20 queued-in-sequence HTTP captures. On the
 previous build, the slowest capture in each round took 396–6,669 ms. With diagnostics
