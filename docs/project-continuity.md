@@ -11,8 +11,14 @@ history for that session.
 Switch to **Commands** to see shell executions on the loaded pages. An identified tool call
 and its matching completion share one row. Open a command to see up to twelve final output
 lines and its recorded exit code. **Copy command** keeps the captured shell text, including
-line breaks. **Copy output** keeps the complete available output. When stdout and stderr were
-captured separately, the button copies their original JSON envelope so both channels survive.
+line breaks. For a complete recording, **Copy output** preserves the recorded output. When stdout
+and stderr were captured separately, it copies their recorded JSON envelope.
+
+A compact command receipt shows the SHA-256 and byte count of the redacted JSON at capture.
+**Copy tail** copies the retained text, up to 2,048 UTF-8 bytes. The reader identifies captures
+where the redactor withheld unscanned content. If an archive was saved at capture, **Download
+archived JSON** requests it on demand. An archive may have expired while its receipt and tail
+remain available.
 
 Run `npm --prefix frontend run e2e -- large-session.spec.ts` to measure the packaged reader in
 Chromium. The fixture creates 16,000 events in the test database, loads every cursor page and

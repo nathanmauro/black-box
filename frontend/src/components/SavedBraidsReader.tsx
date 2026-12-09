@@ -1,3 +1,4 @@
+import { downloadBlob } from "../lib/download";
 import { A } from "@solidjs/router";
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import {
@@ -345,13 +346,7 @@ function MetadataPreview(props: { artifactId: string; metadata: Record<string, u
     try {
       const text = await getSavedMeldJson(props.artifactId, controller.signal);
       if (controller.signal.aborted) return;
-      const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "saved-artifact.json";
-      link.click();
-      const revoke = URL.revokeObjectURL.bind(URL);
-      setTimeout(() => revoke(url), 0);
+      downloadBlob(new Blob([text], { type: "application/json" }), "saved-artifact.json");
     } catch (error) {
       if (!controller.signal.aborted)
         setDownloadError(message(error, "Unable to download saved artifact."));

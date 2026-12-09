@@ -657,6 +657,21 @@ export function getEvent(id: string): Promise<AgentEvent> {
   return getJson(`/api/events/${encodeURIComponent(id)}`);
 }
 
+/** An optional archive may expire after capture. Keep its exact redacted JSON bytes. */
+export async function getCommandArchive(
+  eventId: string,
+  signal: AbortSignal,
+): Promise<Blob | null> {
+  const response = await apiRequest(`/api/events/${encodeURIComponent(eventId)}/command-output`, {
+    headers: { Accept: "application/json" },
+    signal,
+    cache: "no-store",
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) await readJson<never>(response);
+  return response.blob();
+}
+
 /** What the agent did after a human turn, up to (not including) the next one. */
 export function getTurnFollowup(
   eventId: string,

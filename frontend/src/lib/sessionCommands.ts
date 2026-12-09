@@ -57,10 +57,38 @@ export function sessionCommands(events: AgentEvent[]): SessionCommand[] {
   return rows;
 }
 
+export function commandReceipt(event: AgentEvent | null) {
+  const metadata =
+    typeof event?.metadata === "string" ? parseJsonObject(event.metadata) : event?.metadata;
+  if (!metadata || typeof metadata !== "object" || !("commandReceipt" in metadata)) return null;
+  const fields = metadata.commandReceipt;
+  if (!fields || typeof fields !== "object" || !("version" in fields) || fields.version !== 1)
+    return null;
+  const raw = fields as Record<string, unknown>;
+  return {
+    truncated: raw.truncated === true,
+    fullAtCapture: raw.fullAtCapture === true,
+    captureLimited:
+      raw.captureLimited === true ||
+      ("captureLimited" in metadata && metadata.captureLimited === true),
+    outputBytes:
+      typeof raw.outputBytes === "number" &&
+      Number.isSafeInteger(raw.outputBytes) &&
+      raw.outputBytes >= 0
+        ? raw.outputBytes
+        : null,
+    sha256:
+      typeof raw.sha256 === "string" && /^[0-9a-f]{64}$/i.test(raw.sha256) ? raw.sha256 : null,
+  };
+}
+
 export function commandOutput(event: AgentEvent | null) {
   const raw = event?.toolOutputJson;
 
   if (raw == null) {
+    if (typeof event?.text === "string" && commandReceipt(event)) {
+      return { output: event.text, stderr: null, exitCode: null, copy: event.text };
+    }
     return null;
   }
 
