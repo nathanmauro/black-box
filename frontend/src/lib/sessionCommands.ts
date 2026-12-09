@@ -1,6 +1,7 @@
 import type { AgentEvent } from "./api";
 import { parseJsonObject } from "./payload";
 import { normalizeToolName } from "./presenters/registry";
+import { shellCommand, shellToolName } from "./shellInput";
 
 export type SessionCommand = {
   id: string;
@@ -9,23 +10,20 @@ export type SessionCommand = {
   result: AgentEvent | null;
   durationMs: number | null;
 };
-const shellTools = new Set(["bash", "shell", "exec_command", "run_command", "shell_command"]);
 
 export function sessionCommands(events: AgentEvent[]): SessionCommand[] {
   const rows: SessionCommand[] = [];
   const pending = new Map<string, SessionCommand>();
 
   for (const event of events) {
-    const tool = normalizeToolName(event.toolName).replace(/^functions\./, "");
+    const tool = shellToolName(normalizeToolName(event.toolName));
 
-    if (!shellTools.has(tool)) {
+    if (!tool) {
       continue;
     }
 
     const input = parseJsonObject(event.toolInputJson);
-    const command = [input?.command, input?.cmd, input?.script, input?.CommandLine].find(
-      (value): value is string => typeof value === "string" && Boolean(value.trim()),
-    );
+    const command = shellCommand(input);
     const kind = event.eventType.toLowerCase().replace(/[^a-z]/g, "");
     const pre = kind === "pretooluse";
     const meta =
@@ -62,48 +60,87 @@ export function sessionCommands(events: AgentEvent[]): SessionCommand[] {
 
 // The recorder lifts this completion field before discarding the raw hook envelope.
 function recordedDuration(metadata: unknown): number | null {
-  if (!metadata || typeof metadata !== "object" || !("duration_ms" in metadata)) return null;
+  if (!metadata || typeof metadata !== "object" || !("duration_ms" in metadata)) {
+    return null;
+  }
+
   const value = metadata.duration_ms;
+
   if (
     typeof value !== "number" &&
     (typeof value !== "string" || !/^\d+(?:\.\d+)?$/u.test(value.trim()))
-  )
+  ) {
     return null;
+  }
+
   const duration = Number(value);
-  if (!Number.isFinite(duration) || duration < 0 || duration > Number.MAX_SAFE_INTEGER) return null;
+
+  if (!Number.isFinite(duration) || duration < 0 || duration > Number.MAX_SAFE_INTEGER) {
+    return null;
+  }
+
   // A tiny decimal string may underflow during conversion. Only an explicit zero is a zero time.
-  if (duration === 0 && typeof value === "string" && /[1-9]/u.test(value)) return null;
+  if (duration === 0 && typeof value === "string" && /[1-9]/u.test(value)) {
+    return null;
+  }
+
   return duration;
 }
 
 export function commandTiming(commands: SessionCommand[]) {
   let totalMs = 0;
   let timed = 0;
+
   for (const row of commands) {
-    if (row.durationMs === null) continue;
+    if (row.durationMs === null) {
+      continue;
+    }
+
     totalMs += row.durationMs;
     timed++;
   }
+
   return { timed, totalMs };
 }
 
 const durationNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+
 export function formatCommandDuration(ms: number) {
-  if (ms > 0 && ms < 1) return "<1 ms";
-  if (ms < 1000) return durationNumber.format(ms) + " ms";
-  if (ms < 60_000) return durationNumber.format(ms / 1000) + " s";
-  if (ms < 3_600_000) return durationNumber.format(ms / 60_000) + " min";
+  if (ms > 0 && ms < 1) {
+    return "<1 ms";
+  }
+
+  if (ms < 1000) {
+    return durationNumber.format(ms) + " ms";
+  }
+
+  if (ms < 60_000) {
+    return durationNumber.format(ms / 1000) + " s";
+  }
+
+  if (ms < 3_600_000) {
+    return durationNumber.format(ms / 60_000) + " min";
+  }
+
   return durationNumber.format(ms / 3_600_000) + " h";
 }
 
 export function commandReceipt(event: AgentEvent | null) {
   const metadata =
     typeof event?.metadata === "string" ? parseJsonObject(event.metadata) : event?.metadata;
-  if (!metadata || typeof metadata !== "object" || !("commandReceipt" in metadata)) return null;
-  const fields = metadata.commandReceipt;
-  if (!fields || typeof fields !== "object" || !("version" in fields) || fields.version !== 1)
+
+  if (!metadata || typeof metadata !== "object" || !("commandReceipt" in metadata)) {
     return null;
+  }
+
+  const fields = metadata.commandReceipt;
+
+  if (!fields || typeof fields !== "object" || !("version" in fields) || fields.version !== 1) {
+    return null;
+  }
+
   const raw = fields as Record<string, unknown>;
+
   return {
     truncated: raw.truncated === true,
     fullAtCapture: raw.fullAtCapture === true,
@@ -128,6 +165,7 @@ export function commandOutput(event: AgentEvent | null) {
     if (typeof event?.text === "string" && commandReceipt(event)) {
       return { output: event.text, stderr: null, exitCode: null, copy: event.text };
     }
+
     return null;
   }
 

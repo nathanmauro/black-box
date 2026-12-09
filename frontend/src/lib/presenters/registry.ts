@@ -1,4 +1,5 @@
 import type { AgentEvent } from "../api";
+import { shellToolName } from "../shellInput";
 import { applyPatchPresenter } from "./applyPatch";
 import { bashPresenter } from "./bash";
 import { editPresenter } from "./edit";
@@ -21,25 +22,36 @@ export function normalizeToolName(toolName: string | null | undefined): string {
     .trim()
     .toLowerCase();
   const mcp = /^mcp__.+__(.+)$/.exec(raw);
+
   return mcp ? mcp[1] : raw;
 }
 
 export function presenterFor(toolName: string | null | undefined, _eventType?: string): Presenter {
-  return REGISTRY[normalizeToolName(toolName)] ?? genericPresenter;
+  return (
+    REGISTRY[normalizeToolName(toolName)] ??
+    (shellToolName(toolName) ? bashPresenter : genericPresenter)
+  );
 }
 
 const presentationCache = new WeakMap<AgentEvent, Presentation>();
 
 export function presentationOf(event: AgentEvent): Presentation {
   const hit = presentationCache.get(event);
-  if (hit) return hit;
+
+  if (hit) {
+    return hit;
+  }
+
   let presentation: Presentation;
+
   try {
     presentation = presenterFor(event.toolName, event.eventType)(event);
   } catch {
     presentation = genericPresenter(event);
   }
+
   presentationCache.set(event, presentation);
+
   return presentation;
 }
 
