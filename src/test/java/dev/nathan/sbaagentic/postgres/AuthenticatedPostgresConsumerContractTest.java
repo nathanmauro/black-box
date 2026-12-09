@@ -98,6 +98,7 @@ class AuthenticatedPostgresConsumerContractTest {
         properties.put("server.port", "0");
         properties.put("server.shutdown", "immediate");
         properties.put("sba.editor.enabled", "false");
+        properties.put("sba.ingestion.command-retention.full.enabled", "true");
         properties.put("sba.local-ai.enabled", "false");
         properties.put("sba.summary.backend", "local");
         properties.put("sba.elasticsearch.enabled", "false");
@@ -480,6 +481,13 @@ class AuthenticatedPostgresConsumerContractTest {
         expected.put("message", status);
         byte[] serialized = mapper.writeValueAsString(expected).getBytes(StandardCharsets.UTF_8);
         assertThat(receipt.path("outputBytes").asInt()).isEqualTo(serialized.length);
+        assertThat(receipt.path("fullAtCapture").asBoolean()).isTrue();
+        String path = "/api/events/" + event.path("id").asText() + "/command-output";
+        assertThat(send(request(path, null)).statusCode()).isEqualTo(401);
+        var exact = http.send(request(path, token).build(), HttpResponse.BodyHandlers.ofByteArray());
+        assertThat(exact.statusCode()).isEqualTo(200);
+        assertThat(exact.body()).isEqualTo(serialized);
+        assertThat(exact.headers().firstValue("cache-control")).hasValue("no-store");
         assertThat(receipt.path("sha256").asText())
                 .isEqualTo(java.util.HexFormat.of()
                         .formatHex(java.security.MessageDigest.getInstance("SHA-256")

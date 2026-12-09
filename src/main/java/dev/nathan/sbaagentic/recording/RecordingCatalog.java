@@ -19,6 +19,9 @@ public interface RecordingCatalog {
     /** Exact event IDs, bounded canonical text per row. Unknown IDs are omitted. */
     Map<String, EventTextExcerpt> eventTextExcerpts(List<String> ids, int maxCodePoints);
 
+    /** The exact redacted JSON of an explicitly retained command while its archive entry is live. */
+    Optional<String> retainedCommandOutput(String eventId);
+
     List<AgentSession> recentSessions(int limit);
 
     /** Flat listing that also includes subagent children; {@link #recentSessions(int)} hides them. */
