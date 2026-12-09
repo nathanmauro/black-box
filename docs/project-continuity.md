@@ -32,6 +32,11 @@ When a live capture dates back into an already loaded page, the reader fetches t
 transcript rows. An expanded command stays open at the same reading position while that history
 fills in. Older history beyond the loaded cursor remains available through **Load older events**.
 
+The Turns view shows recorded `update_plan` and `TodoWrite` steps with their captured statuses.
+Expand **Plan** to see the first 24 steps or copy the original input. Markdown returned by a
+file read has a text-only preview of headings, lists and fenced code. Its **Original Markdown**
+disclosure and copy button preserve the recorded source, including whitespace and markup.
+
 Switch to **Commands** to see shell executions on the loaded pages. The timing summary adds the
 recorded `duration_ms` from tool completions in the current list. Search narrows the total to
 matching commands. The coverage count includes explicit zeroes and excludes missing durations.

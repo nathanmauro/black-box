@@ -7590,3 +7590,16 @@ a {
 .capture-body {
   margin-block: 0.5rem;
 }
+
+.recorded-plan li,
+.recorded-markdown {
+  overflow-wrap: anywhere;
+}
+.plan-step-status {
+  margin-inline-end: 0.65em;
+  font-size: 0.85em;
+  color: var(--text-dim);
+}
+.recorded-markdown :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 1.05em;
+}
