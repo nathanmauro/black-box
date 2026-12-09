@@ -115,6 +115,51 @@ class PostgresBackendContractTest {
     }
 
     @Test
+    void reviewsTheObservedBroadcastWithoutLosingItsAgentAuthorship() {
+        var body = Map.of(
+                "repo",
+                "/fixtures/broadcast-review",
+                "key",
+                "postgres-review",
+                "kind",
+                "tentacle",
+                "source",
+                "codex",
+                "message",
+                "Check index freshness.");
+        JsonNode set = post("/api/broadcasts", body);
+        JsonNode refreshed = post("/api/broadcasts", body);
+        assertThat(refreshed.path("id")).isEqualTo(set.path("id"));
+        String path = "/api/broadcasts/" + set.path("id").asText() + "/review";
+        var stale = http.postForEntity(
+                base + path,
+                Map.of(
+                        "action",
+                        "resolve",
+                        "expectedUpdatedAt",
+                        set.path("updatedAt").asText()),
+                JsonNode.class);
+        assertThat(stale.getStatusCode().value()).isEqualTo(409);
+
+        JsonNode renewed = post(
+                path,
+                Map.of(
+                        "action",
+                        "renew",
+                        "expectedUpdatedAt",
+                        refreshed.path("updatedAt").asText()));
+        assertThat(renewed.path("source").asText()).isEqualTo("codex");
+        JsonNode resolved = post(
+                path,
+                Map.of(
+                        "action",
+                        "resolve",
+                        "expectedUpdatedAt",
+                        renewed.path("updatedAt").asText()));
+        assertThat(resolved.path("clearReason").asText()).isEqualTo("resolved");
+    }
+
+    @Test
     void recallWindowsAndTypedEventCursorsPreserveNanoseconds() {
         new CanonicalTimeHttpContract(http, base)
                 .exactRecallWindows(

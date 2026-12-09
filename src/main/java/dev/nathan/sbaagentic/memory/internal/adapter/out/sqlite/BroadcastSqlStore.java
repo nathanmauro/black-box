@@ -3,6 +3,7 @@ package dev.nathan.sbaagentic.memory.internal.adapter.out.sqlite;
 import dev.nathan.sbaagentic.memory.internal.application.port.BroadcastStore;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -42,7 +43,25 @@ public class BroadcastSqlStore implements BroadcastStore {
 
     @Override
     public StoredBroadcast upsert(StoredBroadcast candidate) {
-        jdbc.update(
+        Instant version = candidate.updatedAt();
+        // More than one agent may refresh the same key in a single millisecond. A review
+        // timestamp must never identify two different versions of that row.
+        while (writeIfNewer(candidate, version) == 0) {
+            version = openRow(candidate.projectScope(), candidate.key())
+                    .map(row -> row.updatedAt().plusMillis(1))
+                    .orElse(candidate.updatedAt());
+        }
+
+        return openRow(candidate.projectScope(), candidate.key())
+                .orElseThrow(() -> new IllegalStateException("Broadcast upsert left no open row."));
+    }
+
+    private int writeIfNewer(StoredBroadcast candidate, Instant version) {
+        Instant expiry = candidate.expiresAt() == null
+                ? null
+                : version.plus(Duration.between(candidate.updatedAt(), candidate.expiresAt()));
+
+        return jdbc.update(
                 """
                 INSERT INTO project_broadcasts (
                     id, project_scope, broadcast_key, kind, message, severity, source,
@@ -58,6 +77,7 @@ public class BroadcastSqlStore implements BroadcastStore {
                     updated_at = excluded.updated_at,
                     expires_at = excluded.expires_at,
                     follow_up_at = excluded.follow_up_at
+                WHERE project_broadcasts.updated_at < excluded.updated_at
                 """,
                 candidate.id(),
                 candidate.projectScope(),
@@ -68,12 +88,9 @@ public class BroadcastSqlStore implements BroadcastStore {
                 candidate.source(),
                 candidate.clientSessionId(),
                 format(candidate.createdAt()),
-                format(candidate.updatedAt()),
-                format(candidate.expiresAt()),
+                format(version),
+                format(expiry),
                 format(candidate.followUpAt()));
-
-        return openRow(candidate.projectScope(), candidate.key())
-                .orElseThrow(() -> new IllegalStateException("Broadcast upsert left no open row."));
     }
 
     @Override
@@ -166,7 +183,29 @@ public class BroadcastSqlStore implements BroadcastStore {
         return rows.stream().findFirst();
     }
 
-    private Optional<StoredBroadcast> byId(String id) {
+    @Override
+    public Optional<StoredBroadcast> renew(
+            String id, Instant expected, Instant updatedAt, Instant expiresAt, Instant followUpAt) {
+        int changed = jdbc.update("""
+                UPDATE project_broadcasts SET updated_at = ?, expires_at = ?, follow_up_at = ?
+                 WHERE id = ? AND updated_at = ? AND cleared_at IS NULL
+                """, format(updatedAt), format(expiresAt), format(followUpAt), id, format(expected));
+
+        return changed == 1 ? byId(id) : Optional.empty();
+    }
+
+    @Override
+    public Optional<StoredBroadcast> clearReviewed(String id, Instant expected, Instant now, String reason) {
+        int changed = jdbc.update("""
+                UPDATE project_broadcasts SET cleared_at = ?, cleared_by = 'manual', clear_reason = ?
+                 WHERE id = ? AND updated_at = ? AND cleared_at IS NULL
+                """, format(now), reason, id, format(expected));
+
+        return changed == 1 ? byId(id) : Optional.empty();
+    }
+
+    @Override
+    public Optional<StoredBroadcast> byId(String id) {
         List<StoredBroadcast> rows = jdbc.query("SELECT " + COLUMNS + " FROM project_broadcasts WHERE id = ?", ROW, id);
 
         return rows.stream().findFirst();

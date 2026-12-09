@@ -6,14 +6,18 @@ import dev.nathan.sbaagentic.memory.internal.application.BroadcastClearResult;
 import dev.nathan.sbaagentic.memory.internal.application.BroadcastListQuery;
 import dev.nathan.sbaagentic.memory.internal.application.BroadcastListResponse;
 import dev.nathan.sbaagentic.memory.internal.application.BroadcastService;
+import java.time.Instant;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 /** Per-project broadcasts over HTTP: list, add or refresh by key, and clear. */
 @RestController
@@ -57,6 +61,17 @@ public class BroadcastController {
     public BroadcastClearResult clear(@RequestBody BroadcastClearRequest request) {
 
         return broadcasts.clear(request.toCommand());
+    }
+
+    public record Review(String action, Instant expectedUpdatedAt) {}
+
+    @PostMapping("/{id}/review")
+    public ProjectBroadcast review(@PathVariable String id, @RequestBody Review request) {
+
+        return broadcasts
+                .review(id, request.expectedUpdatedAt(), request.action())
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.CONFLICT, "This broadcast changed or was cleared. Refresh before reviewing it."));
     }
 
     @DeleteMapping

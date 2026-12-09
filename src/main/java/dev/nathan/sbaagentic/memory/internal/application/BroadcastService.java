@@ -23,6 +23,7 @@ import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -129,6 +130,51 @@ public class BroadcastService implements RecallBroadcastSource {
                 .orElse(null);
 
         return new BroadcastClearResult(scope, key, false, previous);
+    }
+
+    /** Reviews one displayed revision without reopening a cleared row or replacing an agent's message. */
+    @Transactional
+    public Optional<ProjectBroadcast> review(String id, Instant expected, String action) {
+        if (expected == null || action == null) {
+            throw new IllegalArgumentException("expectedUpdatedAt and action are required.");
+        }
+        if (!expected.equals(expected.truncatedTo(ChronoUnit.MILLIS))) {
+
+            return Optional.empty();
+        }
+        Instant now = now();
+        Optional<StoredBroadcast> changed =
+                switch (action) {
+                    case "renew" -> renew(id, expected, now);
+                    case "resolve" -> store.clearReviewed(id, expected, now, "resolved");
+                    case "abandon" -> store.clearReviewed(id, expected, now, "abandoned");
+                    default -> throw new IllegalArgumentException("action must be renew, resolve, or abandon.");
+                };
+
+        return changed.map(row -> {
+            ProjectBroadcast result = view(row, now, defaultStaleAfter());
+            announce(result, row.clearedAt() == null ? BroadcastChanged.CHANGE_SET : BroadcastChanged.CHANGE_CLEARED);
+
+            return result;
+        });
+    }
+
+    private Optional<StoredBroadcast> renew(String id, Instant expected, Instant now) {
+        var observed = store.byId(id).filter(row -> row.clearedAt() == null && expected.equals(row.updatedAt()));
+        if (observed.isEmpty()) {
+
+            return Optional.empty();
+        }
+        StoredBroadcast row = observed.get();
+        Instant updated = now.isAfter(expected) ? now : expected.plusMillis(1);
+        Instant expires =
+                row.expiresAt() == null ? null : updated.plus(Duration.between(row.updatedAt(), row.expiresAt()));
+        Instant followUp = row.followUpAt();
+        if (followUp != null && !followUp.isAfter(updated)) {
+            followUp = updated.plus(defaultStaleAfter());
+        }
+
+        return store.renew(id, expected, updated, expires, followUp);
     }
 
     public BroadcastListResponse list(BroadcastListQuery query) {

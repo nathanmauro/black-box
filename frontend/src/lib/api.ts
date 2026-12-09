@@ -170,6 +170,8 @@ export type ProjectBroadcast = RecalledBroadcast & {
   stale: boolean;
 };
 
+export type BroadcastAction = "resolve" | "renew" | "abandon";
+
 export type BroadcastListResponse = {
   broadcasts: ProjectBroadcast[];
   count: number;
@@ -863,6 +865,16 @@ export type CaptureDecisionRequest = {
 
 export function captureDecision(request: CaptureDecisionRequest): Promise<IngestResponse> {
   return postJson("/api/decisions", request);
+}
+
+export function reviewBroadcast(
+  broadcast: ProjectBroadcast,
+  action: BroadcastAction,
+): Promise<ProjectBroadcast> {
+  return postJson(`/api/broadcasts/${encodeURIComponent(broadcast.id)}/review`, {
+    action,
+    expectedUpdatedAt: broadcast.updatedAt,
+  });
 }
 
 export function getBroadcasts(params: BroadcastListParams = {}): Promise<BroadcastListResponse> {

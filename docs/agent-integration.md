@@ -435,12 +435,18 @@ severity, ttlHours, followUpAt}` upserts and returns the broadcast.
   `{source, clientSessionId, repo, key, reason}` clears it and returns `{projectScope, key, cleared,
 broadcast}`; `cleared` is false when nothing was open.
 
+- `POST /api/broadcasts/{id}/review` takes an `action` and the row's `expectedUpdatedAt`.
+  Resolve and abandon clear the row with distinct reasons. Renew updates its review time, preserves
+  its message and authorship, and extends any expiry by the original lifetime. Overdue follow-ups
+  move ahead 72 hours. A changed timestamp or cleared row returns HTTP 409.
+
 Web UI: the Broadcasts icon in the utility bar opens `/broadcasts`, every project's open set
 grouped by project, with kind, stale-only, and include-cleared filters. Its badge counts what needs
 a human's eye: anything above `info` severity plus stale tentacles. A project page shows that
 project's set at the top of its right rail, and the Recall page shows the recall digest above the
 results. All three reload on the `broadcast.changed` stream event, so a set or clear appears
-without a page refresh. The UI reads only; agents still set and clear through MCP or REST.
+without a page refresh. On the Broadcasts page, use a row’s buttons or focus one and press D to
+resolve, R to renew, or A to abandon. Include cleared to see the outcome.
 
 ## Recall scope and limits
 

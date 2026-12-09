@@ -28,6 +28,14 @@ public interface BroadcastStore {
     Optional<StoredBroadcast> clear(
             String projectScope, String key, Instant clearedAt, String clearedBy, String reason);
 
+    Optional<StoredBroadcast> byId(String id);
+
+    /** Changes only the exact open revision that the reviewer saw. */
+    Optional<StoredBroadcast> renew(
+            String id, Instant expected, Instant updatedAt, Instant expiresAt, Instant followUpAt);
+
+    Optional<StoredBroadcast> clearReviewed(String id, Instant expected, Instant now, String reason);
+
     /** The most recently cleared row for the scope and key, for idempotent clear responses. */
     Optional<StoredBroadcast> latestCleared(String projectScope, String key);
 
