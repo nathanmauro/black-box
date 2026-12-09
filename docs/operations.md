@@ -254,7 +254,7 @@ These tables cover the application variables; hook and wrapper variables are sep
 | `SPRING_PROFILES_ACTIVE`               | No PostgreSQL profile                        | Set `postgres` to select the PostgreSQL driver, schema, and SQL behavior.                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `SBA_DATASOURCE_USERNAME`              | `blackbox`                                   | PostgreSQL database role                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `SBA_DATASOURCE_PASSWORD`              | Empty                                        | PostgreSQL password, supplied through a protected runtime environment                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `SBA_DATASOURCE_POOL_SIZE`             | `8`                                          | PostgreSQL maximum connections (SQLite has separate read and write pools)                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `SBA_DATASOURCE_POOL_SIZE`             | `8`                                          | PostgreSQL maximum connections (SQLite has separate read and write pools)                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `SBA_AUTH_ENABLED`                     | `false`                                      | Enable the browser-session and agent-bearer authentication boundary                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `SBA_AUTH_USERNAME`                    | `blackbox`                                   | Browser login name                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `SBA_AUTH_PASSWORD`                    | Empty                                        | Independently generated browser secret; required when authentication is enabled                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
@@ -821,6 +821,10 @@ and later events retain their original positions until a failure is resolved. Th
 following read-only query reports both pending retries and exhausted attempts. A successful
 explicit embedding backfill can repair a previously failed canonical vector.
 
+Embedding failure logs report the operation and error type. Provider HTTP failures expose
+their numeric status. Older application logs and their backups can contain verbatim provider
+error bodies written by earlier versions and remain subject to their existing retention.
+
 ```sql
 SELECT attempts, count(*) AS events
 FROM memory_embedding_retries
@@ -1025,7 +1029,6 @@ that crosses the budget stops, and the HTTP API returns 503 with error type
 Connection-pool acquisition and SQLite lock waits have separate timeouts. Writer transactions,
 startup migrations and PostgreSQL use their own timeout settings.
 
-
 ### Saved braid ownership upgrade
 
 Startup now upgrades saved-meld ownership on both database profiles to support explicitly unassigned
@@ -1045,10 +1048,10 @@ expired and evicted entries return HTTP 404. The event continues to expose its o
 and tail. Replaying a capture
 preserves its original expiry.
 
-| Setting | Default and maximum | What it controls |
-| --- | --- | --- |
-| `sba.ingestion.command-retention.full.max-age` | 30 days (`30d`) | Time from retention until exact-ID lookup expires |
-| `sba.ingestion.command-retention.full.max-bytes` | 1,073,741,824 | Total UTF-8 bytes of retained JSON across all commands |
+| Setting                                          | Default and maximum | What it controls                                       |
+| ------------------------------------------------ | ------------------- | ------------------------------------------------------ |
+| `sba.ingestion.command-retention.full.max-age`   | 30 days (`30d`)     | Time from retention until exact-ID lookup expires      |
+| `sba.ingestion.command-retention.full.max-bytes` | 1,073,741,824       | Total UTF-8 bytes of retained JSON across all commands |
 
 The store evicts the oldest retained payloads first when a new one fits only after eviction.
 A single payload larger than the configured budget is skipped. Its receipt and earlier payloads

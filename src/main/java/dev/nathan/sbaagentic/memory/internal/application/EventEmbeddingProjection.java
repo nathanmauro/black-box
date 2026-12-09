@@ -78,7 +78,6 @@ public class EventEmbeddingProjection implements SmartInitializingSingleton {
 
     private void wake() {
         if (!running || clock.millis() < blockedUntilMillis || !queued.compareAndSet(false, true)) {
-
             return;
         }
 
@@ -87,7 +86,6 @@ public class EventEmbeddingProjection implements SmartInitializingSingleton {
                 // Keep at most one additional signal while this page is running. No event payload is queued.
                 queued.set(false);
                 if (!running || clock.millis() < blockedUntilMillis) {
-
                     return;
                 }
 
@@ -97,7 +95,9 @@ public class EventEmbeddingProjection implements SmartInitializingSingleton {
                     }
                 } catch (RuntimeException ex) {
                     blockedUntilMillis = clock.millis() + COOLDOWN.toMillis();
-                    log.warn("Event embedding progress unavailable; retrying after cooldown", ex);
+                    log.warn(
+                            "Event embedding progress unavailable; retrying after cooldown ({})",
+                            ex.getClass().getSimpleName());
                 }
             });
         } catch (java.util.concurrent.RejectedExecutionException ex) {
@@ -132,7 +132,6 @@ public class EventEmbeddingProjection implements SmartInitializingSingleton {
         var page = progress.nextPage(PAGE_SIZE);
         Window window = page.window();
         if (window == null) {
-
             return retries.size() == RETRIES_PER_PAGE;
         }
         if (page.entries().isEmpty()) {
@@ -142,7 +141,6 @@ public class EventEmbeddingProjection implements SmartInitializingSingleton {
         long examined = window.after();
         for (var entry : page.entries()) {
             if (Thread.currentThread().isInterrupted()) {
-
                 return false;
             }
 
@@ -181,10 +179,11 @@ public class EventEmbeddingProjection implements SmartInitializingSingleton {
     private IndexOutcome index(String id) {
         // A deleted canonical payload stays deleted. Durable positions themselves are immutable.
         try {
-
             return catalog.findEventById(id).map(indexer::indexEvent).orElse(IndexOutcome.SKIPPED);
         } catch (RuntimeException ex) {
-            log.warn("Event embedding could not load canonical source {}", id, ex);
+            log.warn(
+                    "Event embedding could not load canonical source ({})",
+                    ex.getClass().getSimpleName());
 
             return IndexOutcome.FAILED;
         }
