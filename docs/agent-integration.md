@@ -274,8 +274,10 @@ The result is stored beside the event, never in place of it:
   for complete records from the listing.
 - Classification is heuristic: an unrecognized automation prompt, or a short agent-written brief
   sent to a headless session, can still classify as human. Bumping `HumanTurns.VERSION`
-  reclassifies stored rows on the next start (`human_turn_state` records the applied version).
-  Semantic recall does not index human turns.
+  reclassifies stored rows on the next start. The recorder processes up to 64 prompt rows at a
+  time. Event classifications, first turns, titles, and the version in `human_turn_state` commit
+  together. An interrupted upgrade retries from the previous version on restart. Once the version
+  is current, startup skips the scan. Semantic recall does not index human turns.
 
 ### Session transcript tool output
 
