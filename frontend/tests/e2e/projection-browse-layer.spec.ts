@@ -34,7 +34,8 @@ for (const width of [1440, 390]) {
         basis,
         paths: [
           { title: headline, description: "Verify recovery using fixtures.", confidence: 0.8 },
-          { title: "Shared server", description: alternative, confidence: 0.2 },
+          { title: "Shared server", description: alternative, confidence: 0 },
+          { title: "Unrated possibility" },
         ],
       },
     });
@@ -60,6 +61,14 @@ for (const width of [1440, 390]) {
     await expect(projection.getByText("Projection", { exact: true })).toBeVisible();
     await expect(projection).toContainText(headline);
     await expect(projection).toContainText(alternative);
+    const possibilities = projection.getByRole("list", { name: "Possible paths" });
+    await expect(possibilities.getByRole("listitem")).toHaveCount(3);
+    await expect(
+      possibilities.getByRole("listitem").filter({ hasText: "Shared server" }),
+    ).toContainText("0% confidence");
+    await expect(
+      possibilities.getByRole("listitem").filter({ hasText: "Unrated possibility" }),
+    ).not.toContainText("%");
     await expect(projection).toContainText(basis);
     await expect(projection.getByText("agent response", { exact: true })).toHaveCount(0);
     await expect(

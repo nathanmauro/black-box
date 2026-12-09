@@ -67,6 +67,28 @@ for (const width of [1440, 390]) {
     ).toBeTruthy();
     const claim = `Verified fact ${key}`,
       excerpt = "    measured output\n";
+    const decisionResponse = await request.post("/api/decisions", {
+      data: {
+        source: "manual",
+        clientSessionId: "target-" + key,
+        repo,
+        decision: "Target " + key,
+        rationale: "Verify the reference.",
+      },
+    });
+    expect(decisionResponse.ok()).toBeTruthy();
+    const target = (await decisionResponse.json()) as { eventId: string; sessionId: string };
+    const missing = "event:" + randomUUID();
+    const lookups: string[] = [];
+    page.on("request", (req) => {
+      const path = new URL(req.url()).pathname;
+      if (
+        path === "/api/ideas/detail" ||
+        path === "/api/events/" + target.eventId ||
+        path === "/api/events/" + missing.slice(6)
+      )
+        lookups.push(path);
+    });
     const captured = await tool("captureEvidence", {
       source: "manual",
       clientSessionId: key,
@@ -76,6 +98,7 @@ for (const width of [1440, 390]) {
       sourceRef: "fixture.txt:12",
       observedAt: "2001-01-01T00:00:00.123456789Z",
       supports: [`idea:${key}`],
+      refutes: [`event:${target.eventId}`, missing],
       notes: "Verify before reuse",
     });
     const detail = await tool("recallIdea", { ideaKey: key });
@@ -107,6 +130,34 @@ for (const width of [1440, 390]) {
     await expect(evidence.getByText("Evidence", { exact: true })).toBeVisible();
     await expect(evidence.getByText("agent response", { exact: true })).toHaveCount(0);
     await expect(evidence).toContainText("fixture.txt:12");
+    const supports = evidence.getByRole("list", { name: "Supports" });
+    const refutes = evidence.getByRole("list", { name: "Refutes" });
+    await expect(supports.getByRole("button", { name: "Open idea:" + key })).toBeVisible();
+    await expect(evidence.getByRole("blockquote", { name: "Recorded excerpt" })).toContainText(
+      "measured output",
+    );
+    await evidence.getByRole("button", { name: "Copy citation" }).click();
+    const citation = await page.evaluate(() => navigator.clipboard.readText());
+    const [heading, targetUrl] = citation.split("\n");
+    expect(heading).toBe(`[Black Box evidence ${captured.eventId}] ${claim}`);
+    expect(new URL(targetUrl).searchParams.get("event")).toBe(captured.eventId);
+    expect(lookups).toEqual([]);
+    await refutes.getByRole("button", { name: "Open " + missing }).click();
+    await expect(
+      evidence.getByText("Reference unavailable: " + missing, { exact: true }),
+    ).toBeVisible();
+    await refutes.getByRole("button", { name: "Open event:" + target.eventId }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#event-" + target.eventId)).toHaveClass(/event-flow-row--target/);
+    await expect(page).toHaveURL((url) => url.searchParams.get("session") === target.sessionId);
+    await page.goBack();
+    await supports.getByRole("button", { name: "Open idea:" + key }).click();
+    await expect(page.locator("#event-" + detail.idea.eventId)).toHaveClass(
+      /event-flow-row--target/,
+    );
+    await expect(page).toHaveURL(
+      (url) => url.searchParams.get("session") === detail.idea.sessionId,
+    );
     await page.goto(`/?view=browse&session=${captured.sessionId}&project=`);
     const toggle = page.getByRole("checkbox", { name: "Show memory events" });
     await expect(toggle).not.toBeChecked();

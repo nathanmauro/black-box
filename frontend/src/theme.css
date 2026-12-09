@@ -498,10 +498,12 @@ a {
   color: var(--accent);
   border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
 }
-.kind-badge--handoff {
+.kind-badge--handoff,
+.kind-badge--evidence {
   color: var(--blue);
   border-color: color-mix(in srgb, var(--blue) 45%, var(--border));
 }
+.kind-badge--projection,
 .kind-badge--observation {
   color: var(--yellow);
   border-color: color-mix(in srgb, var(--yellow) 45%, var(--border));
@@ -7557,4 +7559,34 @@ a {
     flex: 1;
     min-width: 9ch;
   }
+}
+
+.event-card--evidence,
+.event-card--projection {
+  overflow-wrap: anywhere;
+}
+.evidence-fields {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.5rem 0;
+}
+.evidence-fields dt,
+.evidence-fields dd {
+  display: inline;
+  margin: 0;
+}
+.evidence-fields dt {
+  color: var(--text-dim);
+  margin-right: 0.5rem;
+}
+.evidence-fields dd {
+  white-space: pre-wrap;
+}
+.evidence-ref {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.capture-body {
+  margin-block: 0.5rem;
 }

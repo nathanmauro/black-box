@@ -1,11 +1,14 @@
 import { displayEventType } from "../../lib/eventType";
 import CopyCitation from "../CopyCitation";
-import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
+import { For, Show } from "solid-js";
 import type { AgentEvent } from "../../lib/api";
 import { timeAgo, truncatePath } from "../../lib/format";
 import { ideaFieldsFromEvent, ideaHeadline } from "../../lib/ideas";
 import { presentationOf } from "../../lib/presenters/registry";
-import { readerTextPreview } from "../../lib/payloadPreview";
+import { ReaderText } from "./ReaderText";
+export { ReaderText } from "./ReaderText";
+import EvidenceCard from "./EvidenceCard";
+import ProjectionCard, { projectionPaths } from "./ProjectionCard";
 import KindBadge from "../KindBadge";
 import SourceDot from "../SourceDot";
 import DecisionCard from "./DecisionCard";
@@ -94,7 +97,7 @@ export default function EventRow(props: EventRowProps) {
           </For>
         )}
       </Show>
-      <Show when={props.offerCitation || kind() === "Evidence" || kind() === "Projection"}>
+      <Show when={props.offerCitation}>
         <CopyCitation source={event()} headline={headline()} />
       </Show>
     </article>
@@ -111,6 +114,14 @@ export type HeadlineSpan = { kind: "label" | "arg"; text: string };
  */
 export function eventHeadlineSpans(event: AgentEvent): HeadlineSpan[] {
   const kind = displayEventType(event.eventType);
+  if (kind === "Evidence") {
+    const claim = parseMetadata(event.metadata).claim;
+    if (typeof claim === "string" && claim.trim()) return [{ kind: "label", text: claim }];
+  }
+  if (kind === "Projection") {
+    const first = projectionPaths(parseMetadata(event.metadata).paths)[0];
+    if (first) return [{ kind: "label", text: first.title }];
+  }
   if (kind === "Decision") {
     const decision = parseMetadata(event.metadata).decision;
     if (typeof decision === "string" && decision.trim()) return [{ kind: "label", text: decision }];
@@ -149,40 +160,16 @@ export function eventHeadline(event: AgentEvent): string {
     .trim();
 }
 
-export function ReaderText(props: { text: string; expanded?: boolean }) {
-  const [override, setOverride] = createSignal<boolean | null>(null);
-  const expanded = () => override() ?? props.expanded ?? false;
-  const textId = createUniqueId();
-  const preview = createMemo(() => readerTextPreview(props.text));
-  const compact = () => preview().truncated;
-  const collapsed = () => compact() && !expanded();
-
-  return (
-    <>
-      <p id={textId} classList={{ "reader-text": true, "reader-text--collapsed": collapsed() }}>
-        {collapsed() ? preview().text : props.text}
-      </p>
-      <Show when={compact()}>
-        <button
-          type="button"
-          class="reader-text-toggle"
-          aria-expanded={!collapsed()}
-          aria-controls={textId}
-          onClick={() => setOverride(!expanded())}
-        >
-          {collapsed() ? "Show full message" : "Collapse message"}
-        </button>
-      </Show>
-    </>
-  );
-}
-
 export function EventRenderer(props: EventRowProps) {
   switch (displayEventType(props.event.eventType)) {
     case "Decision":
       return <DecisionCard event={props.event} />;
     case "Handoff":
       return <HandoffCard event={props.event} />;
+    case "Evidence":
+      return <EvidenceCard event={props.event} textExpanded={props.textExpanded} />;
+    case "Projection":
+      return <ProjectionCard event={props.event} textExpanded={props.textExpanded} />;
     case "Observation":
       return <ObservationCard event={props.event} />;
     case "Idea":

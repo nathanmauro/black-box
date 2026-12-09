@@ -16,7 +16,15 @@ export const GAP_HOURS = 48;
 export const FOLD_MIN_STREAK = 4;
 
 // Landmark kinds never fold and always render the colored KindBadge (spec §4.3).
-const LANDMARK_KINDS = new Set(["Decision", "Handoff", "Observation", "Idea", "UserPromptSubmit"]);
+const LANDMARK_KINDS = new Set([
+  "Decision",
+  "Handoff",
+  "Observation",
+  "Idea",
+  "Evidence",
+  "Projection",
+  "UserPromptSubmit",
+]);
 
 export function isStreamLandmark(kind: string | null | undefined): boolean {
   return LANDMARK_KINDS.has(displayEventType(kind));
