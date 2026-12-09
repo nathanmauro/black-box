@@ -16,6 +16,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
@@ -85,13 +87,14 @@ class CanonicalToolTranscriptHttpTest {
         verifyProjectionAndReplay(sanitize(event(large, large)), null);
     }
 
-    @Test
-    void legacyTranscriptLiftsRawOnlyResultsAndToolProvenanceWithoutUpdatingHistory() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"post_tool_use", "post_tool_use_failure"})
+    void legacyTranscriptLiftsRawOnlyResultsAndToolProvenanceWithoutUpdatingHistory(String eventType) throws Exception {
         var fields = mapper.createObjectNode().put("prompt_id", "p").put("duration_ms", 0);
         fields.put("tool_use_id", "call").put("result", false).putNull("error");
         var event = mapper.createObjectNode();
         event.put("source", "antigravity").put("clientSessionId", "legacy-" + UUID.randomUUID());
-        event.put("eventType", "post_tool_use").put("toolName", "read_file");
+        event.put("eventType", eventType).put("toolName", "read_file");
         event.putObject("metadata").set("rawHook", fields);
         var captured = http.postForObject(base + "/api/events", event, JsonNode.class);
         String id = captured.path("eventId").asText();
@@ -131,8 +134,36 @@ class CanonicalToolTranscriptHttpTest {
         assertThat(blankOutput.get("toolOutput").textValue()).isEqualTo("  ");
     }
 
-    private JsonNode event(String text, String output) {
+    @Test
+    void importedFailedCommandPreservesItsErrorTimingAndCanonicalIdentifiers() throws Exception {
+        var event = mapper.createObjectNode();
+        event.put("source", "antigravity").put("clientSessionId", "legacy-" + UUID.randomUUID());
+        event.put("eventType", "PostToolUseFailure").put("toolName", "run_command");
+        JsonNode captured = http.postForObject(base + "/api/events", event, JsonNode.class);
+        String id = captured.path("eventId").asText();
+        // Install the stored shape of an old sender after today's capture normalization.
+        String rawErrors = """
+                {"tool_use_id":"canonical-call","rawHook":{"tool_use_id":"old-call","duration_ms":0,
+                 "prompt_id":"old-prompt","error":{"detail":"fixture error"},"other":"private field"}}
+                """;
+        jdbc.update("UPDATE agent_events SET metadata_json = ?, tool_output_json = NULL WHERE id = ?", rawErrors, id);
+        Map<String, Object> before = jdbc.queryForMap("SELECT * FROM agent_events WHERE id = ?", id);
+        JsonNode original = http.getForObject(base + "/api/events/" + id, JsonNode.class);
+        String path = "/api/sessions/" + captured.path("sessionId").asText() + "/transcript";
+        JsonNode projected =
+                http.getForObject(base + path, JsonNode.class).path("events").get(0);
+        assertThat(mapper.readTree(projected.path("toolOutputJson").asText()))
+                .isEqualTo(mapper.readTree("{\"error\":{\"detail\":\"fixture error\"}}"));
+        assertThat(projected.path("metadata"))
+                .isEqualTo(mapper.readTree(
+                        "{\"duration_ms\":0,\"prompt_id\":\"old-prompt\",\"tool_use_id\":\"canonical-call\"}"));
+        assertThat(http.getForObject(base + "/api/events/" + id, JsonNode.class))
+                .isEqualTo(original);
+        assertThat(jdbc.queryForMap("SELECT * FROM agent_events WHERE id = ?", id))
+                .isEqualTo(before);
+    }
 
+    private JsonNode event(String text, String output) {
         return mapper.valueToTree(Map.of(
                 "source",
                 "claude",
