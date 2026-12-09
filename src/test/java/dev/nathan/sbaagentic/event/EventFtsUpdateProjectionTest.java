@@ -113,6 +113,33 @@ class EventFtsUpdateProjectionTest {
     }
 
     @Test
+    void historicalBackfillBoundsEachTransactionEvenAcrossRowidGaps() {
+        jdbc.execute("""
+                WITH RECURSIVE fixture(n) AS (VALUES(1) UNION ALL SELECT n + 1 FROM fixture WHERE n < 1030)
+                INSERT INTO agent_events(rowid,id,text)
+                SELECT n * 8 + 100, 'history-' || n, 'searchablefixture' FROM fixture
+                """);
+        jdbc.execute("CREATE TABLE fixture_batch_sizes(rows_in_batch INTEGER NOT NULL)");
+        jdbc.execute("""
+                CREATE TRIGGER fixture_checkpoint AFTER UPDATE OF last_rowid ON search_index_state
+                WHEN new.last_rowid > old.last_rowid BEGIN
+                  INSERT INTO fixture_batch_sizes
+                  SELECT count(*) FROM agent_events WHERE rowid > old.last_rowid AND rowid <= new.last_rowid;
+                END
+                """);
+
+        index.rebuild();
+
+        List<Integer> batches = jdbc.queryForList("SELECT rows_in_batch FROM fixture_batch_sizes", Integer.class);
+        assertThat(batches)
+                .hasSizeGreaterThan(1)
+                .allSatisfy(rows -> assertThat(rows).isBetween(1, 512));
+        assertThat(batches.stream().mapToInt(Integer::intValue).sum()).isEqualTo(1031);
+        assertThat(matches("searchablefixture")).hasSize(1030);
+        assertThat(index.ready()).isTrue();
+    }
+
+    @Test
     void aFailedBatchCheckpointRollsBackItsPostingsAndCanResume() {
         jdbc.update("INSERT INTO agent_events(id,text) VALUES('two','secondtoken')");
         jdbc.execute("INSERT INTO event_fts(event_fts) VALUES('delete-all')");

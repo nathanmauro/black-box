@@ -975,7 +975,10 @@ and recorded events, including historical completion Handoffs. Verify a database
 enabling retirement. Binary rollback cannot restore the removed task data or its schema;
 do not run an old binary against the migrated database. See [retirement notes](board-retirement.md).
 
-SQLite FTS5 is rebuildable; its triggers maintain the event index during canonical writes.
+SQLite FTS5 is rebuildable. Its triggers maintain the event index during canonical writes. The background backfill
+commits up to 512 historical rows per transaction and pauses 2 ms between batches so captures can
+use the writer. [Backfill measurements](performance/sqlite-read-pools.md#search-backfill-and-foreground-captures)
+
 Do not run `VACUUM` on the live SQLite database without rebuilding FTS afterward: implicit event
 rowids can change. LIKE fallback uses substring matching; it is not identical to FTS5 token-prefix
 matching. See [Architecture](architecture.md#local-first-and-model-boundaries).
