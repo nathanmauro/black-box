@@ -37,6 +37,28 @@ function renderRow(item: EventFeedItem, expanded = false) {
 }
 
 describe("StreamRow", () => {
+  it("recognizes a historical lower-case decision and keeps its evidence in the expanded card", () => {
+    const item = feedItem({
+      eventType: "decision",
+      text: "Recorded envelope with context",
+      metadata: {
+        decision: "Save the receipt",
+        rationale: "Review the exact output",
+        alternatives: ["Re-run: loses the original result"],
+      },
+    });
+    renderRow(item, true);
+    expect(screen.getByRole("button", { name: "Save the receipt" })).toHaveClass(
+      "stream-row--landmark",
+    );
+    expect(screen.getByText("Review the exact output")).toBeVisible();
+    expect(screen.getByRole("list", { name: "Rejected alternatives" })).toHaveTextContent(
+      "loses the original result",
+    );
+    expect(screen.getByRole("button", { name: "Copy citation" })).toBeEnabled();
+    expect(item.eventType).toBe("decision");
+  });
+
   it("renders a chatter row with an ink kind-mark instead of a badge", () => {
     renderRow(feedItem({ toolName: "Bash", toolInputJson: '{"command":"npm test"}' }));
 

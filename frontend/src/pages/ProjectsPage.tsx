@@ -1,3 +1,4 @@
+import { displayEventType } from "../lib/eventType";
 import { A, useLocation, useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import {
   createEffect,
@@ -1037,8 +1038,9 @@ function TimelineBlockCard(props: { block: ProjectTimelineBlock; project: Projec
   }
 
   if (
-    normalizeEventType(props.block.eventType || props.block.blockType || props.block.sourceType) ===
-    "Projection"
+    displayEventType(
+      props.block.eventType || props.block.blockType || props.block.sourceType || "Timeline",
+    ) === "Projection"
   ) {
     return <ProjectionTimelineCard block={props.block} />;
   }
@@ -1283,7 +1285,7 @@ function futureSourceLabel(value: string): string {
 }
 
 function timelineBlockLabel(block: ProjectTimelineBlock): string {
-  return normalizeEventType(block.eventType || block.blockType || block.sourceType);
+  return displayEventType(block.eventType || block.blockType || block.sourceType || "Timeline");
 }
 
 function timelineBlockToEvent(block: ProjectTimelineBlock): AgentEvent {
@@ -1292,7 +1294,9 @@ function timelineBlockToEvent(block: ProjectTimelineBlock): AgentEvent {
     sessionId: block.sessionId || block.id,
     source: block.source || "unknown",
     clientSessionId: block.clientSessionId || "",
-    eventType: normalizeEventType(block.eventType || block.blockType || block.sourceType),
+    eventType: displayEventType(
+      block.eventType || block.blockType || block.sourceType || "Timeline",
+    ),
     role: block.role || undefined,
     text: block.text || block.headline || "",
     toolName: block.toolName || undefined,
@@ -1308,7 +1312,9 @@ function timelineMetadata(block: ProjectTimelineBlock): unknown {
     block.metadata && typeof block.metadata === "object" && !Array.isArray(block.metadata)
       ? { ...(block.metadata as Record<string, unknown>) }
       : {};
-  const eventType = normalizeEventType(block.eventType || block.blockType || block.sourceType);
+  const eventType = displayEventType(
+    block.eventType || block.blockType || block.sourceType || "Timeline",
+  );
 
   if (eventType === "Decision") {
     if (!metadata.decision && block.headline) {
@@ -1329,32 +1335,6 @@ function timelineMetadata(block: ProjectTimelineBlock): unknown {
   }
 
   return Object.keys(metadata).length ? metadata : block.metadata;
-}
-
-function normalizeEventType(value: string | null | undefined): string {
-  const normalized = String(value || "Timeline").toLowerCase();
-
-  if (normalized === "decision") {
-    return "Decision";
-  }
-
-  if (normalized === "handoff") {
-    return "Handoff";
-  }
-
-  if (normalized === "observation") {
-    return "Observation";
-  }
-
-  if (normalized === "projection") {
-    return "Projection";
-  }
-
-  if (normalized === "idea") {
-    return "Idea";
-  }
-
-  return value || "Timeline";
 }
 
 function projectionPaths(

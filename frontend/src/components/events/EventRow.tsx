@@ -1,3 +1,4 @@
+import { displayEventType } from "../../lib/eventType";
 import CopyCitation from "../CopyCitation";
 import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 import type { AgentEvent } from "../../lib/api";
@@ -43,12 +44,11 @@ const PRIMARY_KEYS = [
 export default function EventRow(props: EventRowProps) {
   const event = () => props.event;
   const headline = () => eventHeadline(event());
+  const kind = () => displayEventType(event().eventType);
   const presentation = () => (event().toolName ? presentationOf(event()) : null);
 
   return (
-    <article
-      classList={{ "event-card": true, "event-card--muted": event().eventType === "PostToolUse" }}
-    >
+    <article classList={{ "event-card": true, "event-card--muted": kind() === "PostToolUse" }}>
       <div class="event-card-head">
         <SourceDot source={event().source} />
         <KindBadge kind={event().eventType} />
@@ -94,13 +94,7 @@ export default function EventRow(props: EventRowProps) {
           </For>
         )}
       </Show>
-      <Show
-        when={
-          props.offerCitation ||
-          event().eventType === "Evidence" ||
-          event().eventType === "Projection"
-        }
-      >
+      <Show when={props.offerCitation || kind() === "Evidence" || kind() === "Projection"}>
         <CopyCitation source={event()} headline={headline()} />
       </Show>
     </article>
@@ -116,11 +110,12 @@ export type HeadlineSpan = { kind: "label" | "arg"; text: string };
  * fallback; `code`/`fileLink`/`url` presenter spans are the machine literals.
  */
 export function eventHeadlineSpans(event: AgentEvent): HeadlineSpan[] {
-  if (event.eventType === "Decision") {
+  const kind = displayEventType(event.eventType);
+  if (kind === "Decision") {
     const decision = parseMetadata(event.metadata).decision;
     if (typeof decision === "string" && decision.trim()) return [{ kind: "label", text: decision }];
   }
-  if (event.eventType === "Idea") {
+  if (kind === "Idea") {
     // "title — oneLiner" from the structured fields, never the multi-line rendered text.
     return [
       {
@@ -183,7 +178,7 @@ export function ReaderText(props: { text: string; expanded?: boolean }) {
 }
 
 export function EventRenderer(props: EventRowProps) {
-  switch (props.event.eventType) {
+  switch (displayEventType(props.event.eventType)) {
     case "Decision":
       return <DecisionCard event={props.event} />;
     case "Handoff":

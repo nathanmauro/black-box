@@ -1,3 +1,4 @@
+import { displayEventType } from "./eventType";
 import type { EventFeedItem } from "./api";
 import { kindMarkLabel, kindMarkOf } from "./presenters/marks";
 
@@ -15,13 +16,11 @@ export const GAP_HOURS = 48;
 export const FOLD_MIN_STREAK = 4;
 
 // Landmark kinds never fold and always render the colored KindBadge (spec §4.3).
-export const LANDMARK_KINDS = new Set([
-  "Decision",
-  "Handoff",
-  "Observation",
-  "Idea",
-  "UserPromptSubmit",
-]);
+const LANDMARK_KINDS = new Set(["Decision", "Handoff", "Observation", "Idea", "UserPromptSubmit"]);
+
+export function isStreamLandmark(kind: string | null | undefined): boolean {
+  return LANDMARK_KINDS.has(displayEventType(kind));
+}
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -230,9 +229,7 @@ function buildRows(items: EventFeedItem[], folds?: FoldOptions): Row[] {
 // breaks the streak (a fold may never swallow a card the user is reading).
 function foldable(item: EventFeedItem, folds: FoldOptions): boolean {
   return (
-    !LANDMARK_KINDS.has(item.eventType ?? "") &&
-    Boolean(item.toolName) &&
-    !folds.isRowExpanded?.(item.id)
+    !isStreamLandmark(item.eventType) && Boolean(item.toolName) && !folds.isRowExpanded?.(item.id)
   );
 }
 

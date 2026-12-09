@@ -1,3 +1,4 @@
+import { displayEventType } from "../lib/eventType";
 import { A, useSearchParams } from "@solidjs/router";
 import { humanOnly } from "../lib/humanOnly";
 import {
@@ -152,11 +153,14 @@ export default function SearchPage(props: SearchPageProps = {}) {
   const filtered = createMemo(() => {
     const hasKindFacet = Boolean(parsed().facets.kind?.length);
     return local().filter(
-      (event) => !(meaningfulOnly() && !hasKindFacet && event.eventType === "PostToolUse"),
+      (event) =>
+        !(meaningfulOnly() && !hasKindFacet && displayEventType(event.eventType) === "PostToolUse"),
     );
   });
-  const structured = () => filtered().filter((event) => STRUCTURED.has(event.eventType));
-  const others = () => filtered().filter((event) => !STRUCTURED.has(event.eventType));
+  const structured = () =>
+    filtered().filter((event) => STRUCTURED.has(displayEventType(event.eventType)));
+  const others = () =>
+    filtered().filter((event) => !STRUCTURED.has(displayEventType(event.eventType)));
   const sessionCount = () => new Set(filtered().map((event) => event.sessionId)).size;
 
   // --- value autocomplete for the token currently being typed -------------------

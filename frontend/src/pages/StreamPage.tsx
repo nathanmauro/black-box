@@ -1,3 +1,4 @@
+import { displayEventType } from "../lib/eventType";
 import { A, useSearchParams } from "@solidjs/router";
 import {
   batch,
@@ -1652,7 +1653,7 @@ function trajectoryHrefFor(
   item: EventFeedItem,
   projects: ProjectSummary[] | undefined,
 ): string | undefined {
-  if (!TRAJECTORY_LINK_KINDS.has(item.eventType ?? "")) return undefined;
+  if (!TRAJECTORY_LINK_KINDS.has(displayEventType(item.eventType))) return undefined;
   if (!item.cwd || !projects?.length) return undefined;
   const project = findProjectByIdentifier(projects, item.cwd);
   if (!project) return undefined;

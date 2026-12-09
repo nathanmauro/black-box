@@ -117,3 +117,64 @@ test("decision citations lead to exact evidence from Stream search, Recall and B
   await expect(evidence).toHaveClass(/event-flow-row--target/);
   await check(evidence);
 });
+
+test("historical decisions retain rationale, rejection and keyboard citation from search into Browse", async ({
+  page,
+  request,
+  context,
+}) => {
+  const origin = test.info().project.use.baseURL || "http://127.0.0.1:8799";
+  assertSafeSeedBaseUrl(origin);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin });
+  const marker = "historical" + randomUUID().replaceAll("-", "");
+  const headline = "Keep " + marker;
+  const record = await request.post("/api/events", {
+    data: {
+      source: "manual",
+      clientSessionId: marker,
+      cwd: "/fixtures/historical-decisions",
+      eventType: "decision",
+      text: "Archived decision envelope " + marker,
+      metadata: {
+        decision: headline,
+        rationale: "Inspect the recorded output.",
+        alternatives: ["Re-run: rejected because the inputs changed."],
+      },
+    },
+  });
+  expect(record.ok()).toBeTruthy();
+  const { eventId, sessionId } = (await record.json()) as { eventId: string; sessionId: string };
+  await page.goto("/search?project=&q=" + marker);
+  const landmark = page.getByRole("button", { name: headline, exact: true });
+  await expect(landmark).toHaveClass(/stream-row--landmark-decision/);
+  await landmark.focus();
+  await page.keyboard.press("Enter");
+  const result = page.locator(".stream-row-wrap").filter({ has: landmark });
+  await expect(result.getByRole("link", { name: "Open at this event" })).toHaveAttribute(
+    "href",
+    new RegExp(eventId),
+  );
+  const card = result.locator(".event-card--decision");
+  await expect(card.getByText("Inspect the recorded output.")).toBeVisible();
+  await expect(card.getByRole("list", { name: "Rejected alternatives" }).locator("s")).toHaveText(
+    "Re-run",
+  );
+  const copy = card.getByRole("button", { name: "Copy citation" });
+  await copy.focus();
+  await page.keyboard.press("Enter");
+  await expect(card.getByRole("status")).toHaveText("Citation copied.");
+  const citation = await page.evaluate(() => navigator.clipboard.readText());
+  const [title, href] = citation.split("\n");
+  expect(title).toBe(`[Black Box decision ${eventId}] ${headline}`);
+  const target = new URL(href);
+  expect(target.searchParams.get("session")).toBe(sessionId);
+  expect(target.searchParams.get("event")).toBe(eventId);
+  await page.goto(href);
+  const row = page.locator("#event-" + eventId);
+  await expect(row).toHaveClass(/event-flow-row--target/);
+  await expect(row.getByRole("list", { name: "Rejected alternatives" })).toContainText(
+    "the inputs changed.",
+  );
+
+  await expect(row.getByText("Inspect the recorded output.")).toBeVisible();
+});

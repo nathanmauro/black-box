@@ -133,6 +133,7 @@ copies the full event ID, the first line of the recorded heading when available,
 URL. Structured captures in Browse and Recall offer the same action. A recorded next action
 accompanies handoff citations.
 
+Historical client spellings such as `decision` and `handoff` open the same structured cards.
 Decision cards show rejected options with a strike-through. Record an alternative as
 `Option: reason` to keep the reason readable beside the option. Entries containing only an option
 display that option on its own.
