@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectReader;
 import dev.nathan.sbaagentic.query.EventQuery;
 import dev.nathan.sbaagentic.query.EventQuery.Field;
 import dev.nathan.sbaagentic.query.SqlInstant;
+import dev.nathan.sbaagentic.query.SqliteReadInterrupt;
 import dev.nathan.sbaagentic.recording.AgentEvent;
 import dev.nathan.sbaagentic.recording.AgentSession;
 import dev.nathan.sbaagentic.recording.BranchHandoffs;
@@ -105,8 +106,13 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
                 new TransactionTemplate(new SqliteTransactionManager(jdbcTemplate.getDataSource())));
     }
 
-    public RecordingSqlStore(JdbcTemplate jdbc, ObjectMapper mapper, Clock clock, EventFtsIndex fts,
-            String backend, TransactionOperations writes) {
+    public RecordingSqlStore(
+            JdbcTemplate jdbc,
+            ObjectMapper mapper,
+            Clock clock,
+            EventFtsIndex fts,
+            String backend,
+            TransactionOperations writes) {
         this(jdbc, mapper, clock, fts, backend, writes, null);
     }
 
@@ -256,10 +262,10 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
         args.add(SqlInstant.key(since));
         args.add(SqlInstant.key(asOf));
         String sql = """
-                SELECT e.metadata_json FROM branch_handoffs h JOIN agent_events e ON e.id = h.event_id
-                WHERE h.project_scope IN (%s) AND h.branch = ? AND h.observed_key BETWEEN ? AND ?
-                ORDER BY h.observed_key DESC, h.stream_position DESC LIMIT 1
-                """.formatted(String.join(",", Collections.nCopies(scopes.size(), "?")));
+            SELECT e.metadata_json FROM branch_handoffs h JOIN agent_events e ON e.id = h.event_id
+            WHERE h.project_scope IN (%s) AND h.branch = ? AND h.observed_key BETWEEN ? AND ?
+            ORDER BY h.observed_key DESC, h.stream_position DESC LIMIT 1
+            """.formatted(String.join(",", Collections.nCopies(scopes.size(), "?")));
         List<String> metadata = jdbcTemplate.queryForList(sql, String.class, args.toArray());
 
         return metadata.stream()
@@ -273,7 +279,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
 
     @Override
     public Optional<String> retainedCommandOutput(String eventId) {
-
         return commandPayloads == null ? Optional.empty() : commandPayloads.read(eventId);
     }
 
@@ -866,7 +871,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
         try {
             fetched = jdbcTemplate.query(sql.toString(), this::mapFeedItem, args.toArray());
         } catch (org.springframework.dao.DataAccessException ex) {
-            if (!usedFts) {
+            if (!usedFts || SqliteReadInterrupt.causedBy(ex)) {
                 throw ex;
             }
             // Fail soft: a broken FTS table must never take the feed down — drop to LIKE and retry.
@@ -929,7 +934,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
                             projectCounts(facets, meaningfulOnly, humanOnly, projectScopes)),
                     null);
         } catch (org.springframework.dao.DataAccessException ex) {
-            if (facets.freeTerms().isEmpty()) {
+            if (facets.freeTerms().isEmpty() || SqliteReadInterrupt.causedBy(ex)) {
                 throw ex;
             }
             // A broken FTS table must never 500 the counts: report them unavailable (same envelope
@@ -1001,6 +1006,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
         appendSessionsJoinIfNeeded(matched, facets, null);
         matched.append(" WHERE 1=1\n");
         appendQueryPredicates(matched, args, facets, meaningfulOnly, humanOnly, projectScopes, null, true);
+
         return readFacetCounts(groupedFacetCounts(matched), args);
     }
 
