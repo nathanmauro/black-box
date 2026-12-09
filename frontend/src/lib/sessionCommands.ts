@@ -6,14 +6,17 @@ import { shellCommand, shellToolName } from "./shellInput";
 export type SessionCommand = {
   id: string;
   source: AgentEvent;
-  command: string;
+  command: string | null;
   result: AgentEvent | null;
   durationMs: number | null;
+  toolFailure: boolean;
 };
+
+type PendingCalls = Map<string, Map<string, SessionCommand | null>>;
 
 export function sessionCommands(events: AgentEvent[]): SessionCommand[] {
   const rows: SessionCommand[] = [];
-  const pending = new Map<string, SessionCommand>();
+  const pending: PendingCalls = new Map();
 
   for (const event of events) {
     const tool = shellToolName(normalizeToolName(event.toolName));
@@ -26,36 +29,77 @@ export function sessionCommands(events: AgentEvent[]): SessionCommand[] {
     const command = shellCommand(input);
     const kind = event.eventType.toLowerCase().replace(/[^a-z]/g, "");
     const pre = kind === "pretooluse";
+    const toolFailure = kind === "posttoolusefailure";
+    const completed = kind === "posttooluse" || toolFailure;
     const meta =
       typeof event.metadata === "string" ? parseJsonObject(event.metadata) : event.metadata;
-    const durationMs = kind === "posttooluse" ? recordedDuration(meta) : null;
+    const durationMs = completed ? recordedDuration(meta) : null;
     const call =
       meta && typeof meta === "object" && "tool_use_id" in meta ? meta.tool_use_id : null;
     const key =
       typeof call === "string" && call ? JSON.stringify([event.sessionId, tool, call]) : null;
-    const before = key && pending.get(key);
+    const before = key && completed ? takePendingCall(pending, key, command) : null;
 
-    if (before && kind === "posttooluse" && (!command || before.command === command)) {
+    if (before) {
       before.result = event;
       before.durationMs = durationMs;
-      pending.delete(key);
+      before.toolFailure = toolFailure;
       continue;
     }
 
-    if (!command) {
+    if (!command && !toolFailure) {
       continue;
     }
 
-    const row = { id: event.id, source: event, command, result: pre ? null : event, durationMs };
+    const row = {
+      id: event.id,
+      source: event,
+      command,
+      result: pre ? null : event,
+      durationMs,
+      toolFailure,
+    };
 
     rows.push(row);
 
-    if (pre && key) {
-      pending.set(key, row);
+    if (pre && key && command) {
+      const calls = pending.get(key) ?? new Map<string, SessionCommand | null>();
+
+      // Identical commands sharing an open call ID cannot be distinguished by a later receipt.
+      calls.set(command, calls.has(command) ? null : row);
+      pending.set(key, calls);
     }
   }
 
   return rows;
+}
+
+function takePendingCall(pending: PendingCalls, key: string, command: string | null) {
+  const calls = pending.get(key);
+
+  if (!calls) {
+    return null;
+  }
+
+  const name = command ?? (calls.size === 1 ? calls.keys().next().value : null);
+
+  if (!name) {
+    return null;
+  }
+
+  const match = calls.get(name);
+
+  if (!match) {
+    return null;
+  }
+
+  calls.delete(name);
+
+  if (!calls.size) {
+    pending.delete(key);
+  }
+
+  return match;
 }
 
 // The recorder lifts this completion field before discarding the raw hook envelope.

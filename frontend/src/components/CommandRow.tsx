@@ -24,13 +24,23 @@ export default function CommandRow(props: {
     receipt()?.truncated ? "tail" : receipt()?.captureLimited ? "captured output" : "output";
   const receiptSize = createMemo(() => {
     const item = receipt();
-    if (!item) return "";
+
+    if (!item) {
+      return "";
+    }
+
     const parts: string[] = [];
+
     if (item.truncated) {
       const tailBytes = new TextEncoder().encode(result()?.output ?? "").length;
+
       parts.push(`Retained tail ${byteCount(tailBytes)}`);
     }
-    if (item.outputBytes !== null) parts.push(`Redacted JSON ${byteCount(item.outputBytes)}`);
+
+    if (item.outputBytes !== null) {
+      parts.push(`Redacted JSON ${byteCount(item.outputBytes)}`);
+    }
+
     return parts.join(" · ");
   });
 
@@ -60,7 +70,9 @@ export default function CommandRow(props: {
         }}
       >
         <span aria-hidden="true">{props.expanded ? "▾" : "▸"}</span>
-        <code>{props.row.command}</code>
+        <Show when={props.row.command} fallback={<span>Command text unavailable</span>}>
+          {(command) => <code>{command()}</code>}
+        </Show>
       </button>
       {props.row.durationMs !== null && (
         <span
@@ -74,6 +86,9 @@ export default function CommandRow(props: {
       )}
       <Show when={props.expanded}>
         <div class="command-details">
+          <Show when={props.row.toolFailure}>
+            <span>Recorded tool failure</span>
+          </Show>
           <Show when={receipt()}>
             {(item) => (
               <>
@@ -113,9 +128,13 @@ export default function CommandRow(props: {
             )}
           </Show>
           <div class="command-actions">
-            <button type="button" onClick={() => void copy(props.row.command, "Command")}>
-              Copy command
-            </button>
+            <Show when={props.row.command}>
+              {(command) => (
+                <button type="button" onClick={() => void copy(command(), "Command")}>
+                  Copy command
+                </button>
+              )}
+            </Show>
             <Show when={result()}>
               {(current) => (
                 <button
@@ -152,16 +171,27 @@ function ArchiveButton(props: { eventId: string; report: (text: string) => void 
   const [busy, setBusy] = createSignal(false);
   const [expired, setExpired] = createSignal(false);
   let pending: AbortController | undefined;
+
   onCleanup(() => pending?.abort());
+
   async function download() {
-    if (busy() || expired()) return;
+    if (busy() || expired()) {
+      return;
+    }
+
     const controller = new AbortController();
+
     pending = controller;
     setBusy(true);
     props.report("");
+
     try {
       const blob = await getCommandArchive(props.eventId, controller.signal);
-      if (controller.signal.aborted) return;
+
+      if (controller.signal.aborted) {
+        return;
+      }
+
       if (blob === null) {
         setExpired(true);
         props.report("Archived JSON is no longer available.");
@@ -170,11 +200,16 @@ function ArchiveButton(props: { eventId: string; report: (text: string) => void 
         props.report("Archived JSON download started.");
       }
     } catch {
-      if (!controller.signal.aborted) props.report("Could not download archived JSON. Try again.");
+      if (!controller.signal.aborted) {
+        props.report("Could not download archived JSON. Try again.");
+      }
     } finally {
-      if (!controller.signal.aborted) setBusy(false);
+      if (!controller.signal.aborted) {
+        setBusy(false);
+      }
     }
   }
+
   return (
     <button type="button" disabled={busy() || expired()} onClick={() => void download()}>
       {busy() ? "Downloading archived JSON…" : "Download archived JSON"}
