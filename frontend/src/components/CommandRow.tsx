@@ -4,6 +4,7 @@ import { downloadBlob } from "../lib/download";
 import {
   commandReceipt,
   commandOutput,
+  formatCommandDuration,
   outputTail,
   type SessionCommand,
 } from "../lib/sessionCommands";
@@ -15,6 +16,7 @@ export default function CommandRow(props: {
   onToggle: () => void;
 }) {
   const [feedback, setFeedback] = createSignal("");
+  const durationId = () => `command-duration-${props.row.id}`;
   const result = createMemo(() => (props.expanded ? commandOutput(props.row.result) : null));
 
   const receipt = createMemo(() => (props.expanded ? commandReceipt(props.row.result) : null));
@@ -51,6 +53,7 @@ export default function CommandRow(props: {
         type="button"
         class="command-label"
         aria-expanded={props.expanded}
+        aria-describedby={props.row.durationMs === null ? undefined : durationId()}
         onClick={() => {
           setFeedback("");
           props.onToggle();
@@ -59,6 +62,16 @@ export default function CommandRow(props: {
         <span aria-hidden="true">{props.expanded ? "▾" : "▸"}</span>
         <code>{props.row.command}</code>
       </button>
+      {props.row.durationMs !== null && (
+        <span
+          id={durationId()}
+          class="command-duration"
+          title={`${props.row.durationMs} ms recorded`}
+        >
+          <span class="visually-hidden">Recorded duration </span>
+          {formatCommandDuration(props.row.durationMs)}
+        </span>
+      )}
       <Show when={props.expanded}>
         <div class="command-details">
           <Show when={receipt()}>

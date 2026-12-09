@@ -25,7 +25,13 @@ function show(receipt?: Record<string, unknown>, fields: Partial<AgentEvent> = {
     const [expanded, setExpanded] = createSignal(false);
     return (
       <CommandRow
-        row={{ id: "pre", source: { ...event, id: "pre" }, command: "pwd", result }}
+        row={{
+          id: "pre",
+          source: { ...event, id: "pre" },
+          command: "pwd",
+          result,
+          durationMs: null,
+        }}
         expanded={expanded()}
         onToggle={() => setExpanded((value) => !value)}
       />

@@ -76,3 +76,94 @@ test("Commands shows a single pre/post execution, its output tail, and exact cli
     "true",
   );
 });
+
+for (const width of [1440, 390]) {
+  test(`recorded command duration coverage survives search and a live completion at ${width}px`, async ({
+    page,
+    request,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const clientSessionId = randomUUID();
+
+    const capture = async (
+      eventType: string,
+      cmd: string,
+      metadata: Record<string, unknown>,
+      post = true,
+    ) => {
+      const r = await request.post("/api/events", {
+        data: {
+          eventType,
+          source: "claude",
+          clientSessionId,
+          cwd: "/fixtures/command-timing",
+          toolName: "Bash",
+          toolInput: { command: cmd },
+          toolOutput: post ? { output: "Recorded output" } : undefined,
+          metadata,
+        },
+      });
+
+      expect(r.ok()).toBe(true);
+
+      return (await r.json()) as { sessionId: string; eventId: string };
+    };
+
+    const first = await capture(
+      "PreToolUse",
+      "echo timed-legacy",
+      { tool_use_id: "one", duration_ms: 9999999 },
+      false,
+    );
+    const legacy = await capture("PostToolUse", "echo timed-legacy", {
+      rawHook: { duration_ms: 2450, tool_use_id: "one" },
+    });
+
+    await capture("PostToolUse", "echo timed-zero", { duration_ms: 0 });
+    await capture("PostToolUse", "echo outlier", { duration_ms: 180000000 });
+    await capture("PostToolUse", "echo missing", {});
+    await capture("PreToolUse", "echo pending", { tool_use_id: "last" }, false);
+    const transcript = await request.get("/api/sessions/" + first.sessionId + "/transcript");
+    const events = (await transcript.json()).events as Array<{
+      id: string;
+      metadata: Record<string, unknown>;
+    }>;
+
+    expect(events.find((e) => e.id === legacy.eventId)?.metadata).toMatchObject({
+      duration_ms: 2450,
+      tool_use_id: "one",
+    });
+    await page.goto(
+      "/?" + new URLSearchParams({ view: "browse", session: first.sessionId, project: "" }),
+    );
+    await page.getByRole("button", { name: "Commands", exact: true }).click();
+    const summary = page.getByRole("group", { name: "Command timing" });
+
+    await expect(summary).toBeVisible();
+    await expect(summary).toContainText("3 of 5 loaded commands timed");
+    await expect(summary).toContainText("50 h total recorded time");
+    const exact = (name: string) => page.getByRole("button", { name, exact: true });
+
+    await expect(exact("echo timed-legacy")).toHaveAccessibleDescription(
+      "Recorded duration 2.45 s",
+    );
+    await expect(exact("echo timed-zero")).toHaveAccessibleDescription("Recorded duration 0 ms");
+    await expect(exact("echo outlier")).toHaveAccessibleDescription("Recorded duration 50 h");
+    await expect(exact("echo missing")).toHaveAccessibleDescription("");
+    const search = page.getByRole("searchbox", { name: "Find in session" });
+
+    await search.fill("timed-zero");
+    await expect(summary).toHaveText(/0 ms total recorded time.*1 of 1 matching command timed/);
+    await search.fill("missing");
+    await expect(summary).toHaveText("No recorded durations for 1 matching command.");
+    await search.press("Escape");
+    await expect(summary).toContainText("3 of 5 loaded commands timed");
+    await capture("PostToolUse", "echo pending", { tool_use_id: "last", duration_ms: 12 });
+    await expect(summary).toContainText("4 of 5 loaded commands timed");
+    await expect(exact("echo pending")).toHaveAccessibleDescription("Recorded duration 12 ms");
+    await expect(page.locator(".command-row")).toHaveCount(5);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    ).toBeTruthy();
+  });
+}
