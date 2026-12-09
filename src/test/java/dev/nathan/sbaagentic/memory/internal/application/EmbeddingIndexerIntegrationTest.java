@@ -24,6 +24,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 
 @SpringBootTest(
         properties = {
@@ -111,7 +112,8 @@ class EmbeddingIndexerIntegrationTest {
     }
 
     @Test
-    void throwingEmbedderStillLeavesEventRecorded() {
+    @DirtiesContext
+    void providerFailurePreservesCapturesAndSuppressesRepeatedAutomaticAttempts() {
         embedder.throwing(true);
 
         IngestResponse response = recorder.ingest(event(
@@ -124,7 +126,21 @@ class EmbeddingIndexerIntegrationTest {
         assertThat(recordingStore.eventsForSession(response.sessionId(), 10))
                 .extracting(AgentEvent::id)
                 .contains(response.eventId());
+        var next = recorder.ingest(event(
+                "throwing-session",
+                "Evidence",
+                "Second capture",
+                Map.of("kind", "evidence", "claim", "Second capture")));
+        assertThat(recordingStore.eventsForSession(next.sessionId(), 10))
+                .extracting(AgentEvent::id)
+                .contains(next.eventId());
+        assertThat(embedder.calls()).isEqualTo(1);
         assertThat(embeddingCount()).isZero();
+
+        // An explicit backfill can repair a skipped capture immediately after service recovery.
+        embedder.throwing(false);
+        assertThat(indexer.index("event", next.eventId(), "Second capture"))
+                .isEqualTo(EmbeddingIndexer.IndexOutcome.EMBEDDED);
     }
 
     @Test

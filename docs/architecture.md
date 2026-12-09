@@ -118,6 +118,10 @@ public event API, before the platform broadcaster enriches `session.updated` wit
 Committed capture and summary notifications run their listeners synchronously in order. A failed
 listener is logged, and later listeners still run. Capture acknowledgements include the search
 index outcome from that call.
+Automatic event and session-summary embeddings pause for 30 seconds when the model server is
+unavailable or fails to return a vector. The next eligible capture probes for recovery. Skipped
+vectors can be rebuilt with `embeddings-backfill --apply`. Explicit backfill and interactive
+recall can contact the provider during the pause.
 Recording never imports lineage. SSE is a hint and Elasticsearch is rebuildable; neither is
 canonical evidence. See `EventIngestService.ingest`, `SubagentLinkListener`, and `EventBroadcaster`.
 The stable package rules and contributor guidance live in
