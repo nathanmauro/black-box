@@ -19,7 +19,9 @@ npm run check          # lint + format:check + tsc --noEmit, the same trio CI ru
 Prettier covers `.ts`, `.tsx`, `.js`, `.mjs`, `.css`, `.json`, and `.html` under `frontend/`.
 Generated and vendored paths are excluded in `frontend/.prettierignore` (`node_modules`, `dist`,
 Playwright output, `public/`, `package-lock.json`). The built bundle in
-`src/main/resources/static/` is never formatted or linted; it comes from `npm run build` only.
+`src/main/resources/static/` comes from `npm run build`. Run `../scripts/check-frontend-assets.sh`
+from `frontend/` to type-check, rebuild in a temporary directory and compare the entire packaged
+bundle. Both CI and the local verification script run this check.
 
 Formatting is idempotent: a second `npm run format` after the first reports no changes, and
 `npm run format:check` is clean immediately afterwards.
