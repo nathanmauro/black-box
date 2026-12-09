@@ -1,5 +1,6 @@
 package dev.nathan.sbaagentic.project.internal.application;
 
+import dev.nathan.sbaagentic.project.ProjectAliasSnapshot;
 import dev.nathan.sbaagentic.project.ProjectGraphOperations;
 import dev.nathan.sbaagentic.project.ProjectScopeOperations;
 import dev.nathan.sbaagentic.project.ProjectTrajectoryResponse;
@@ -41,8 +42,10 @@ public class ProjectGraphService implements ProjectGraphOperations {
 
     @Transactional(readOnly = true)
     public ProjectTrajectoryResponse graph(String projectKey) {
-        String canonicalKey = aliasService.resolve(ProjectKeyCodec.decode(projectKey));
-        List<TrajectoryCapture> captures = store.recentCaptures(canonicalKey, CAPTURE_LIMIT).stream()
+        ProjectAliasSnapshot aliases = aliasService.snapshot();
+        String canonicalKey = aliases.resolve(ProjectKeyCodec.decode(projectKey));
+        List<String> scopes = aliases.scopesFor(canonicalKey);
+        List<TrajectoryCapture> captures = store.recentCaptures(scopes, CAPTURE_LIMIT).stream()
                 .map(ProjectGraphService::toCapture)
                 .sorted(Comparator.comparing(
                                 TrajectoryCapture::observedAt, Comparator.nullsLast(Comparator.reverseOrder()))
@@ -59,7 +62,7 @@ public class ProjectGraphService implements ProjectGraphOperations {
                 canonicalKey,
                 ProjectKeyCodec.labelFor(canonicalKey),
                 Instant.now(),
-                store.totalCaptures(canonicalKey),
+                store.totalCaptures(scopes),
                 captures,
                 tasks);
     }
