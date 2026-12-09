@@ -372,3 +372,35 @@ The input and output columns still held 488,420,878 and 2,826,647,883 bytes resp
 Both databases passed SQLite integrity and foreign-key checks. Eight fixed full-text terms
 returned the same ordered top ten row IDs. These measurements cover additive startup
 migrations on this snapshot; a later rewrite needs its own destination comparison.
+
+## Compare replay and intent across closed SQLite copies
+
+Use Python 3.11+ with a SQLite build that can read the snapshot's FTS5 schema. Supply two
+different, closed standalone files. The verifier opens both with immutable, read-only SQLite
+connections and checks for sidecars and file changes. It prints aggregate counts and pass/fail
+checks. Exit codes are 0 for matching checks, 1 for a mismatch, and 2 for an incomplete comparison.
+
+```bash
+python3 -B scripts/storage/verify_ledger_copy.py \
+  --source /path/to/closed-original.db --candidate /path/to/closed-candidate.db
+```
+
+The replay comparison starts at position zero and visits every stored anchor in commit order.
+It checks the generation, high-water mark, deleted anchors and the event and session fields used
+by durable SSE, including exact event-type casing and the original timestamp. Each visible event
+must have an anchor. A second comparison checks all 14 original SQLite values and their storage
+types on every Decision, Handoff, Observation, Idea, Evidence, Braid and Projection, including
+mixed-case spellings. A candidate with reassigned physical rowids can pass.
+
+Both copies undergo SQLite integrity and foreign-key checks. Every FTS document must bind to
+an event, and every event must have an indexed document. For eight fixed terms the verifier
+compares **all** matching logical event IDs and BM25 scores, with ties ordered by event ID.
+Searches outside those terms need separate coverage. Schema changes must preserve the readable
+v3 event fields and the FTS-to-event rowid mapping for this comparison. A SQLite value or result
+row above the 64 MiB bound makes the comparison incomplete.
+
+The closed-copy rehearsal above passed these checks on all 685,173 anchors and 3,509 intent rows.
+That snapshot contained zero tombstones. A synthetic fixture covers deleted anchors and remapped
+physical rowids. A future vertical split still needs a destination-side proof of exact original
+hook reconstruction or verbatim quarantine, coverage for the other canonical stores, and a
+rehearsal of the final delta and cutover interval.
