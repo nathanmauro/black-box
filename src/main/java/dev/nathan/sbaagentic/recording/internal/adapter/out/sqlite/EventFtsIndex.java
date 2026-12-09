@@ -15,6 +15,7 @@ import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Contentless FTS5 index over {@code agent_events}, keyed to its implicit rowid. The DDL runs
@@ -74,9 +75,7 @@ public class EventFtsIndex implements FullTextIndexInspector {
      */
     @PostConstruct
     public void ensureFtsSchema() {
-        if (!sqlite)
-
-            return;
+        if (!sqlite) return;
         try {
             jdbcTemplate.execute("""
                     CREATE VIRTUAL TABLE IF NOT EXISTS event_fts
@@ -131,13 +130,11 @@ public class EventFtsIndex implements FullTextIndexInspector {
 
     /** Table and triggers are installed and healthy. */
     public boolean available() {
-
         return available;
     }
 
     /** MATCH may serve queries: installed, healthy, and the backfill has covered every old row. */
     public boolean ready() {
-
         return available && backfillComplete;
     }
 
@@ -146,11 +143,11 @@ public class EventFtsIndex implements FullTextIndexInspector {
      * linear in the event count but never touches event text.
      */
     @Override
+    @Transactional(readOnly = true)
     public FullTextIndexStatus inspect() {
         Long eventRows = jdbcTemplate.queryForObject("SELECT count(*) FROM agent_events", Long.class);
         long events = eventRows == null ? 0 : eventRows;
         if (!sqlite) {
-
             return new FullTextIndexStatus("not_applicable", events, null, null, null, false);
         }
         Long indexed;
@@ -159,7 +156,6 @@ public class EventFtsIndex implements FullTextIndexInspector {
             indexed = jdbcTemplate.queryForObject("SELECT count(*) FROM event_fts", Long.class);
             state = state();
         } catch (RuntimeException ex) {
-
             return new FullTextIndexStatus("unavailable", events, null, null, null, false);
         }
         Long last = state == null ? null : ((Number) state.get("last_rowid")).longValue();
@@ -190,7 +186,6 @@ public class EventFtsIndex implements FullTextIndexInspector {
     @EventListener(ApplicationReadyEvent.class)
     public void startBackgroundBackfill() {
         if (!available || backfillComplete) {
-
             return;
         }
         Thread worker = new Thread(this::runBackfillSafely, "event-fts-backfill");
@@ -206,7 +201,6 @@ public class EventFtsIndex implements FullTextIndexInspector {
      */
     public void runBackfill() {
         if (!available) {
-
             return;
         }
         while (true) {
@@ -256,7 +250,6 @@ public class EventFtsIndex implements FullTextIndexInspector {
      */
     public void rebuild() {
         if (!available) {
-
             return;
         }
         backfillComplete = false;
@@ -279,14 +272,12 @@ public class EventFtsIndex implements FullTextIndexInspector {
      * a multi-word term (a quoted phrase in the grammar) becomes a phrase query.
      */
     public static String matchExpression(List<String> terms) {
-
         return terms.stream()
                 .map(term -> "\"" + term.replace("\"", "\"\"") + "\"*")
                 .collect(Collectors.joining(" "));
     }
 
     static String extraExpression(String prefix) {
-
         return ("substr(coalesce(%stool_output_json, ''), 1, 6000) || ' ' || "
                         + "substr(coalesce(%smetadata_json, ''), 1, 4000) || ' ' || "
                         + "substr(coalesce(%stool_input_json, ''), 1, 2000)")

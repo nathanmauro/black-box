@@ -142,6 +142,7 @@ class SqliteReadPoolHttpTest {
                     "/api/projects",
                     "/api/projects/" + key + "/graph",
                     "/api/recall?query=",
+                    "/api/diagnostics/storage",
                     "/api/events/facets?q=is:all")) {
                 assertThat(http.getForEntity(endpoint, String.class).getStatusCode())
                         .as(endpoint)

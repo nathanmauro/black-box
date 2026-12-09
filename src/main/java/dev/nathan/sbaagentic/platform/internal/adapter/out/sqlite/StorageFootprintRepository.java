@@ -31,9 +31,9 @@ public class StorageFootprintRepository implements StorageInspector {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public DatabaseFootprint footprint() {
         if (!sqlite) {
-
             return new DatabaseFootprint("postgres", null, null, null, null, null, null, null, null);
         }
         Path file = mainDatabaseFile();
@@ -53,7 +53,6 @@ public class StorageFootprintRepository implements StorageInspector {
     @Override
     @Transactional(readOnly = true)
     public String latestLinkCreatedAt() {
-
         // Canonical UTC instants have variable fractional precision. Strip Z before sorting.
         return jdbc.queryForObject("SELECT MAX(rtrim(created_at, 'Z')) || 'Z' FROM session_links", String.class);
     }
@@ -69,6 +68,7 @@ public class StorageFootprintRepository implements StorageInspector {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Map<String, Long> tableRows() {
         Map<String, Long> rows = new TreeMap<>();
         for (String table : ordinaryTables()) {
@@ -80,7 +80,6 @@ public class StorageFootprintRepository implements StorageInspector {
 
     private List<String> ordinaryTables() {
         if (!sqlite) {
-
             return jdbc.queryForList("""
                 SELECT table_name FROM information_schema.tables
                  WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'
@@ -100,7 +99,6 @@ public class StorageFootprintRepository implements StorageInspector {
     }
 
     private static boolean isVirtual(String sql) {
-
         return sql != null && sql.stripLeading().toUpperCase(Locale.ROOT).startsWith("CREATE VIRTUAL TABLE");
     }
 
@@ -109,7 +107,6 @@ public class StorageFootprintRepository implements StorageInspector {
         for (Map<String, Object> database : databases) {
             Object file = database.get("file");
             if ("main".equals(database.get("name")) && file instanceof String path && !path.isBlank()) {
-
                 return Path.of(path);
             }
         }
@@ -119,21 +116,17 @@ public class StorageFootprintRepository implements StorageInspector {
     }
 
     private Long pragma(String name) {
-
         return jdbc.queryForObject("PRAGMA " + name, Long.class);
     }
 
     private static Path sibling(Path file, String suffix) {
-
         return file.resolveSibling(file.getFileName() + suffix);
     }
 
     private static Long size(Path file) {
         try {
-
             return Files.size(file);
         } catch (java.io.IOException ex) {
-
             return null;
         }
     }
@@ -145,7 +138,6 @@ public class StorageFootprintRepository implements StorageInspector {
     }
 
     private static String quote(String identifier) {
-
         return "\"" + identifier.replace("\"", "\"\"") + "\"";
     }
 }
