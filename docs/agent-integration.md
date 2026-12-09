@@ -33,6 +33,22 @@ Use `--apply` to write available targets.
 
 ### Memory tools
 
+The default server advertises all 16 tools below. To give clients a smaller discovery
+response, set `SBA_MCP_COMPACT_CATALOG=true` on the Black Box server and reconnect clients
+after the server starts. Every client of that process sees the following nine tools.
+
+- `captureDecision`, `captureHandoff`, `captureObservation`
+- `setBroadcast`, `clearBroadcast`, `listBroadcasts`
+- `recallContext` (including exact-ID fetch), `recentSessions`, `searchContext`
+
+Calls to omitted MCP names return an unknown-tool error. Existing HTTP routes continue to
+serve their respective captures and queries, including `POST /api/ideas`.
+
+In a packaged server probe, the complete `tools/list` JSON-RPC response measured 19,883
+UTF-8 bytes and 4,324 o200k_base tokens with the full catalog, and 11,731 bytes and 2,535
+tokens with the compact catalog. The nine retained tools advertised identical descriptors
+in both responses. Client-specific prompt wrappers and caching affect actual model input.
+
 | Tool                 | Purpose                                                                                                                 |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | `captureDecision`    | Preserve a choice, rationale, rejected alternatives, confidence, and open loops                                         |
