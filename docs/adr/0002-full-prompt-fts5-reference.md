@@ -36,3 +36,25 @@ Synthetic verification must cover quoted operators and Unicode, repeated tokens,
 BM25 ranking and deterministic ties, and ineligible documents' exclusion before indexing.
 Results cannot promote this reference into production or select embeddings without independent
 evidence from explicit pulls.
+
+## Results
+
+The reference filled 148 of 150 possible slots across 30 prompts, with zero empty prompts.
+Thirteen of the 148 hits had a frozen judgment (8.8% coverage). Two were useful, seven junk,
+four neutral and 135 unjudged. It recovered two of the five known eligible useful pairs.
+For comparison, the archived hybrid recovered four and the project recency control recovered
+three. The shipped full-query recall and compact search routes returned zero in this replay.
+
+| Category | Known / returned | Possible share with unjudged hits |       Target |
+| -------- | ---------------: | --------------------------------: | -----------: |
+| Useful   |            2/148 |                      1.35%–92.57% | At least 40% |
+| Junk     |            7/148 |                      4.73%–95.95% |  At most 30% |
+
+Both targets fall inside the corresponding interval. New independent judgments of the retrieved
+evidence would be necessary to establish either result. All 148 exact fetches matched canonical
+provenance and text, including four complete texts and 144 marked prefixes. Thirty fetch calls
+used at most 5,776 UTF-8 bytes and 1,469 o200k tokens each. There is no discovery wire measurement
+for this offline reference. The result supports no change to production ranking.
+
+Run the numeric-only offline command in [the original replay](0001-offline-explicit-pull-replay.md).
+Its `fullPromptFtsReference` object contains the independent ranking and fetch aggregates.
