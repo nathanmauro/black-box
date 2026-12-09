@@ -10,6 +10,7 @@ import dev.nathan.sbaagentic.project.ProjectAlias;
 import dev.nathan.sbaagentic.project.internal.application.port.ProjectAliasStore;
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 
 class ProjectAliasCacheTest {
@@ -31,6 +32,26 @@ class ProjectAliasCacheTest {
         assertThat(service.resolve("/unmapped")).isEqualTo("/unmapped");
         assertThatThrownBy(() -> service.resolve("/depends")).isInstanceOf(IllegalStateException.class);
         verify(store).findAll();
+    }
+
+    @Test
+    void aGraphReadAcrossACommitCannotBePublishedAtTheOlderRevision() {
+        ProjectAliasStore store = mock(ProjectAliasStore.class);
+        AtomicLong visibleRevision = new AtomicLong(1);
+        when(store.revision()).thenAnswer(call -> visibleRevision.get());
+        when(store.findAll())
+                .thenAnswer(call -> {
+                    visibleRevision.set(2);
+
+                    return List.of(alias("/leaf", "/new-root"));
+                })
+                .thenReturn(List.of());
+        ProjectAliasService service = new ProjectAliasService(store, "");
+
+        assertThat(service.resolve("/leaf")).isEqualTo("/new-root");
+        // Another connection already has a read snapshot at revision 1.
+        visibleRevision.set(1);
+        assertThat(service.resolve("/leaf")).isEqualTo("/leaf");
     }
 
     private static ProjectAlias alias(String path, String owner) {

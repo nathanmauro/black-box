@@ -2,6 +2,11 @@ package dev.nathan.sbaagentic.project;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -101,6 +106,24 @@ class ProjectAliasIntegrationTest {
         assertThat(projectAliasService.resolve(alias)).isEqualTo(root);
         transaction.executeWithoutResult(status -> projectAliasService.delete(alias));
         assertThat(projectAliasService.resolve(alias)).isEqualTo(alias);
+    }
+
+    @Test
+    void committingMultipleAliasChangesPublishesTheFinalGraphBeforeTheNextRead() {
+        String alias = "/fixture/alias-" + uniqueKey();
+        String branch = "/fixture/branch-" + uniqueKey();
+        String root = "/fixture/root-" + uniqueKey();
+        ProjectAliasStore counted = mock(ProjectAliasStore.class, delegatesTo(aliasStore));
+        ProjectAliasService writer = new ProjectAliasService(counted, "");
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            writer.put(new ProjectAliasRequest(alias, branch));
+            writer.put(new ProjectAliasRequest(branch, root));
+        });
+
+        clearInvocations(counted);
+        assertThat(writer.resolve(alias)).isEqualTo(root);
+        assertThat(writer.resolve(branch)).isEqualTo(root);
+        verify(counted, never()).findAll();
     }
 
     @Test

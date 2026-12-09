@@ -23,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,6 +34,7 @@ import org.springframework.context.event.EventListener;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -123,11 +125,12 @@ public class ProjectAliasService implements ProjectScopeOperations {
 
             return current.snapshot();
         }
-        // A writer can commit between the two reads. A newer graph tagged with the older revision
-        // is harmless: the next revision check reloads it. An old read snapshot can reuse a cache hit
-        // for its own revision but must never replace a newer one.
         AliasSnapshot snapshot = new AliasSnapshot(repository.findAll());
-        cacheCommittedSnapshot(revision, now, snapshot);
+        // Unscoped discovery and READ COMMITTED can span a commit. An older read transaction
+        // must never reuse that newer graph under its own revision.
+        if (repository.revision() == revision) {
+            cacheCommittedSnapshot(revision, now, snapshot);
+        }
 
         return snapshot;
     }
@@ -135,6 +138,43 @@ public class ProjectAliasService implements ProjectScopeOperations {
     private synchronized void cacheCommittedSnapshot(long revision, long now, AliasSnapshot snapshot) {
         if (cachedAliases == null || cachedAliases.revision() <= revision) {
             cachedAliases = new CachedAliases(revision, now, snapshot);
+        }
+    }
+
+    private <T> T mutate(Supplier<T> operation) {
+
+        return repository.mutate(() -> {
+            T result = operation.get();
+            if (TransactionSynchronizationManager.isSynchronizationActive()
+                    && TransactionSynchronizationManager.getSynchronizations().stream()
+                            .noneMatch(sync ->
+                                    sync instanceof PublishAliases publication && publication.owner() == this)) {
+                TransactionSynchronizationManager.registerSynchronization(new PublishAliases());
+            }
+
+            return result;
+        });
+    }
+
+    private final class PublishAliases implements TransactionSynchronization {
+        private long revision;
+        private AliasSnapshot snapshot;
+
+        private ProjectAliasService owner() {
+
+            return ProjectAliasService.this;
+        }
+
+        @Override
+        public void beforeCommit(boolean readOnly) {
+            // Read once after all mutations, including any savepoint rollbacks.
+            revision = repository.revision();
+            snapshot = new AliasSnapshot(repository.findAll());
+        }
+
+        @Override
+        public void afterCommit() {
+            cacheCommittedSnapshot(revision, System.nanoTime(), snapshot);
         }
     }
 
@@ -147,7 +187,7 @@ public class ProjectAliasService implements ProjectScopeOperations {
         rejectProtected(aliasKey);
         rejectProtected(requestedCanonical);
 
-        return repository.mutate(() -> putLocked(aliasKey, requestedCanonical));
+        return mutate(() -> putLocked(aliasKey, requestedCanonical));
     }
 
     private ProjectAlias putLocked(String aliasKey, String requestedCanonical) {
@@ -173,7 +213,7 @@ public class ProjectAliasService implements ProjectScopeOperations {
 
     public void delete(String aliasKey) {
         String normalized = requiredScope(aliasKey, "Alias key");
-        repository.mutate(() -> {
+        mutate(() -> {
             ProjectAlias existing = repository
                     .findByAliasKey(normalized)
                     .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Unknown project alias: " + normalized));
@@ -260,7 +300,7 @@ public class ProjectAliasService implements ProjectScopeOperations {
 
             return;
         }
-        repository.mutate(() -> {
+        mutate(() -> {
             AliasSnapshot graph = new AliasSnapshot(repository.findAll());
             if (aliasKey.equals(graph.resolve(canonicalKey))) {
                 LOGGER.warn(
