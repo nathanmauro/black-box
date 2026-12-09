@@ -150,17 +150,38 @@ for (const width of [1440, 390]) {
     await expect(exact("echo timed-zero")).toHaveAccessibleDescription("Recorded duration 0 ms");
     await expect(exact("echo outlier")).toHaveAccessibleDescription("Recorded duration 50 h");
     await expect(exact("echo missing")).toHaveAccessibleDescription("");
+    const distribution = page.locator(".command-distribution");
+    const disclosure = distribution.locator("summary");
+
+    await expect(disclosure).toBeVisible();
+    await expect(distribution.locator(".duration-bars span")).toHaveCount(56);
+    await disclosure.focus();
+    await page.keyboard.press("Enter");
+    const counts = distribution.getByRole("table");
+
+    await expect(counts.getByRole("row")).toHaveCount(4);
+
+    for (const range of ["0 ms", "2.45 s", "50 h"]) {
+      await expect(counts.getByRole("row", { name: range + " 1", exact: true })).toBeVisible();
+    }
+
+    await page.keyboard.press("Space");
+    await expect(counts).toHaveCount(0);
     const search = page.getByRole("searchbox", { name: "Find in session" });
 
     await search.fill("timed-zero");
     await expect(summary).toHaveText(/0 ms total recorded time.*1 of 1 matching command timed/);
+    await expect(distribution).toHaveCount(0);
     await search.fill("missing");
     await expect(summary).toHaveText("No recorded durations for 1 matching command.");
+    await expect(distribution).toHaveCount(0);
     await search.press("Escape");
     await expect(summary).toContainText("3 of 5 loaded commands timed");
     await capture("PostToolUse", "echo pending", { tool_use_id: "last", duration_ms: 12 });
     await expect(summary).toContainText("4 of 5 loaded commands timed");
     await expect(exact("echo pending")).toHaveAccessibleDescription("Recorded duration 12 ms");
+    await disclosure.click();
+    await expect(counts.getByRole("row", { name: "12 ms 1", exact: true })).toBeVisible();
     await expect(page.locator(".command-row")).toHaveCount(5);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),

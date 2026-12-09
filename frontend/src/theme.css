@@ -1768,6 +1768,56 @@ a {
 .command-time-summary strong {
   color: var(--text);
 }
+.command-distribution {
+  padding: 4px 16px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font: 11px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.command-distribution summary {
+  width: fit-content;
+  max-width: 100%;
+  cursor: pointer;
+}
+.duration-bars {
+  display: inline-grid;
+  grid-template-columns: repeat(56, minmax(0, 1fr));
+  align-items: end;
+  width: clamp(76px, 20vw, 144px);
+  height: 18px;
+  margin: 0 8px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+.duration-bars span {
+  background: var(--accent);
+}
+.duration-axis {
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.duration-counts {
+  max-height: min(24vh, 12rem);
+  overflow: auto;
+  margin: 6px 0;
+}
+.duration-counts table {
+  border-collapse: collapse;
+}
+.duration-counts caption {
+  color: var(--text-dim);
+  text-align: start;
+}
+.duration-counts th,
+.duration-counts td {
+  padding: 3px 8px 3px 0;
+  text-align: start;
+}
+.duration-counts td:last-child,
+.duration-counts th:last-child {
+  text-align: end;
+}
 .command-details {
   grid-column: 1 / -1;
   padding: 4px 8px 10px 26px;

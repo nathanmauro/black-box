@@ -57,7 +57,11 @@ async function metrics(page: Page, position: string) {
     const nodes = await page.evaluate(() => {
       const walker = document.createTreeWalker(document, NodeFilter.SHOW_ALL);
       let count = 1;
-      while (walker.nextNode()) count++;
+
+      while (walker.nextNode()) {
+        count++;
+      }
+
       return count;
     });
 
@@ -77,13 +81,18 @@ async function topRow(page: Page) {
     const row = [...pane.querySelectorAll(".event-flow-row")].find(
       (el) => el.getBoundingClientRect().bottom > top + 2,
     );
-    if (!row) throw new Error("No visible transcript row");
+
+    if (!row) {
+      throw new Error("No visible transcript row");
+    }
+
     return { id: row.id, y: row.getBoundingClientRect().top - top };
   });
 }
 
 async function expectReadingPosition(page: Page, anchor: { id: string; y: number }) {
   const row = page.locator("#" + anchor.id);
+
   await expect(row).toBeInViewport();
   await expect
     .poll(() =>
@@ -108,9 +117,11 @@ for (const width of [1440, 390]) {
     test.setTimeout(150_000);
     await page.setViewportSize({ width, height: 900 });
     const session = seedSession();
+
     await page.goto(`/?view=browse&session=${session}&project=`);
     const loadOlder = page.getByRole("button", { name: "Load older events" });
     const pane = page.locator(".timeline-pane");
+
     await expect(loadOlder).toBeVisible();
     await expect(pane.locator(".event-flow-row").first()).toBeVisible();
     await pane.focus();
@@ -125,25 +136,34 @@ for (const width of [1440, 390]) {
     ]);
     await expect.poll(() => pane.evaluate((el) => el.scrollTop)).toBeGreaterThan(100);
     const anchor = await topRow(page);
+
     for (let count = 0; await loadOlder.count(); count++) {
       expect(count).toBeLessThan(330);
       const response = page.waitForResponse(
         (r) =>
           r.url().includes(`/api/sessions/${session}/transcript?`) && r.url().includes("before="),
       );
+
       await loadOlder.click();
       expect((await response).ok()).toBeTruthy();
       await expect(page.getByRole("button", { name: "Loading older…" })).toHaveCount(0);
+
       if (count === 0) {
         await expect.poll(async () => (await topRow(page)).id).toBe(anchor.id);
         expect(Math.abs((await topRow(page)).y - anchor.y)).toBeLessThan(5);
       }
-      if (count === 9) await metrics(page, `${width}px after ten older pages`);
+
+      if (count === 9) {
+        await metrics(page, `${width}px after ten older pages`);
+      }
     }
+
     const outline = page.getByRole("navigation", { name: "Conversation outline" });
+
     await expect(outline).toContainText("4,000");
     const row = (n: number) => pane.locator(`#event-${session}-${String(n).padStart(5, "0")}`);
     const link = outline.locator("a[tabindex='0']");
+
     await link.focus();
     await page.keyboard.press("Home");
     await page.keyboard.press("Enter");
@@ -171,12 +191,14 @@ for (const width of [1440, 390]) {
         text: "A new tail after pagination",
       },
     });
+
     expect(appended.ok()).toBeTruthy();
     await expect(pane.getByText("A new tail after pagination")).toBeInViewport();
     await expect(outline).toContainText("4,000");
     await metrics(page, `${width}px live tail`);
     const savedTurn = await topRow(page);
     const search = page.locator("#session-transcript-search");
+
     await search.fill('"Prompt number 8001"');
     await expect(row(8001)).toBeInViewport();
     await page.getByRole("button", { name: "Clear transcript search" }).click();
@@ -184,6 +206,7 @@ for (const width of [1440, 390]) {
     await expect(loadOlder).toHaveCount(0);
     await expectReadingPosition(page, savedTurn);
     const modes = page.getByRole("group", { name: "Transcript view" });
+
     await modes.getByRole("button", { name: "Commands" }).click();
     await expect(pane.locator(".virtual-reader-row").first()).toBeVisible();
     await pane.focus();
@@ -194,13 +217,26 @@ for (const width of [1440, 390]) {
     await pane.focus();
     await page.keyboard.press("End");
     const last = pane.getByRole("button", { name: "echo command-16000", exact: true });
+
     await expect(last).toBeInViewport();
     await last.click();
     await expect(pane.getByLabel("Output tail")).toHaveText("Output number 16000");
     await expect(page.getByRole("group", { name: "Command timing" })).toContainText(
       "4,000 of 8,000 loaded commands timed",
     );
-    await metrics(page, `${width}px 8,000 commands`);
+    const distribution = page.locator(".command-distribution");
+
+    await distribution.locator("summary").click();
+    const counts = distribution.getByRole("table").locator("tbody tr td:last-child");
+
+    await expect.poll(() => counts.count()).toBeGreaterThan(1);
+    const timed = (await counts.allTextContents()).reduce(
+      (total, count) => total + Number(count.replaceAll(",", "")),
+      0,
+    );
+
+    expect(timed).toBe(4_000);
+    await metrics(page, `${width}px 8,000 commands with timing distribution`);
     await modes.getByRole("button", { name: "Turns" }).click();
     await expectReadingPosition(page, savedTurn);
   });
@@ -214,17 +250,22 @@ for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
     const session = seedSession();
     const targetId = session + "-15997";
+
     await page.goto("/?view=browse&session=" + session + "&event=" + targetId + "&project=");
     const pane = page.locator(".timeline-pane");
     const target = pane.locator("#event-" + targetId);
+
     await expect(target).toBeInViewport();
     const loadOlder = page.getByRole("button", { name: "Load older events" });
+
     await loadOlder.click();
     await expect(page.getByRole("button", { name: "Loading older…" })).toHaveCount(0);
     const firstTurn = page.getByRole("link", { name: "Turn 1: Prompt number 15901" });
+
     await firstTurn.focus();
     await page.keyboard.press("Enter");
     const initial = pane.locator("#event-" + session + "-15901");
+
     await expect(initial).toBeInViewport();
     await expect(target).not.toBeInViewport();
     const anchor = await topRow(page);
@@ -241,6 +282,7 @@ for (const width of [1440, 390]) {
         text: "A live update while reading away from a deep link",
       },
     });
+
     expect(append.ok()).toBeTruthy();
     expect((await response).ok()).toBeTruthy();
     // Let the server response render and the virtualizer finish its scheduled scroll.

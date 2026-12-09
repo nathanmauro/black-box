@@ -20,6 +20,8 @@ select the next and previous match. Clearing the search restores your place in t
 Switch to **Commands** to see shell executions on the loaded pages. The timing summary adds the
 recorded `duration_ms` from tool completions in the current list. Search narrows the total to
 matching commands. The coverage count includes explicit zeroes and excludes missing durations.
+When the recorded timings vary, expand **Duration distribution** to see the observed range and
+command count in each occupied bar. Positive durations use a logarithmic scale. Zero has its own bar.
 Overlapping commands each contribute their recorded duration to the sum. An identified tool call
 and its matching completion share one row. Open a command to see up to twelve final output
 lines and its recorded exit code. Expanded commands stay open across searches and live updates.
