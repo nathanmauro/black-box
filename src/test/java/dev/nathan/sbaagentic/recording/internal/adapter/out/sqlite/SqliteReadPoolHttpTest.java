@@ -84,6 +84,50 @@ class SqliteReadPoolHttpTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "/api/sessions/{parent}/links",
+                "/api/session-links/child-counts?ids={parent}",
+                "/api/dag?sessionId={parent}"
+            })
+    void sessionLineageCanBeReadWhileTheWriterIsBusy(String endpoint) throws Exception {
+        String parent = captureSession("lineage-read-parent-" + endpoint.hashCode());
+        String child = captureSession("lineage-read-child-" + endpoint.hashCode());
+        var link = Map.of("parentSessionId", parent, "childSessionId", child, "linkType", "spawned");
+        assertThat(http.postForEntity("/api/session-links", link, JsonNode.class)
+                        .getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+        String path = endpoint.replace("{parent}", parent);
+        JsonNode expected = http.getForObject(path, JsonNode.class);
+        if (endpoint.contains("child-counts")) {
+            assertThat(expected.path(parent).asInt()).isOne();
+        } else {
+            assertThat(expected.toString()).contains(child);
+        }
+        try (var heldWriter =
+                app.getBean("sqliteWriter", HikariDataSource.class).getConnection()) {
+            var response = http.getForEntity(path, JsonNode.class);
+            assertThat(response.getStatusCode()).as(endpoint).isEqualTo(HttpStatus.OK);
+            assertThat(response.getBody()).isEqualTo(expected);
+        }
+    }
+
+    private String captureSession(String clientId) {
+        var capture = http.postForObject(
+                "/api/events",
+                Map.of(
+                        "source", "manual",
+                        "clientSessionId", clientId,
+                        "eventType", "Observation",
+                        "text", "Lineage reader fixture"),
+                JsonNode.class);
+        String session = capture.path("sessionId").asText();
+        assertThat(session).isNotBlank();
+
+        return session;
+    }
+
     @Test
     void summaryAndTranscriptLookupsShareTheReadPool() throws Exception {
         String client = "catalog-transcript-owner";
