@@ -106,7 +106,8 @@ public class ProjectAliasService implements ProjectScopeOperations {
 
     private AliasSnapshot currentSnapshot() {
         // A caller's transaction may see its own writes or an older database snapshot.
-        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()
+                && !TransactionSynchronizationManager.isCurrentTransactionReadOnly()) {
 
             return new AliasSnapshot(repository.findAll());
         }
@@ -118,11 +119,18 @@ public class ProjectAliasService implements ProjectScopeOperations {
             return current.snapshot();
         }
         // A writer can commit between the two reads. A newer graph tagged with the older revision
-        // is harmless: the next revision check reloads it. Never publish transaction-local graphs.
+        // is harmless: the next revision check reloads it. An old read snapshot can reuse a cache hit
+        // for its own revision but must never replace a newer one.
         AliasSnapshot snapshot = new AliasSnapshot(repository.findAll());
-        cachedAliases = new CachedAliases(revision, now, snapshot);
+        cacheCommittedSnapshot(revision, now, snapshot);
 
         return snapshot;
+    }
+
+    private synchronized void cacheCommittedSnapshot(long revision, long now, AliasSnapshot snapshot) {
+        if (cachedAliases == null || cachedAliases.revision() <= revision) {
+            cachedAliases = new CachedAliases(revision, now, snapshot);
+        }
     }
 
     public ProjectAlias put(ProjectAliasRequest request) {

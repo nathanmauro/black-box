@@ -14,9 +14,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.DependsOn;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 /** SELECT-only reads for continuity diagnostics and the braid-graph export. */
 @Repository
+@Transactional(readOnly = true)
 @DependsOn("meldSchemaMigration")
 public class ContinuityRepository implements ContinuityStore {
 

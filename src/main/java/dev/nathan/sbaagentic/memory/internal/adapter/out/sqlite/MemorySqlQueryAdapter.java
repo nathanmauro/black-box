@@ -20,9 +20,11 @@ import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Read-only SQLite projections over the recording-owned event tables. */
 @Repository
+@Transactional(readOnly = true)
 public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventReader, IdeaEventReader {
 
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};

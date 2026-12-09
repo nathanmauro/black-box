@@ -104,6 +104,31 @@ class ProjectAliasIntegrationTest {
     }
 
     @Test
+    void readSnapshotSeesItsOwnRevisionAfterAnotherThreadCommits() throws Exception {
+        String alias = "/fixture/alias-" + uniqueKey();
+        String root = "/fixture/root-" + uniqueKey();
+        ProjectAliasSnapshot initial = projectAliasService.snapshot();
+        TransactionTemplate read = new TransactionTemplate(transactions);
+        read.setReadOnly(true);
+        try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            read.executeWithoutResult(status -> {
+                assertThat(projectAliasService.snapshot()).isSameAs(initial);
+                try {
+                    executor.submit(() -> {
+                                projectAliasService.put(new ProjectAliasRequest(alias, root));
+                                assertThat(projectAliasService.resolve(alias)).isEqualTo(root);
+                            })
+                            .get(5, TimeUnit.SECONDS);
+                } catch (Exception ex) {
+                    throw new AssertionError(ex);
+                }
+                assertThat(projectAliasService.resolve(alias)).isEqualTo(alias);
+            });
+        }
+        assertThat(projectAliasService.resolve(alias)).isEqualTo(root);
+    }
+
+    @Test
     void groupsCountsAndScopesWhileLegacyAliasUrlsRemainValid() throws Exception {
         String key = uniqueKey();
         String primary = "/tmp/primary-" + key;

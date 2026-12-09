@@ -499,12 +499,14 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
                 + SqlInstant.column("last_seen_at", postgres).indexColumns() + ")");
     }
 
+    @Transactional(readOnly = true)
     public List<AgentSession> recentSessions(int limit) {
 
         return recentSessions(limit, false);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<AgentSession> recentSessions(int limit, boolean includeChildren, boolean humanOnly) {
         // Parents-only is the default view everywhere (REST list, MCP recentSessions, CLI):
         // spawned_by children surface through their parent's links, not the flat rail.
@@ -611,6 +613,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public EventFeedResponse feedForSession(
             String sessionId, String query, String before, int limit, boolean humanOnly) {
 
@@ -690,6 +693,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public EventFeedResponse feed(
             String query,
             boolean meaningfulOnly,
@@ -773,6 +777,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
      * the corpus would blow the latency budget — and reports the degradation instead of a number.
      */
     @Override
+    @Transactional(readOnly = true)
     public EventFacetCounts facetCounts(
             String query, boolean meaningfulOnly, List<String> projectScopes, boolean humanOnly) {
         EventQuery facets = EventQuery.parse(query);
@@ -1122,6 +1127,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
         return new StorageStats(sessions == null ? 0 : sessions, events == null ? 0 : events);
     }
 
+    @Transactional(readOnly = true)
     public DashboardStats dashboardStats() {
         StorageStats totals = stats();
 

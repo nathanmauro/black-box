@@ -169,6 +169,7 @@ spring:
       # where the lock is first requested: a transaction that has already read fails at once with
       # SQLITE_BUSY. The application's transaction manager (SqliteTransactionManager) therefore
       # begins read-write transactions IMMEDIATE, so they wait; read-only ones stay deferred.
+      # Reader pool size. SQLite uses a separate one-connection writer pool.
       maximum-pool-size: 4
       # xerial applies driver properties whenever Hikari creates a physical connection. SQLite's
       # connection-local settings need to be applied to every physical connection.

@@ -36,8 +36,10 @@ import org.springframework.context.annotation.DependsOn;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
+@Transactional(readOnly = true)
 @DependsOn("meldSchemaMigration")
 public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore, BraidReader {
 
@@ -537,6 +539,7 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                         dialect.sortableInstant("e.observed_at"));
     }
 
+    @Transactional
     public void insertSavedMeld(
             String id,
             String canonicalKey,
