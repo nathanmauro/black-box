@@ -15,6 +15,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.ApplicationContext;
+import org.springframework.context.ApplicationContextAware;
+import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -50,7 +53,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * renumber its implicit rowids and silently remap every FTS hit.
  */
 @Repository
-public class EventFtsIndex implements FullTextIndexInspector {
+public class EventFtsIndex implements FullTextIndexInspector, ApplicationContextAware {
 
     private static final Logger log = LoggerFactory.getLogger(EventFtsIndex.class);
 
@@ -64,6 +67,8 @@ public class EventFtsIndex implements FullTextIndexInspector {
     private final TransactionOperations writes;
     private volatile boolean available;
     private volatile boolean backfillComplete;
+    private volatile boolean stopping;
+    private ApplicationContext owningContext;
 
     public EventFtsIndex(JdbcTemplate jdbcTemplate, Clock clock) {
         this(
@@ -216,12 +221,25 @@ public class EventFtsIndex implements FullTextIndexInspector {
     /** Kicks the chunked backfill off the request path once the application is up. */
     @EventListener(ApplicationReadyEvent.class)
     public void startBackgroundBackfill() {
-        if (!available || backfillComplete) {
+        if (!available || backfillComplete || stopping) {
             return;
         }
         Thread worker = new Thread(this::runBackfillSafely, "event-fts-backfill");
         worker.setDaemon(true);
         worker.start();
+    }
+
+    @Override
+    public void setApplicationContext(ApplicationContext context) {
+        owningContext = context;
+    }
+
+    @EventListener
+    public void stopBackgroundBackfill(ContextClosedEvent closed) {
+        // Child contexts also publish to their parents. Only this recorder's close stops its pump.
+        if (closed.getApplicationContext() == owningContext) {
+            stopping = true;
+        }
     }
 
     /**
@@ -231,11 +249,11 @@ public class EventFtsIndex implements FullTextIndexInspector {
      * never touched here.
      */
     public synchronized void runBackfill() {
-        if (!available) {
+        if (!available || stopping) {
             return;
         }
         backfillComplete = false;
-        while (Boolean.TRUE.equals(writes.execute(status -> writeNextBatch()))) {
+        while (!stopping && Boolean.TRUE.equals(writes.execute(status -> !stopping && writeNextBatch()))) {
             // Give queued captures a chance to acquire the writer before the pump borrows it again.
             LockSupport.parkNanos(this, INTER_BATCH_PAUSE_NANOS);
         }
@@ -300,7 +318,7 @@ public class EventFtsIndex implements FullTextIndexInspector {
      * the previous complete index or the bounded work required to rebuild it.
      */
     public synchronized void rebuild() {
-        if (!available) {
+        if (!available || stopping) {
             return;
         }
         backfillComplete = false;
@@ -340,7 +358,11 @@ public class EventFtsIndex implements FullTextIndexInspector {
     private void runBackfillSafely() {
         try {
             runBackfill();
-            log.info("FTS5 backfill complete");
+            if (backfillComplete) {
+                log.info("FTS5 backfill complete");
+            } else if (stopping) {
+                log.info("FTS5 backfill paused at its committed checkpoint");
+            }
         } catch (RuntimeException ex) {
             log.warn("FTS5 backfill failed; free-text search stays on the LIKE fallback: {}", ex.getMessage());
         }

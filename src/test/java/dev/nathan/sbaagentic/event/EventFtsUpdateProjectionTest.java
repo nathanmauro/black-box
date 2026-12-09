@@ -9,13 +9,16 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
 
 class EventFtsUpdateProjectionTest {
@@ -137,6 +140,86 @@ class EventFtsUpdateProjectionTest {
         assertThat(batches.stream().mapToInt(Integer::intValue).sum()).isEqualTo(1031);
         assertThat(matches("searchablefixture")).hasSize(1030);
         assertThat(index.ready()).isTrue();
+    }
+
+    @Test
+    void closingTheOwningContextBetweenBatchesLeavesTheCommittedCheckpointForRestart() {
+        jdbc.execute("""
+                WITH RECURSIVE fixture(n) AS (VALUES(1) UNION ALL SELECT n + 1 FROM fixture WHERE n < 1100)
+                INSERT INTO agent_events(id,text) SELECT 'old-' || n, 'resumablefixture' FROM fixture
+                """);
+        try (var context = new AnnotationConfigApplicationContext()) {
+            AtomicBoolean watch = new AtomicBoolean();
+            var writes = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource())) {
+                @Override
+                public <T> T execute(TransactionCallback<T> action) {
+                    T result = super.execute(action);
+                    if (watch.get()
+                            && jdbc.queryForObject("SELECT last_rowid FROM search_index_state", Integer.class) > 0) {
+                        context.close();
+                    }
+
+                    return result;
+                }
+            };
+            context.registerBean(
+                    EventFtsIndex.class, () -> new EventFtsIndex(jdbc, Clock.systemUTC(), "sqlite", writes));
+            context.refresh();
+            EventFtsIndex running = context.getBean(EventFtsIndex.class);
+            try (var child = new AnnotationConfigApplicationContext()) {
+                child.setParent(context);
+                child.refresh();
+            }
+            watch.set(true);
+            running.rebuild();
+            assertThat(context.isActive()).isFalse();
+            assertThat(running.ready()).isFalse();
+            running.runBackfill();
+            running.rebuild();
+            assertThat(jdbc.queryForObject("SELECT last_rowid FROM search_index_state", Integer.class))
+                    .isEqualTo(512);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM event_fts", Integer.class))
+                    .isEqualTo(512);
+        }
+        var restarted = new EventFtsIndex(jdbc, Clock.systemUTC());
+        restarted.ensureFtsSchema();
+        restarted.runBackfill();
+        assertThat(restarted.ready()).isTrue();
+        assertThat(matches("resumablefixture")).hasSize(1100);
+    }
+
+    @Test
+    void shutdownWhileAcquiringTheWriterSkipsThePendingBatch() {
+        try (var context = new AnnotationConfigApplicationContext()) {
+            AtomicBoolean closeOnAcquire = new AtomicBoolean();
+            var writes = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource())) {
+                @Override
+                public <T> T execute(TransactionCallback<T> action) {
+                    return super.execute(status -> {
+                        if (closeOnAcquire.compareAndSet(true, false)) {
+                            context.close();
+                        }
+
+                        return action.doInTransaction(status);
+                    });
+                }
+            };
+            context.registerBean(
+                    EventFtsIndex.class, () -> new EventFtsIndex(jdbc, Clock.systemUTC(), "sqlite", writes));
+            context.refresh();
+            var running = context.getBean(EventFtsIndex.class);
+            jdbc.execute("INSERT INTO event_fts(event_fts) VALUES('delete-all')");
+            jdbc.update("UPDATE search_index_state SET last_rowid=0, target_rowid=1, complete=0");
+            closeOnAcquire.set(true);
+
+            running.runBackfill();
+
+            assertThat(context.isActive()).isFalse();
+            assertThat(jdbc.queryForObject("SELECT last_rowid FROM search_index_state", Integer.class))
+                    .isZero();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM event_fts", Integer.class))
+                    .isZero();
+        }
     }
 
     @Test
