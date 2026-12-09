@@ -841,8 +841,8 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
             // group-bys plus the total can share one scan (the meaningful predicate makes each
             // scan ~250ms on the live corpus — paying it once instead of four times matters).
             // With includes set, drop-own-field makes the predicates genuinely differ per field.
-            if (!postgres && !humanOnly && (!meaningfulOnly || facets.includeAll()) && facets.matchesAllRows()) {
-                return wholeCorpusCounts();
+            if (!postgres && !humanOnly && facets.matchesAllRows()) {
+                return wholeCorpusCounts(meaningfulOnly && !facets.includeAll());
             }
             if (!hasCountedIncludes(facets)) {
                 return onePassCounts(facets, meaningfulOnly, humanOnly, projectScopes);
@@ -889,7 +889,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     }
 
     /** The existing source/kind, tool and session indexes cover a count of all events. */
-    private EventFacetCounts wholeCorpusCounts() {
+    private EventFacetCounts wholeCorpusCounts(boolean meaningfulOnly) {
         String sql = """
             WITH types AS MATERIALIZED (
                 SELECT source, event_type, COUNT(*) AS cnt FROM agent_events GROUP BY source, event_type
@@ -907,6 +907,21 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
               JOIN agent_sessions s ON s.id = t.session_id
              GROUP BY 2
             """.formatted(SESSION_CANONICAL_CWD_SQL);
+
+        if (meaningfulOnly) {
+            // Tool events always qualify. Subtract the smaller no-tool remainder before ranking
+            // so that exclusions can promote a formerly 26th value into the returned top 25.
+            String excluded = """
+                SELECT e.source, e.event_type, e.tool_name, e.session_id FROM agent_events e
+                 WHERE e.tool_name IS NULL AND NOT
+                """ + MEANINGFUL_EVENT_PREDICATE;
+            sql = """
+                WITH corpus AS (%s), excluded AS (%s)
+                SELECT c.field, c.value, c.cnt - COALESCE(x.cnt, 0) AS cnt
+                  FROM corpus c LEFT JOIN excluded x ON c.field = x.field AND c.value = x.value
+                 WHERE c.field = 'total' OR c.cnt > COALESCE(x.cnt, 0)
+                """.formatted(sql, groupedFacetCounts(excluded));
+        }
 
         return readFacetCounts(sql, List.of());
     }
@@ -927,7 +942,11 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
         appendSessionsJoinIfNeeded(matched, facets, null);
         matched.append(" WHERE 1=1\n");
         appendQueryPredicates(matched, args, facets, meaningfulOnly, humanOnly, projectScopes, null, true);
-        String sql = """
+        return readFacetCounts(groupedFacetCounts(matched), args);
+    }
+
+    private static String groupedFacetCounts(CharSequence matched) {
+        return """
             WITH matched AS MATERIALIZED (
             %s)
             SELECT 'total' AS field, '' AS value, COUNT(*) AS cnt FROM matched
@@ -943,8 +962,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
               JOIN agent_sessions s ON s.id = t.session_id
              GROUP BY 2
             """.formatted(matched, SESSION_CANONICAL_CWD_SQL);
-
-        return readFacetCounts(sql, args);
     }
 
     private EventFacetCounts readFacetCounts(String sql, List<Object> args) {

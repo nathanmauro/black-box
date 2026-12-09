@@ -158,6 +158,23 @@ class EventFacetCountsTest {
     }
 
     @Test
+    void meaningfulWholeCorpusRanksAfterExcludingNoToolRows() {
+        String key = uniqueKey("ranking");
+        String noisy = key + "-noisy";
+        Instant time = Instant.parse("2026-07-01T12:00:00Z");
+        for (int i = 0; i < 28; i++) {
+            seed(key, key + "-source-" + i, key + "-tool-" + i, "PostToolUse", "/fixture/" + key, "Read", time);
+            seedUserPrompt(key, noisy, key + "-noise", "/fixture/" + key + "-noise", time);
+        }
+        var all = repository.facetCounts(null, false);
+        assertThat(all.fields().source()).extracting(EventFacetCounts.ValueCount::value).contains(noisy);
+        var meaningful = repository.facetCounts(null, true);
+        var reference = repository.facetCounts("since:1970-01-01", true);
+        assertThat(meaningful).isEqualTo(reference);
+        assertThat(meaningful.fields().source()).extracting(EventFacetCounts.ValueCount::value).doesNotContain(noisy);
+    }
+
+    @Test
     void isAllInQueryBeatsMeaningfulTrueExactlyLikeTheFeed() {
         String key = uniqueKey("isall");
         seed(key, "codex-" + key, key + "-a", "Decision", "/tmp/" + key, null, Instant.parse("2026-07-01T12:00:00Z"));
