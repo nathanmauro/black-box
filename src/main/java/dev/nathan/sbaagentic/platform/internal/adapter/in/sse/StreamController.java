@@ -1,6 +1,6 @@
 package dev.nathan.sbaagentic.platform.internal.adapter.in.sse;
 
-import dev.nathan.sbaagentic.platform.internal.adapter.out.sqlite.StreamReplayRepository;
+import dev.nathan.sbaagentic.platform.internal.application.port.StreamReplay;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import java.time.Clock;
@@ -27,18 +27,15 @@ public class StreamController {
 
     private final EventBroadcaster broadcaster;
     private final Clock clock;
-    private final StreamReplayRepository replayRepository;
+    private final StreamReplay replay;
     private final StreamPayloadFactory payloadFactory;
 
     @Autowired
     public StreamController(
-            EventBroadcaster broadcaster,
-            Clock clock,
-            StreamReplayRepository replayRepository,
-            StreamPayloadFactory payloadFactory) {
+            EventBroadcaster broadcaster, Clock clock, StreamReplay replay, StreamPayloadFactory payloadFactory) {
         this.broadcaster = broadcaster;
         this.clock = clock;
-        this.replayRepository = replayRepository;
+        this.replay = replay;
         this.payloadFactory = payloadFactory;
     }
 
@@ -58,7 +55,7 @@ public class StreamController {
         // Logout can race between filter authentication and controller invocation. A missing
         // cookie session must not turn that authenticated request into unlimited local access.
         BooleanSupplier authorized = () -> (!requiresSession || session != null) && sessionStillActive(session);
-        if (replayRepository == null)
+        if (replay == null)
 
             return broadcaster.register(authorized);
 
@@ -72,10 +69,10 @@ public class StreamController {
             }
         }
         Instant sinceFilter = filter;
-        var start = replayRepository.start(lastEventId, sinceFilter);
+        var start = replay.start(lastEventId, sinceFilter);
 
         return broadcaster.register(authorized, start.cursor(), start.reset(), cursor -> {
-            var page = replayRepository.page(cursor, sinceFilter, EventBroadcaster.REPLAY_LIMIT);
+            var page = replay.page(cursor, sinceFilter, EventBroadcaster.REPLAY_LIMIT);
 
             return new EventBroadcaster.Page(
                     page.entries().stream()
