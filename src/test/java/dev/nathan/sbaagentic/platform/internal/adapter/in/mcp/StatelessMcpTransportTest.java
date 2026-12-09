@@ -12,8 +12,10 @@ import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -119,32 +121,98 @@ class StatelessMcpTransportTest {
         assertThat(post(app, "*/*", list).statusCode()).isEqualTo(400);
     }
 
-    private ServletWebServerApplicationContext start() {
-        var app = (ServletWebServerApplicationContext) new SpringApplicationBuilder(SbaAgenticApplication.class)
-                .run(
-                        "--spring.config.location=classpath:/application.yml",
-                        "--spring.profiles.active=default",
-                        "--spring.datasource.url=jdbc:sqlite:" + directory.resolve("stateless.db"),
-                        "--server.address=127.0.0.1",
-                        "--server.port=0",
-                        "--sba.auth.enabled=false",
-                        "--sba.editor.enabled=false",
-                        "--sba.local-ai.enabled=false",
-                        "--sba.summary.backend=local",
-                        "--sba.elasticsearch.enabled=false",
-                        "--sba.memory.embedding.enabled=false",
-                        "--sba.ask.embedding-enabled=false",
-                        "--sba.judge.enabled=false",
-                        "--sba.exports.targets[0].enabled=false",
-                        "--spring.main.banner-mode=off",
-                        "--logging.level.root=WARN");
+    @Test
+    void compactCatalogRegistersOnlyTheNineSelectedOriginalBindings() throws Exception {
+        var full = start();
+        var fullDefinitions = definitions(full);
+        assertThat(fullDefinitions).hasSize(16);
+        full.close();
+
+        var compact = start("--sba.mcp.compact-catalog=true");
+        var selected = definitions(compact);
+        var expected = Set.of(
+                "captureDecision",
+                "captureHandoff",
+                "captureObservation",
+                "setBroadcast",
+                "clearBroadcast",
+                "listBroadcasts",
+                "recallContext",
+                "recentSessions",
+                "searchContext");
+        assertThat(selected.keySet()).isEqualTo(expected);
+        expected.forEach(name -> assertThat(selected.get(name)).isEqualTo(fullDefinitions.get(name)));
+        for (String hidden : fullDefinitions.keySet()) {
+            if (!expected.contains(hidden)) {
+                var response = post(
+                        compact, CLIENT_ACCEPT, rpc(2, "tools/call", Map.of("name", hidden, "arguments", Map.of())));
+                JsonNode error = json.readTree(response.body()).required("error");
+                assertThat(error.path("code").asInt()).isEqualTo(-32602);
+                assertThat(error.path("data").asText()).contains("Tool not found: " + hidden);
+            }
+        }
+        var set = call(
+                compact,
+                "setBroadcast",
+                Map.of(
+                        "source",
+                        "manual",
+                        "clientSessionId",
+                        "fixture",
+                        "repo",
+                        "/repos/fixture",
+                        "key",
+                        "compact",
+                        "message",
+                        "Catalog fixture",
+                        "kind",
+                        "invariant"));
+        assertThat(set.path("isError").asBoolean()).isFalse();
+        var listed = call(compact, "listBroadcasts", Map.of("project", "/repos/fixture"));
+        assertThat(listed.path("content").path(0).path("text").asText()).contains("Catalog fixture");
+    }
+
+    private Map<String, JsonNode> definitions(ServletWebServerApplicationContext app) throws Exception {
+        var response = post(app, CLIENT_ACCEPT, rpc(1, "tools/list", Map.of()));
+        assertThat(response.statusCode()).isEqualTo(200);
+        var definitions = new LinkedHashMap<String, JsonNode>();
+        json.readTree(response.body())
+                .required("result")
+                .required("tools")
+                .forEach(
+                        tool -> assertThat(definitions.put(tool.required("name").asText(), tool))
+                                .isNull());
+
+        return definitions;
+    }
+
+    private ServletWebServerApplicationContext start(String... overrides) {
+        var options = new ArrayList<>(List.of(
+                "--spring.config.location=classpath:/application.yml",
+                "--spring.profiles.active=default",
+                "--spring.datasource.url=jdbc:sqlite:" + directory.resolve("stateless.db"),
+                "--server.address=127.0.0.1",
+                "--server.port=0",
+                "--sba.auth.enabled=false",
+                "--sba.editor.enabled=false",
+                "--sba.local-ai.enabled=false",
+                "--sba.summary.backend=local",
+                "--sba.elasticsearch.enabled=false",
+                "--sba.memory.embedding.enabled=false",
+                "--sba.ask.embedding-enabled=false",
+                "--sba.judge.enabled=false",
+                "--sba.exports.targets[0].enabled=false",
+                "--spring.main.banner-mode=off",
+                "--logging.level.root=WARN"));
+        options.addAll(List.of(overrides));
+        var app = (ServletWebServerApplicationContext)
+                new SpringApplicationBuilder(SbaAgenticApplication.class).run(options.toArray(String[]::new));
         started.add(app);
 
         return app;
     }
 
     private static String base(ServletWebServerApplicationContext app) {
-
         return "http://127.0.0.1:" + app.getWebServer().getPort();
     }
 
@@ -185,7 +253,6 @@ class StatelessMcpTransportTest {
     }
 
     private static Map<String, Object> initializeRequest() {
-
         return rpc(
                 0,
                 "initialize",
@@ -196,7 +263,6 @@ class StatelessMcpTransportTest {
     }
 
     private static Map<String, Object> rpc(int id, String method, Map<String, Object> params) {
-
         return Map.of("jsonrpc", "2.0", "id", id, "method", method, "params", params);
     }
 }

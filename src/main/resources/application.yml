@@ -65,6 +65,8 @@ management:
         enabled: true
 
 sba:
+  mcp:
+    compact-catalog: ${SBA_MCP_COMPACT_CATALOG:false}
   storage:
     # Explicit, irreversible retirement of dormant board rows after a database backup.
     retire-workflow: ${SBA_RETIRE_WORKFLOW:false}
