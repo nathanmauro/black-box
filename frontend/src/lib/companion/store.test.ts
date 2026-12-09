@@ -53,49 +53,65 @@ function fakeLive() {
     events: () => [],
     onReset: (callback) => {
       resetListeners.add(callback);
+
       return () => resetListeners.delete(callback);
     },
     onEventAppended: (callback) => {
       eventListeners.add(callback);
+
       return () => eventListeners.delete(callback);
     },
     onSessionUpdated: (callback) => {
       sessionListeners.add(callback);
+
       return () => sessionListeners.delete(callback);
     },
   };
+
   return {
     live,
     setStatus,
     reset: () => {
-      for (const listener of resetListeners) listener();
+      for (const listener of resetListeners) {
+        listener();
+      }
     },
     emitEvent: (event: EventAppended) => {
-      for (const listener of eventListeners) listener(event);
+      for (const listener of eventListeners) {
+        listener(event);
+      }
     },
     emitSession: (event: SessionUpdated) => {
-      for (const listener of sessionListeners) listener(event);
+      for (const listener of sessionListeners) {
+        listener(event);
+      }
     },
   };
 }
 
 class MemoryStorage implements Storage {
   private map = new Map<string, string>();
+
   get length() {
     return this.map.size;
   }
+
   clear() {
     this.map.clear();
   }
+
   getItem(key: string) {
     return this.map.get(key) ?? null;
   }
+
   key(index: number) {
     return [...this.map.keys()][index] ?? null;
   }
+
   removeItem(key: string) {
     this.map.delete(key);
   }
+
   setItem(key: string, value: string) {
     this.map.set(key, value);
   }
@@ -131,11 +147,60 @@ function owned<T>(create: () => T): { value: T; dispose: () => void } {
 
 async function settled<T>(read: () => T, predicate: (value: T) => boolean): Promise<void> {
   await vi.waitFor(() => {
-    if (!predicate(read())) throw new Error("not yet");
+    if (!predicate(read())) {
+      throw new Error("not yet");
+    }
   });
 }
 
 describe("createCompanionStore", () => {
+  it("keeps pulse and session membership immediate while coalescing timestamp-only traffic", async () => {
+    await createRoot(async (dispose) => {
+      const { live, emitEvent, emitSession, setStatus } = fakeLive();
+      const store = createCompanionStore(live, deps());
+
+      await settled(store.loading, (loading) => !loading);
+      setStatus("live");
+      const cards = store.model().projects;
+
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+      try {
+        for (let i = 0; i < 24; i++) {
+          const at = iso(100 - i);
+
+          emitEvent({
+            id: "tool-" + i,
+            sessionId: "s1",
+            source: "claude",
+            eventType: "PostToolUse",
+            observedAt: at,
+            cwd: "/repo/a",
+          });
+          emitSession({ sessionId: "s1", source: "claude", lastSeenAt: at, cwd: "/repo/a" });
+        }
+
+        expect(store.model().lastEventAt).toBe(iso(77));
+        expect(store.model().projects).toBe(cards);
+        vi.advanceTimersByTime(200);
+        expect(store.model().projects[0]).toMatchObject({
+          liveSessions: 1,
+          lastActivityAt: iso(77),
+        });
+        const fresh = store.model().projects;
+
+        emitSession({ sessionId: "s1", source: "claude", lastSeenAt: iso(77), cwd: "/repo/a" });
+        emitSession({ sessionId: "s1", source: "claude", lastSeenAt: iso(500), cwd: "/repo/a" });
+        vi.advanceTimersByTime(200);
+        expect(store.model().projects).toBe(fresh);
+        emitSession({ sessionId: "s2", source: "claude", lastSeenAt: iso(0), cwd: "/repo/a" });
+        expect(store.model().projects[0].liveSessions).toBe(2);
+      } finally {
+        dispose();
+        vi.useRealTimers();
+      }
+    });
+  });
   it("replaces restored-away evidence and rejects pre-reset asynchronous completions", async () => {
     await createRoot(async (dispose) => {
       const { live, setStatus, emitEvent, reset } = fakeLive();
@@ -150,6 +215,7 @@ describe("createCompanionStore", () => {
         ),
       });
       const store = createCompanionStore(live, d);
+
       await settled(store.loading, (loading) => !loading);
       setStatus("live");
       vi.mocked(d.getProjects).mockImplementationOnce(
@@ -159,6 +225,7 @@ describe("createCompanionStore", () => {
           }),
       );
       const oldRefresh = store.refresh();
+
       emitEvent({
         id: "pending",
         sessionId: "s1",
@@ -190,6 +257,7 @@ describe("createCompanionStore", () => {
     await createRoot(async (dispose) => {
       const { live, setStatus } = fakeLive();
       const store = createCompanionStore(live, deps());
+
       await settled(store.loading, (loading) => !loading);
       setStatus("live");
       expect(store.model().pulse).toBe("live");
@@ -205,6 +273,7 @@ describe("createCompanionStore", () => {
       const { live, setStatus, emitEvent } = fakeLive();
       const d = deps();
       const store = createCompanionStore(live, d);
+
       await settled(store.loading, (loading) => !loading);
       setStatus("live");
       emitEvent({
@@ -249,6 +318,7 @@ describe("createCompanionStore", () => {
           observedAt: iso(1_000),
         } satisfies AgentEvent);
       const store = createCompanionStore(live, deps({ getEvent, sleep: async () => {} }));
+
       await settled(store.loading, (loading) => !loading);
       setStatus("live");
       emitEvent({
@@ -273,6 +343,7 @@ describe("createCompanionStore", () => {
       const { live, setStatus, emitEvent } = fakeLive();
       const getEvent = vi.fn().mockRejectedValue(new Error("404"));
       const store = createCompanionStore(live, deps({ getEvent, sleep: async () => {} }));
+
       await settled(store.loading, (loading) => !loading);
       setStatus("live");
       emitEvent({
@@ -303,6 +374,7 @@ describe("createCompanionStore", () => {
       let clock = NOW;
       const { live, setStatus, emitEvent } = fakeLive();
       const store = createCompanionStore(live, deps({ getProjects, now: () => clock }));
+
       await settled(store.loading, (loading) => !loading);
       setStatus("live");
       store.openProject("keyB"); // no card yet; just parks the view for the assertion below
@@ -338,6 +410,7 @@ describe("createCompanionStore", () => {
       const { live, setStatus, emitEvent } = fakeLive();
       const d = deps();
       const store = createCompanionStore(live, d);
+
       await settled(store.loading, (loading) => !loading);
       setStatus("live");
       emitEvent({
@@ -359,6 +432,7 @@ describe("createCompanionStore", () => {
     await createRoot(async (dispose) => {
       const { live, setStatus, emitEvent } = fakeLive();
       const store = createCompanionStore(live, deps());
+
       await settled(store.loading, (loading) => !loading);
       setStatus("live");
       store.openProject("keyA");
@@ -388,6 +462,7 @@ describe("createCompanionStore", () => {
     await createRoot(async (dispose) => {
       const { live, setStatus, emitEvent } = fakeLive();
       const store = createCompanionStore(live, deps());
+
       await settled(store.loading, (loading) => !loading);
       setStatus("live");
       store.openProject("keyA");
@@ -415,6 +490,7 @@ describe("createCompanionStore", () => {
     await createRoot(async (dispose) => {
       const { live } = fakeLive();
       const store = createCompanionStore(live, deps());
+
       await settled(store.loading, (loading) => !loading);
       store.openProject("keyA");
       expect(store.recallProject()).toBe("/repo/a");
@@ -429,12 +505,14 @@ describe("createCompanionStore", () => {
   it("marks items seen once loaded into a persisted expanded project view after relaunch", async () => {
     await createRoot(async (dispose) => {
       const storage = new MemoryStorage();
+
       storage.setItem(
         MODE_STORAGE_KEY,
         JSON.stringify({ mode: "expanded", expanded: { kind: "project", projectKey: "keyA" } }),
       );
       const { live } = fakeLive();
       const store = createCompanionStore(live, deps({ storage }));
+
       await settled(store.loading, (loading) => !loading);
       expect(store.mode()).toBe("expanded");
       expect(store.expanded()).toEqual({ kind: "project", projectKey: "keyA", projectName: "a" });
@@ -446,9 +524,11 @@ describe("createCompanionStore", () => {
 
   it("keeps a persisted project view after a failed first load instead of rewriting it to the river", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
     try {
       await createRoot(async (dispose) => {
         const storage = new MemoryStorage();
+
         storage.setItem(
           MODE_STORAGE_KEY,
           JSON.stringify({
@@ -459,6 +539,7 @@ describe("createCompanionStore", () => {
         const getProjects = vi.fn(async () => [projectA]).mockRejectedValueOnce(new Error("500"));
         const { live } = fakeLive();
         const store = createCompanionStore(live, deps({ storage, getProjects }));
+
         await settled(store.loading, (loading) => !loading);
         expect(store.error()).not.toBeNull();
         // The failed first load left the model empty; the persisted view must survive untouched
@@ -479,12 +560,14 @@ describe("createCompanionStore", () => {
   it("marks items seen once loaded into a persisted river view after relaunch", async () => {
     await createRoot(async (dispose) => {
       const storage = new MemoryStorage();
+
       storage.setItem(
         MODE_STORAGE_KEY,
         JSON.stringify({ mode: "expanded", expanded: { kind: "river" } }),
       );
       const { live } = fakeLive();
       const store = createCompanionStore(live, deps({ storage }));
+
       await settled(store.loading, (loading) => !loading);
       expect(store.model().unseenTotal).toBe(0);
       dispose();
@@ -496,8 +579,10 @@ describe("createCompanionStore", () => {
       const storage = new MemoryStorage();
       const { live } = fakeLive();
       const store = createCompanionStore(live, deps({ storage }));
+
       await settled(store.loading, (loading) => !loading);
       const setItemSpy = vi.spyOn(storage, "setItem");
+
       store.openProject("keyA");
       expect(setItemSpy).toHaveBeenCalledTimes(1);
       expect(JSON.parse(storage.getItem(MODE_STORAGE_KEY) ?? "{}")).toEqual({
@@ -526,6 +611,7 @@ describe("createCompanionStore", () => {
         deps({ getSessions: vi.fn(async () => manySessions) }),
       );
       let recomputes = 0;
+
       createEffect(() => {
         store.model();
         recomputes += 1;
@@ -540,6 +626,7 @@ describe("createCompanionStore", () => {
 
   it("retries a failed load on the next tick while the stream stays live", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
     try {
       await createRoot(async (dispose) => {
         const getProjects = vi
@@ -548,6 +635,7 @@ describe("createCompanionStore", () => {
           .mockResolvedValue([projectA]);
         const { live } = fakeLive();
         const store = createCompanionStore(live, deps({ getProjects }));
+
         await settled(store.loading, (loading) => !loading);
         expect(store.error()).toBe("500");
         await vi.advanceTimersByTimeAsync(TICK_MS);
@@ -565,6 +653,7 @@ describe("createCompanionStore", () => {
       const { live, setStatus } = fakeLive();
       const d = deps();
       const store = createCompanionStore(live, d);
+
       await settled(store.loading, (loading) => !loading);
       setStatus("live");
       setStatus("down");
@@ -584,6 +673,7 @@ describe("createCompanionStore", () => {
       const storage = new MemoryStorage();
       const { live } = fakeLive();
       const store = createCompanionStore(live, deps({ storage }));
+
       await settled(store.loading, (loading) => !loading);
       store.openRiver();
       expect(JSON.parse(storage.getItem(MODE_STORAGE_KEY) ?? "{}")).toEqual({
@@ -591,17 +681,21 @@ describe("createCompanionStore", () => {
         expanded: { kind: "river" },
       });
       const reloaded = owned(() => createCompanionStore(fakeLive().live, deps({ storage })));
+
       expect(reloaded.value.mode()).toBe("expanded");
       expect(reloaded.value.expanded()).toEqual({ kind: "river" });
       reloaded.dispose();
 
       const throwing = new MemoryStorage();
+
       throwing.setItem = () => {
         throw new Error("blocked");
       };
+
       const guarded = owned(() =>
         createCompanionStore(fakeLive().live, deps({ storage: throwing })),
       );
+
       guarded.value.setMode("compact");
       expect(guarded.value.mode()).toBe("compact");
       guarded.dispose();
@@ -612,11 +706,14 @@ describe("createCompanionStore", () => {
   it("posts pulse, unseen and mode to the shell bridge when present", async () => {
     const postMessage = vi.fn();
     const shellWindow = window as unknown as { webkit?: unknown };
+
     shellWindow.webkit = { messageHandlers: { companion: { postMessage } } };
+
     try {
       await createRoot(async (dispose) => {
         const { live, setStatus } = fakeLive();
         const store = createCompanionStore(live, deps());
+
         await settled(store.loading, (loading) => !loading);
         setStatus("live");
         expect(postMessage).toHaveBeenLastCalledWith({ type: "state", pulse: "live", unseen: 1 });
@@ -637,11 +734,14 @@ describe("createCompanionStore", () => {
   it("reports a measured mini width to the shell without shrinking below the default", async () => {
     const postMessage = vi.fn();
     const shellWindow = window as unknown as { webkit?: unknown };
+
     shellWindow.webkit = { messageHandlers: { companion: { postMessage } } };
+
     try {
       await createRoot(async (dispose) => {
         const { live } = fakeLive();
         const store = createCompanionStore(live, deps());
+
         await settled(store.loading, (loading) => !loading);
         expect(postMessage).toHaveBeenCalledWith({
           type: "mode",
@@ -673,15 +773,19 @@ describe("createCompanionStore", () => {
   it("keeps item identity and skips shell state posts across tool-call frames", async () => {
     const postMessage = vi.fn();
     const shellWindow = window as unknown as { webkit?: unknown };
+
     shellWindow.webkit = { messageHandlers: { companion: { postMessage } } };
+
     try {
       await createRoot(async (dispose) => {
         const { live, setStatus, emitEvent } = fakeLive();
         const store = createCompanionStore(live, deps());
+
         await settled(store.loading, (loading) => !loading);
         setStatus("live");
         const item = store.model().river[0];
         const posts = postMessage.mock.calls.length;
+
         emitEvent({
           id: "t1",
           sessionId: "s1",
@@ -726,6 +830,7 @@ describe("createCompanionStore", () => {
       const getProjects = vi.fn(async (): Promise<ProjectSummary[]> => [projectA]);
       const { live, setStatus, emitEvent } = fakeLive();
       const store = createCompanionStore(live, deps({ getProjects, now: () => clock }));
+
       await settled(store.loading, (loading) => !loading);
       setStatus("live");
       getProjects.mockImplementation(async () => [projectA, projectB]);
@@ -758,10 +863,13 @@ describe("createCompanionStore", () => {
 
   it("ages items out of the 24h window on the tick", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
     try {
       let clock = NOW;
+
       await createRoot(async (dispose) => {
         const store = createCompanionStore(fakeLive().live, deps({ now: () => clock }));
+
         await settled(store.loading, (loading) => !loading);
         expect(store.model().river.map((item) => item.id)).toEqual(["d1"]);
         clock = NOW + 24 * 3_600_000;
@@ -778,12 +886,14 @@ describe("createCompanionStore", () => {
   it("falls back to an active project, then the river, when the remembered project has aged out", async () => {
     await createRoot(async (dispose) => {
       const storage = new MemoryStorage();
+
       storage.setItem(
         MODE_STORAGE_KEY,
         JSON.stringify({ mode: "expanded", expanded: { kind: "project", projectKey: "stale" } }),
       );
       const { live } = fakeLive();
       const store = createCompanionStore(live, deps({ storage }));
+
       await settled(store.loading, (loading) => !loading);
       // The persisted view names a project no longer in the model; it must not open blank.
       expect(store.expanded()).toEqual({ kind: "project", projectKey: "keyA", projectName: "a" });
@@ -799,6 +909,7 @@ describe("createCompanionStore", () => {
           }),
         ),
       );
+
       await settled(empty.value.loading, (loading) => !loading);
       empty.value.openProject("keyZ"); // no matching card; sets lastProjectKey to a key that doesn't exist
       empty.value.openRiver();
@@ -811,10 +922,13 @@ describe("createCompanionStore", () => {
 
   it("keeps a project's real name in the expanded view after its card ages out of the model", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
     try {
       let clock = NOW;
+
       await createRoot(async (dispose) => {
         const store = createCompanionStore(fakeLive().live, deps({ now: () => clock }));
+
         await settled(store.loading, (loading) => !loading);
         store.openProject("keyA");
         expect(store.expanded()).toEqual({ kind: "project", projectKey: "keyA", projectName: "a" });
@@ -833,6 +947,7 @@ describe("createCompanionStore", () => {
   it("steps down one level at a time", async () => {
     await createRoot(async (dispose) => {
       const store = createCompanionStore(fakeLive().live, deps());
+
       await settled(store.loading, (loading) => !loading);
       store.openRiver();
       store.stepDown();
