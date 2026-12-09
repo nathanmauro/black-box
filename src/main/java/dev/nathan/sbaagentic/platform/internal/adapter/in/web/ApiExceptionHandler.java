@@ -1,8 +1,8 @@
 package dev.nathan.sbaagentic.platform.internal.adapter.in.web;
 
 import dev.nathan.sbaagentic.lineage.LinkDomainException;
-import dev.nathan.sbaagentic.query.SqliteReadInterrupt;
 import dev.nathan.sbaagentic.recording.CaptureIdConflictException;
+import dev.nathan.sbaagentic.recording.SqliteReadInterrupt;
 import java.util.Locale;
 import java.util.stream.Collectors;
 import org.apache.catalina.connector.ClientAbortException;
