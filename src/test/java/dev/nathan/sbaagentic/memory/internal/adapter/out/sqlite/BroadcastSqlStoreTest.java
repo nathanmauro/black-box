@@ -13,6 +13,8 @@ import dev.nathan.sbaagentic.memory.internal.application.BroadcastUpsert;
 import dev.nathan.sbaagentic.memory.internal.application.OpenTentacleLimit;
 import dev.nathan.sbaagentic.memory.internal.domain.BroadcastDigest;
 import dev.nathan.sbaagentic.recording.BranchHandoffs;
+import dev.nathan.sbaagentic.recording.IngestionProperties;
+import dev.nathan.sbaagentic.recording.internal.application.RedactionService;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -56,7 +58,12 @@ class BroadcastSqlStoreTest {
         DataSource source = initializedDatabase();
         jdbc = new JdbcTemplate(source);
         service = new BroadcastService(
-                new BroadcastSqlStore(jdbc, backend()), scope -> List.of(scope), NO_HANDOFFS, clock, published::add);
+                new BroadcastSqlStore(jdbc, backend()),
+                scope -> List.of(scope),
+                NO_HANDOFFS,
+                clock,
+                published::add,
+                new RedactionService(new IngestionProperties()));
     }
 
     protected String backend() {
@@ -98,7 +105,8 @@ class BroadcastSqlStoreTest {
                     scope -> List.of(scope),
                     NO_HANDOFFS,
                     clock,
-                    event -> {});
+                    event -> {},
+                    new RedactionService(new IngestionProperties()));
             writes.add(() -> {
                 start.await(10, TimeUnit.SECONDS);
                 try {
@@ -140,7 +148,8 @@ class BroadcastSqlStoreTest {
                 ignored -> List.of(BLACK_BOX, CATALOG),
                 NO_HANDOFFS,
                 clock,
-                published::add);
+                published::add,
+                new RedactionService(new IngestionProperties()));
         assertThatThrownBy(() -> merged.set(broadcast(CATALOG, "new", "tentacle", "Over cap", null)))
                 .isInstanceOfSatisfying(
                         OpenTentacleLimit.class,
@@ -235,7 +244,12 @@ class BroadcastSqlStoreTest {
             }
         };
         var reader = new BroadcastService(
-                new BroadcastSqlStore(jdbc, backend()), resolver, NO_HANDOFFS, clock, published::add);
+                new BroadcastSqlStore(jdbc, backend()),
+                resolver,
+                NO_HANDOFFS,
+                clock,
+                published::add,
+                new RedactionService(new IngestionProperties()));
         service.set(broadcast(BLACK_BOX, "root", "hazard", "One pinned snapshot", null));
         assertThat(reader.sessionStart(BLACK_BOX + "/module/child", false, null, BLACK_BOX)
                         .context())
@@ -282,6 +296,40 @@ class BroadcastSqlStoreTest {
         assertThat(second.key()).isEqualTo("dirty-main");
         assertThat(second.projectScope()).isEqualTo(BLACK_BOX);
         assertThat(rowCount()).isEqualTo(1);
+    }
+
+    @Test
+    void immutableOpeningAndFirstClearingActorSurviveSameTickRetryAndReopen() {
+        var first = service.set(
+                new BroadcastUpsert("AGENT", "open:session", BLACK_BOX, "actor", "tentacle", "Task", null, null, null));
+        var last = service.set(new BroadcastUpsert(
+                "other", "new:setter", BLACK_BOX, "actor", "tentacle", "Refreshed", null, null, null));
+        assertThat(last.updatedAt()).isAfter(first.updatedAt());
+        assertThat(last.source()).isEqualTo("other");
+        var closed = service.clear(new BroadcastClear("agent:other", "done:session", BLACK_BOX, "actor", null));
+        assertThat(closed.broadcast().clearedAt()).isAfterOrEqualTo(last.updatedAt());
+        assertThat(service.clear(new BroadcastClear("repeat", "ignored", BLACK_BOX, "actor", null))
+                        .cleared())
+                .isFalse();
+        assertThat(jdbc.queryForMap("SELECT * FROM project_broadcasts WHERE id=?", first.id()))
+                .containsEntry("opening_source", "agent")
+                .containsEntry("opening_client_session_id", "open:session")
+                .containsEntry("clearing_source", "agent:other")
+                .containsEntry("clearing_client_session_id", "done:session")
+                .containsEntry("closure_method", "requested");
+
+        var reopened = service.set(
+                new BroadcastUpsert(null, "only-session", BLACK_BOX, "actor", "tentacle", "Again", null, null, null));
+        assertThat(reopened.id()).isNotEqualTo(first.id());
+        assertThat(reopened.source()).isEqualTo("manual");
+        service.review(reopened.id(), reopened.updatedAt(), "abandon", null, null)
+                .orElseThrow();
+        assertThat(jdbc.queryForMap("SELECT * FROM project_broadcasts WHERE id=?", reopened.id()))
+                .containsEntry("opening_source", null)
+                .containsEntry("opening_client_session_id", "only-session")
+                .containsEntry("clearing_source", null)
+                .containsEntry("clearing_client_session_id", null)
+                .containsEntry("closure_method", "review");
     }
 
     @Test

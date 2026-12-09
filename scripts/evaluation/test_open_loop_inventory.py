@@ -32,6 +32,8 @@ def row(
     closed=None,
     created=None,
     actor="unknown",
+    opener="unknown",
+    predicate="unknown",
 ):
     updated = updated or AS_OF - AGE
     created = created or updated
@@ -44,6 +46,8 @@ def row(
         explicit,
         utc(closed) if closed else None,
         actor,
+        opener,
+        predicate,
     )
 
 
@@ -220,3 +224,64 @@ class InventoryTest(unittest.TestCase):
                 )
             with patch("open_loop_inventory.MAX_ROWS", 1), self.assertRaises(ValueError):
                 inventory(path, snapshot_at=AS_OF)
+
+    def test_declared_actors_and_only_a_matching_completed_proof_classify_closures(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "evidence.db"
+            with closing(sqlite3.connect(path)) as db, db:
+                db.execute("""CREATE TABLE project_broadcasts
+                    (id, project_scope, kind, created_at, updated_at, expires_at, follow_up_at,
+                    cleared_at, cleared_by, opening_source, opening_client_session_id,
+                    clearing_source, clearing_client_session_id, closure_method)""")
+                db.execute("""CREATE TABLE broadcast_local_ref_proofs
+                    (broadcast_id, project_scope, broadcast_version, resolved_at, observed_tip)""")
+                version, closed = utc(AS_OF - AGE), utc(AS_OF)
+                for identifier, method, actors in [
+                    ("requested", "requested", ("a:b", "c", "a", "b:c")),
+                    ("review", "review", ("a", "b", "a", "b")),
+                    ("proved", "local-ref", ("a", "b", "a", "c")),
+                    ("legacy-proof", None, (None,) * 4),
+                    ("armed", "local-ref", (None,) * 4),
+                    ("wrong-version", "local-ref", (None,) * 4),
+                    ("wrong-project", "local-ref", (None,) * 4),
+                    ("wrong-time", "local-ref", (None,) * 4),
+                    ("legacy-clear", None, (None,) * 4),
+                ]:
+                    db.execute(
+                        "INSERT INTO project_broadcasts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (
+                            identifier,
+                            "private-project",
+                            "tentacle",
+                            version,
+                            version,
+                            None,
+                            None,
+                            closed,
+                            "local-ref",
+                            *actors,
+                            method,
+                        ),
+                    )
+                for identifier, scope, ver, timestamp, tip in [
+                    ("proved", "private-project", version, closed, "a" * 40),
+                    ("legacy-proof", "private-project", version, closed, "a" * 40),
+                    ("armed", "private-project", version, None, None),
+                    ("wrong-version", "private-project", closed, closed, "a" * 40),
+                    ("wrong-project", "other", version, closed, "a" * 40),
+                    ("wrong-time", "private-project", version, version, "a" * 40),
+                ]:
+                    db.execute(
+                        "INSERT INTO broadcast_local_ref_proofs VALUES (?,?,?,?,?)",
+                        (identifier, scope, ver, timestamp, tip),
+                    )
+            result = inventory(path, snapshot_at=AS_OF)
+            self.assertTrue(result["declared_actor_fields"])
+            self.assertTrue(result["local_ref_proof_fields"])
+            self.assertNotIn("private", json.dumps(result))
+            closure = result["measures"]
+            self.assertEqual(9, closure["closed_in_window"])
+            self.assertEqual(2, closure["predicate_closed_share"]["confirmed"])
+            self.assertEqual(5, closure["predicate_closed_share"]["unknown"])
+            self.assertEqual(2, closure["closed_by_different_opening_session_share"]["confirmed"])
+            self.assertEqual(6, closure["closed_by_different_opening_session_share"]["unknown"])

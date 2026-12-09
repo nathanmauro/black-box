@@ -38,7 +38,7 @@ public class LocalRefController {
             @NotNull @Pattern(regexp = "(?:[a-f0-9]{40}|[a-f0-9]{64})")
             String sourceCommit) {}
 
-    record Check(@NotNull Instant expectedUpdatedAt) {}
+    record Check(@NotNull Instant expectedUpdatedAt, String source, String clientSessionId) {}
 
     record Receipt(
             String broadcastId,
@@ -73,7 +73,7 @@ public class LocalRefController {
 
     @PostMapping("/check")
     public ResponseEntity<Receipt> check(@PathVariable String id, @Valid @RequestBody Check request) {
-        return response(checks.check(id, request.expectedUpdatedAt()));
+        return response(checks.check(id, request.expectedUpdatedAt(), request.source(), request.clientSessionId()));
     }
 
     @ExceptionHandler(Unavailable.class)

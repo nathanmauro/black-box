@@ -506,6 +506,10 @@ severity, ttlHours, followUpAt}` upserts and returns the broadcast.
 broadcast}`; `cleared` is false when nothing was open.
 
 - `POST /api/broadcasts/{id}/review` takes an `action` and the row's `expectedUpdatedAt`.
+  Review and local-ref check requests also accept optional `source` and `clientSessionId`.
+  A successful closure records the caller's declared values privately for aggregate reporting.
+  The initial set retains its declared opening actor across refreshes. Omitted values remain
+  unknown, and actor fields containing a detected secret are rejected.
   Resolve and abandon clear the row with distinct reasons. Renew updates its review time, preserves
   its message and authorship, and extends any expiry by the original lifetime. Overdue follow-ups
   move ahead 72 hours. A changed timestamp or cleared row returns HTTP 409.

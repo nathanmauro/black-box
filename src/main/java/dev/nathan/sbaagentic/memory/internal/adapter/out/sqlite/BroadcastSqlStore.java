@@ -1,6 +1,7 @@
 package dev.nathan.sbaagentic.memory.internal.adapter.out.sqlite;
 
 import dev.nathan.sbaagentic.memory.internal.application.OpenTentacleLimit;
+import dev.nathan.sbaagentic.memory.internal.application.ReportedBroadcastActor;
 import dev.nathan.sbaagentic.memory.internal.application.port.BroadcastStore;
 import dev.nathan.sbaagentic.memory.internal.domain.BroadcastKind;
 import jakarta.annotation.PostConstruct;
@@ -75,7 +76,7 @@ public class BroadcastSqlStore implements BroadcastStore {
     }
 
     @Override
-    public StoredBroadcast upsert(StoredBroadcast candidate, List<String> scopeGroup) {
+    public StoredBroadcast upsert(StoredBroadcast candidate, List<String> scopeGroup, ReportedBroadcastActor opener) {
         // SQLite's capture transaction already owns its writer. PostgreSQL otherwise permits
         // concurrent inserts for different keys, even when both see only six existing threads.
         if (postgres) {
@@ -90,7 +91,7 @@ public class BroadcastSqlStore implements BroadcastStore {
         Instant version = candidate.updatedAt();
         // More than one agent may refresh the same key in a single millisecond. A review
         // timestamp must never identify two different versions of that row.
-        while (writeIfNewer(candidate, version) == 0) {
+        while (writeIfNewer(candidate, version, opener) == 0) {
             version = openRow(candidate.projectScope(), candidate.key())
                     .map(row -> row.updatedAt().plusMillis(1))
                     .orElse(candidate.updatedAt());
@@ -121,7 +122,7 @@ public class BroadcastSqlStore implements BroadcastStore {
         }
     }
 
-    private int writeIfNewer(StoredBroadcast candidate, Instant version) {
+    private int writeIfNewer(StoredBroadcast candidate, Instant version, ReportedBroadcastActor opener) {
         Instant expiry = candidate.expiresAt() == null
                 ? null
                 : version.plus(Duration.between(candidate.updatedAt(), candidate.expiresAt()));
@@ -130,9 +131,10 @@ public class BroadcastSqlStore implements BroadcastStore {
                 """
                 INSERT INTO project_broadcasts (
                     id, project_scope, broadcast_key, kind, message, severity, source,
-                    client_session_id, created_at, updated_at, expires_at, ttl_explicit, follow_up_at
+                    client_session_id, created_at, updated_at, expires_at, ttl_explicit, follow_up_at,
+                    opening_source, opening_client_session_id
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (project_scope, broadcast_key) WHERE cleared_at IS NULL DO UPDATE SET
                     kind = excluded.kind,
                     message = excluded.message,
@@ -157,12 +159,14 @@ public class BroadcastSqlStore implements BroadcastStore {
                 format(version),
                 format(expiry),
                 candidate.ttlExplicit(),
-                format(candidate.followUpAt()));
+                format(candidate.followUpAt()),
+                opener.source(),
+                opener.clientSessionId());
     }
 
     @Override
     public Optional<StoredBroadcast> clear(
-            String projectScope, String key, Instant clearedAt, String clearedBy, String reason) {
+            String projectScope, String key, Instant clearedAt, ReportedBroadcastActor actor, String reason) {
         Optional<StoredBroadcast> open = openRow(projectScope, key);
         if (open.isEmpty()) {
             return Optional.empty();
@@ -172,9 +176,18 @@ public class BroadcastSqlStore implements BroadcastStore {
         int updated = jdbc.update(
                 """
                 UPDATE project_broadcasts
-                   SET cleared_at = ?, cleared_by = ?, clear_reason = ?
+                   SET cleared_at = CASE WHEN updated_at > ? THEN updated_at ELSE ? END,
+                       cleared_by = ?, clear_reason = ?, clearing_source = ?,
+                       clearing_client_session_id = ?, closure_method = 'requested'
                  WHERE id = ? AND cleared_at IS NULL
-                """, format(clearedAt), clearedBy, reason, open.get().id());
+                """,
+                format(clearedAt),
+                format(clearedAt),
+                actor.legacyLabel(),
+                reason,
+                actor.source(),
+                actor.clientSessionId(),
+                open.get().id());
         if (updated == 0) {
             return Optional.empty();
         }
@@ -323,11 +336,20 @@ public class BroadcastSqlStore implements BroadcastStore {
     }
 
     @Override
-    public Optional<StoredBroadcast> clearReviewed(String id, Instant expected, Instant now, String reason) {
-        int changed = jdbc.update("""
-            UPDATE project_broadcasts SET cleared_at = ?, cleared_by = 'manual', clear_reason = ?
+    public Optional<StoredBroadcast> clearReviewed(
+            String id, Instant expected, Instant now, String reason, ReportedBroadcastActor actor) {
+        int changed = jdbc.update(
+                """
+            UPDATE project_broadcasts SET cleared_at = ?, cleared_by = 'manual', clear_reason = ?,
+                   clearing_source = ?, clearing_client_session_id = ?, closure_method = 'review'
              WHERE id = ? AND updated_at = ? AND cleared_at IS NULL
-            """, format(now), reason, id, format(expected));
+            """,
+                format(now.isBefore(expected) ? expected : now),
+                reason,
+                actor.source(),
+                actor.clientSessionId(),
+                id,
+                format(expected));
 
         return changed == 1 ? byId(id) : Optional.empty();
     }

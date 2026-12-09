@@ -193,7 +193,12 @@ CREATE TABLE IF NOT EXISTS project_broadcasts (
     follow_up_at TEXT,
     cleared_at TEXT,
     cleared_by TEXT,
-    clear_reason TEXT
+    clear_reason TEXT,
+    opening_source TEXT,
+    opening_client_session_id TEXT,
+    clearing_source TEXT,
+    clearing_client_session_id TEXT,
+    closure_method TEXT
 );
 
 -- Upsert identity: at most one uncleared broadcast per (project, key); cleared rows are history.
