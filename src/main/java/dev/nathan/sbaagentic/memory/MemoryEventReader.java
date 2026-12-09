@@ -24,6 +24,7 @@ public interface MemoryEventReader {
 
     List<AgentEvent> recall(List<String> eventTypes, String scopeLike, Instant since, int limit);
 
+    /** Legacy scope matching inspects each candidate's text, captured repo and working directory. */
     List<RecallCandidate> recallCandidates(List<String> eventTypes, Instant since);
 
     /** Project scopes are exact canonical paths; null means global, empty means match nothing. */

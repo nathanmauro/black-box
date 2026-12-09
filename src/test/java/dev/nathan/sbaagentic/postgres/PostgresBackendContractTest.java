@@ -84,7 +84,6 @@ class PostgresBackendContractTest {
     }
 
     private Connection connection() throws Exception {
-
         return DriverManager.getConnection(
                 System.getenv("SBA_POSTGRES_TEST_URL"),
                 System.getenv().getOrDefault("SBA_POSTGRES_TEST_USERNAME", "blackbox_test"),
@@ -299,6 +298,11 @@ class PostgresBackendContractTest {
                         .getStatusCode()
                         .value())
                 .isEqualTo(400);
+    }
+
+    @Test
+    void explicitRecallLoadsOnlyItsFusedPage() {
+        dev.nathan.sbaagentic.memory.internal.application.ExplicitRecallProjectionContract.verify(app, "postgres");
     }
 
     @Test
@@ -547,9 +551,9 @@ class PostgresBackendContractTest {
                 .isEqualTo(400);
 
         for (String table : jdbc.queryForList("""
-                SELECT table_name FROM information_schema.tables
-                 WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'
-                """, String.class)) {
+            SELECT table_name FROM information_schema.tables
+             WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'
+            """, String.class)) {
             String identifier = "\"" + table.replace("\"", "\"\"") + "\"";
             assertThat(jdbc.queryForObject(
                             "SELECT EXISTS (SELECT 1 FROM " + identifier
