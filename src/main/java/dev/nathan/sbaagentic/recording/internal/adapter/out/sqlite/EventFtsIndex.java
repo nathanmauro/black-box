@@ -168,37 +168,51 @@ public class EventFtsIndex implements FullTextIndexInspector {
      */
     @Override
     @Transactional(readOnly = true)
-    public FullTextIndexStatus inspect() {
-        Long eventRows = jdbcTemplate.queryForObject("SELECT count(*) FROM agent_events", Long.class);
-        long events = eventRows == null ? 0 : eventRows;
+    public FullTextIndexStatus inspect(boolean verifyIndexBindings) {
+        long events = jdbcTemplate.queryForObject("SELECT count(*) FROM agent_events", Long.class);
         if (!sqlite) {
-            return new FullTextIndexStatus("not_applicable", events, null, null, null, false);
+            return new FullTextIndexStatus("not_applicable", events, null, null, null, false, null);
         }
-        Long indexed;
-        Map<String, Object> state;
         try {
-            indexed = jdbcTemplate.queryForObject("SELECT count(*) FROM event_fts", Long.class);
-            state = state();
+            long indexed = jdbcTemplate.queryForObject("SELECT count(*) FROM event_fts", Long.class);
+            Map<String, Object> state = state();
+            Long last = state == null ? null : ((Number) state.get("last_rowid")).longValue();
+            Long target = state == null ? null : ((Number) state.get("target_rowid")).longValue();
+            boolean complete = state != null && ((Number) state.get("complete")).intValue() == 1;
+            String status;
+            Boolean rowIdsMatch = null;
+            if (!available) {
+                status = "unavailable";
+            } else if (!complete) {
+                status = "backfilling";
+            } else {
+                boolean matches = indexed == events;
+                if (verifyIndexBindings) {
+                    // Equal cardinalities and membership of every canonical rowid imply equal sets.
+                    matches = matches && containsAllEventRowIds();
+                    rowIdsMatch = matches;
+                }
+                status = matches ? "in_sync" : "drift";
+            }
+
+            return new FullTextIndexStatus(status, events, indexed, last, target, complete, rowIdsMatch);
         } catch (RuntimeException ex) {
             if (SqliteReadInterrupt.causedBy(ex)) {
                 throw ex;
             }
 
-            return new FullTextIndexStatus("unavailable", events, null, null, null, false);
+            return new FullTextIndexStatus("unavailable", events, null, null, null, false, null);
         }
-        Long last = state == null ? null : ((Number) state.get("last_rowid")).longValue();
-        Long target = state == null ? null : ((Number) state.get("target_rowid")).longValue();
-        boolean complete = state != null && ((Number) state.get("complete")).intValue() == 1;
-        String status;
-        if (!available) {
-            status = "unavailable";
-        } else if (!complete) {
-            status = "backfilling";
-        } else {
-            status = indexed != null && indexed == events ? "in_sync" : "drift";
-        }
+    }
 
-        return new FullTextIndexStatus(status, events, indexed, last, target, complete);
+    private boolean containsAllEventRowIds() {
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                SELECT NOT EXISTS (
+                    SELECT 1 FROM agent_events e WHERE NOT EXISTS (
+                        SELECT 1 FROM event_fts f WHERE f.rowid = e.rowid
+                    )
+                )
+                """, Boolean.class));
     }
 
     /** Fail-soft switch, flipped by the feed on a MATCH error; a later re-probe can restore. */

@@ -7,6 +7,7 @@ its indexes, and its backups agree with each other.
 
 ```bash
 curl -fsS http://localhost:8766/api/diagnostics/storage | jq
+curl -fsS 'http://localhost:8766/api/diagnostics/storage?verifyIndexBindings=true' | jq .indexes.fullText
 curl -fsS 'http://localhost:8766/api/diagnostics/storage?verifyChecksums=true' | jq .backups
 ```
 
@@ -50,7 +51,7 @@ the lightweight doctor endpoint omits per-table counts and index comparisons.
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `database`           | `backend`, main file name, `fileBytes`, `walBytes`, `shmBytes` (0 when absent), `journalMode`, `pageSize`, `pageCount`, `freelistPages`. File fields are null on PostgreSQL.                                                                                                                                                                                                                                   |
 | `tableRows`          | Row count per ordinary table. Virtual tables are skipped and their shadow tables are counted, which is the same selection the backup manifest records, so the two can be compared directly.                                                                                                                                                                                                                    |
-| `indexes.fullText`   | `agent_events` rows against `event_fts` rows. `in_sync`, `drift` (counts differ after backfill), `backfilling`, `unavailable`, or `not_applicable` on PostgreSQL, plus the resumable backfill's progress.                                                                                                                                                                                                      |
+| `indexes.fullText`   | `agent_events` rows against `event_fts` rows. `in_sync`, `drift` (counts or verified row IDs differ after backfill), `backfilling`, `unavailable`, or `not_applicable` on PostgreSQL, plus the resumable backfill's progress.                                                                                                                                                                                                      |
 | `indexes.embeddings` | Embeddable events (decision, handoff, observation, idea, evidence) against current-model embeddings, orphaned and other-model embeddings, session summaries, and, with sqlite-vec, `memory_vec` rows against canonical current-model rows. Status is `vector_drift` first, then `in_sync`, `missing_embeddings`, or `embedding_disabled`. An event with blank text counts as embeddable but is never embedded. |
 | `redaction`          | Process-lifetime counters per channel (`ingest`, `export`, `summary`): texts inspected, texts changed, characters inspected. Also whether ingestion rules are on, whether they are the defaults, and how many configured secret values are masked. Counters reset when the service restarts.                                                                                                                   |
 | `backups`            | The newest manifests (at most 12) in the configured directory, each checked for the sealed envelope and fixed KDF parameters, supported format and archive cipher, a label that matches the file name, a valid `created_utc`, `integrity_check = ok`, and a sibling archive whose size matches. Archive names that look like paths are refused, not resolved. Symlinked manifests are ignored.                 |
@@ -58,6 +59,12 @@ the lightweight doctor endpoint omits per-table counts and index comparisons.
 `backups.status` is decided by the newest manifest per database label: `ok`, `stale` (older than
 `backup-max-age-hours`), `failed` (any problem code), `no_manifests`, `missing_directory`, or
 `not_configured`. Older sets are listed but do not affect the status.
+
+The default full-text check compares row counts. With `verifyIndexBindings=true`, it also
+checks membership of every canonical SQLite row ID when the counts agree after backfill.
+`rowIdsMatch` is true or false for a verified result and null when unverified. This optional
+scan uses the ordinary reader deadline and returns HTTP 503 if it runs out of time. It verifies
+row IDs only. The offline copy verifier also compares ranked search results.
 
 `verifyChecksums=true` also recomputes the SHA-256 of the newest archive per label. That reads every
 archive byte, so it is off by default.

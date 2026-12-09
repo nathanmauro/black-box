@@ -23,8 +23,9 @@ public class StorageDiagnosticsController {
 
     /** {@code verifyChecksums=true} rehashes the newest archive per database: slow on big backups. */
     @GetMapping("/storage")
-    public StorageDiagnostics storage(@RequestParam(defaultValue = "false") boolean verifyChecksums) {
-
-        return diagnostics.snapshot(verifyChecksums);
+    public StorageDiagnostics storage(
+            @RequestParam(defaultValue = "false") boolean verifyChecksums,
+            @RequestParam(defaultValue = "false") boolean verifyIndexBindings) {
+        return diagnostics.snapshot(verifyChecksums, verifyIndexBindings);
     }
 }
