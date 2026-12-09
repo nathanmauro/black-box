@@ -46,3 +46,74 @@ test("Browse preserves explicit zero confidence and displays a handoff once", as
   await expect(reader.getByText(summary, { exact: true })).toHaveCount(1);
   await expect(reader.getByText(summary, { exact: true })).toBeVisible();
 });
+
+test("decision citations lead to exact evidence from Stream search, Recall and Browse", async ({
+  page,
+  request,
+  context,
+}) => {
+  const origin = test.info().project.use.baseURL || "http://127.0.0.1:8799";
+  assertSafeSeedBaseUrl(origin);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const marker = "citation" + randomUUID().replaceAll("-", "");
+  const repo = "/tmp/decision-citation-" + marker;
+  const headline = "Retain " + marker;
+  const creation = await request.post("/api/decisions", {
+    data: {
+      source: "manual",
+      clientSessionId: marker,
+      repo,
+      decision: headline,
+      rationale: "A stored receipt supports later inspection.",
+      alternatives: [
+        "Nightly reconciliation: rejected because it delays inspection",
+        "Cloud-only storage",
+      ],
+    },
+  });
+  expect(creation.ok()).toBeTruthy();
+  const stored = (await creation.json()) as { eventId: string; sessionId: string };
+  const term = encodeURIComponent("kind:Decision " + marker);
+  await page.goto("/?project=&q=" + term);
+  const result = page
+    .locator(".stream-row-wrap")
+    .filter({ has: page.locator('[data-event-id="' + stored.eventId + '"]') });
+  await result.getByRole("button", { name: headline, exact: true }).click();
+  const link = result.getByRole("link", { name: "Open at this event" });
+  const href = await link.getAttribute("href");
+  const expectedUrl = new URL(href!, origin);
+  expect(expectedUrl.searchParams.get("session")).toBe(stored.sessionId);
+  expect(expectedUrl.searchParams.get("event")).toBe(stored.eventId);
+  expectedUrl.searchParams.set("project", "");
+  const expectedRef =
+    "[Black Box decision " + stored.eventId + "] " + headline + "\n" + expectedUrl.href;
+  const check = async (card: typeof result) => {
+    const rejected = card.getByRole("list", { name: "Rejected alternatives" });
+    await expect(rejected.locator("s")).toHaveText([
+      "Nightly reconciliation",
+      "Cloud-only storage",
+    ]);
+    await expect(rejected.getByText(/rejected because it delays inspection/)).toHaveCSS(
+      "text-decoration-line",
+      "none",
+    );
+    await card.getByRole("button", { name: "Copy citation" }).click();
+    await expect(card.getByRole("status")).toHaveText("Citation copied.");
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(expectedRef);
+  };
+  await check(result);
+  await page.goto(
+    "/recall?project=" + encodeURIComponent(repo) + "&kinds=decision&query=" + marker + "&run=1",
+  );
+  const recalled = page.getByRole("article", { name: headline });
+  await check(recalled);
+  await page.goto(
+    await page.evaluate(() =>
+      navigator.clipboard.readText().then((text) => text.split("\n").at(-1)!),
+    ),
+  );
+  const evidence = page.locator("#event-" + stored.eventId);
+  await expect(evidence).toHaveClass(/event-flow-row--target/);
+  await check(evidence);
+});

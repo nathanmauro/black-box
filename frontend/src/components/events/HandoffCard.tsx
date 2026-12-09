@@ -1,3 +1,4 @@
+import CopyCitation from "../CopyCitation";
 import { For } from "solid-js";
 import type { AgentEvent } from "../../lib/api";
 import { timeAgo, truncatePath } from "../../lib/format";
@@ -30,6 +31,11 @@ export default function HandoffCard(props: HandoffCardProps) {
         ) : null}
       </div>
       <OpenLoops loops={metadataList(meta().openLoops)} />
+      <CopyCitation
+        source={props.event}
+        headline={summary()}
+        nextAction={metadataText(meta().nextAction)}
+      />
     </article>
   );
 }

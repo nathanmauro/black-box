@@ -7366,3 +7366,18 @@ a {
   gap: 8px;
   margin-bottom: 16px;
 }
+
+.rejected-alternatives li::marker {
+  content: "✗  ";
+  color: var(--red);
+}
+.rejected-alternatives s {
+  text-decoration-color: var(--red);
+}
+.capture-citation {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 4px;
+}

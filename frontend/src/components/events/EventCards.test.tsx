@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { describe, expect, it, vi } from "vitest";
 import type { AgentEvent } from "../../lib/api";
 import { CodeNavigationContext } from "../../lib/codeNavigation";
 import DecisionCard from "./DecisionCard";
@@ -7,6 +7,59 @@ import HandoffCard from "./HandoffCard";
 import EventRow, { EventRenderer, eventHeadline } from "./EventRow";
 
 describe("DecisionCard", () => {
+  it("marks each rejected option and preserves its recorded reason and exact citation", async () => {
+    const event: AgentEvent = {
+      id: "event/a+b",
+      sessionId: "session & case",
+      source: "manual",
+      clientSessionId: "fixture",
+      eventType: "Decision",
+      observedAt: "2026-05-02T00:00:00Z",
+      metadata: {
+        decision: "Store the receipt",
+        alternatives: [
+          "Run at 12:30: rejected because owners need overnight results",
+          "https://example.invalid:8080/api",
+          "Replay old receipts",
+        ],
+      },
+    };
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    try {
+      render(() => <DecisionCard event={event} />);
+      expect(screen.getByText("Run at 12:30").tagName).toBe("S");
+      expect(screen.getByText(/rejected because owners/).closest("s")).toBeNull();
+      expect(screen.getByText("https://example.invalid:8080/api").tagName).toBe("S");
+      expect(screen.getByText("Replay old receipts").tagName).toBe("S");
+      fireEvent.click(screen.getByRole("button", { name: "Copy citation" }));
+      await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+      const [ref, link] = writeText.mock.calls[0][0].split("\n");
+      expect(ref).toBe("[Black Box decision event/a+b] Store the receipt");
+      const url = new URL(link);
+      expect(url.origin).toBe(window.location.origin);
+      expect(url.searchParams.get("session")).toBe(event.sessionId);
+      expect(url.searchParams.get("event")).toBe(event.id);
+      expect(url.searchParams.get("project")).toBe("");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+  it("uses the recorded decision title in collapsed search results", () => {
+    const item: AgentEvent = {
+      id: "record",
+      sessionId: "session",
+      source: "manual",
+      clientSessionId: "client",
+      eventType: "Decision",
+      observedAt: "2020-01-01T00:00:00Z",
+      metadata: { decision: "Retain a receipt" },
+      text: "Retain a receipt\nWhy: Inspect later.\nConsidered: replay",
+    };
+    expect(eventHeadline(item)).toBe("Retain a receipt");
+    expect(eventHeadline({ ...item, metadata: null })).toBe(item.text);
+  });
+
   it("renders structured decision fields without using raw JSON as the headline", () => {
     const event: AgentEvent = {
       id: "evt-1",
@@ -265,4 +318,33 @@ describe("Idea events", () => {
     expect(link).toHaveAttribute("href", "obsidian://open?vault=obsidian&file=Ideas%2FEvidence");
     expect(link).not.toHaveAttribute("target");
   });
+});
+
+it("keeps the command available and reports a blocked citation clipboard", async () => {
+  const writeText = vi.fn().mockRejectedValue(new Error("Clipboard blocked"));
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  try {
+    const item: AgentEvent = {
+      id: "record",
+      sessionId: "session",
+      eventType: "Handoff",
+      source: "manual",
+      clientSessionId: "client",
+      observedAt: "2020-01-01T00:00:00Z",
+      metadata: { contextSummary: "Reviewed the receipt", nextAction: "Verify the recorder" },
+    };
+    render(() => <EventRenderer event={item} />);
+    fireEvent.click(screen.getByRole("button", { name: "Copy citation" }));
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("Clipboard unavailable."),
+    );
+    expect(screen.getByRole("button", { name: "Copy citation" })).toBeEnabled();
+    expect(writeText).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "[Black Box handoff record] Reviewed the receipt · next: Verify the recorder",
+      ),
+    );
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

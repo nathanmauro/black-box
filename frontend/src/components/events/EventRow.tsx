@@ -1,3 +1,4 @@
+import CopyCitation from "../CopyCitation";
 import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 import type { AgentEvent } from "../../lib/api";
 import { timeAgo, truncatePath } from "../../lib/format";
@@ -18,6 +19,7 @@ import ToolPayload, { payloadText } from "./ToolPayload";
 type EventRowProps = {
   event: AgentEvent;
   textExpanded?: boolean;
+  offerCitation?: boolean;
 };
 
 const PRIMARY_KEYS = [
@@ -92,6 +94,15 @@ export default function EventRow(props: EventRowProps) {
           </For>
         )}
       </Show>
+      <Show
+        when={
+          props.offerCitation ||
+          event().eventType === "Evidence" ||
+          event().eventType === "Projection"
+        }
+      >
+        <CopyCitation source={event()} headline={headline()} />
+      </Show>
     </article>
   );
 }
@@ -105,6 +116,10 @@ export type HeadlineSpan = { kind: "label" | "arg"; text: string };
  * fallback; `code`/`fileLink`/`url` presenter spans are the machine literals.
  */
 export function eventHeadlineSpans(event: AgentEvent): HeadlineSpan[] {
+  if (event.eventType === "Decision") {
+    const decision = parseMetadata(event.metadata).decision;
+    if (typeof decision === "string" && decision.trim()) return [{ kind: "label", text: decision }];
+  }
   if (event.eventType === "Idea") {
     // "title — oneLiner" from the structured fields, never the multi-line rendered text.
     return [
@@ -167,7 +182,7 @@ export function ReaderText(props: { text: string; expanded?: boolean }) {
   );
 }
 
-export function EventRenderer(props: { event: AgentEvent; textExpanded?: boolean }) {
+export function EventRenderer(props: EventRowProps) {
   switch (props.event.eventType) {
     case "Decision":
       return <DecisionCard event={props.event} />;
@@ -178,7 +193,13 @@ export function EventRenderer(props: { event: AgentEvent; textExpanded?: boolean
     case "Idea":
       return <IdeaCard event={props.event} />;
     default:
-      return <EventRow event={props.event} textExpanded={props.textExpanded} />;
+      return (
+        <EventRow
+          event={props.event}
+          textExpanded={props.textExpanded}
+          offerCitation={props.offerCitation}
+        />
+      );
   }
 }
 
