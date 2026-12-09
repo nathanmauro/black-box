@@ -1,3 +1,4 @@
+import CopyCitation from "../CopyCitation";
 import type { AgentEvent } from "../../lib/api";
 import { timeAgo, truncatePath } from "../../lib/format";
 import KindBadge from "../KindBadge";
@@ -24,6 +25,7 @@ export default function ObservationCard(props: ObservationCardProps) {
         <strong>{truncatePath(text())}</strong>
         <span class="event-card-time">{timeAgo(props.event.observedAt)}</span>
       </div>
+      <CopyCitation source={props.event} headline={text()} />
     </article>
   );
 }

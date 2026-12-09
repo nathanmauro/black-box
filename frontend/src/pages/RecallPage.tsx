@@ -1,3 +1,5 @@
+import CopyCitation from "../components/CopyCitation";
+import RejectedAlternatives from "../components/RejectedAlternatives";
 import { ReaderText } from "../components/events/EventRow";
 import HandoffContext from "../components/events/HandoffContext";
 import { A, useSearchParams } from "@solidjs/router";
@@ -808,7 +810,12 @@ function RecallCard(props: {
           <span>{Math.round(confidence() * 100)}%</span>
         </div>
       </Show>
-      <RecallList title="alternatives" items={alternatives()} />
+      <Show
+        when={props.item.kind.toLowerCase() === "decision"}
+        fallback={<RecallList title="alternatives" items={alternatives()} />}
+      >
+        <RejectedAlternatives items={alternatives()} />
+      </Show>
       <RecallList title="open loops" items={openLoops()} />
       <Show when={props.item.nextAction}>
         {(nextAction) => (
@@ -817,6 +824,11 @@ function RecallCard(props: {
           </p>
         )}
       </Show>
+      <CopyCitation
+        source={props.item}
+        headline={props.item.headline}
+        nextAction={props.item.nextAction}
+      />
       <Show when={props.item.kind.toLowerCase() === "decision"}>
         <div class="recall-card-actions">
           <button

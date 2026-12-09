@@ -473,7 +473,7 @@ describe("RecallPage", () => {
           expect.stringContaining(`event=${selected.eventId}`),
         );
         if (selected === populated) {
-          expect(within(card).getByText("alternatives")).toBeInTheDocument();
+          expect(within(card).getByText("Rejected alternatives")).toBeInTheDocument();
           expect(within(card).getByText("open loops")).toBeInTheDocument();
           expect(
             within(card)
@@ -481,7 +481,7 @@ describe("RecallPage", () => {
               .map((li) => li.textContent),
           ).toEqual([...populated.alternatives, ...populated.openLoops]);
         } else {
-          expect(within(card).queryByText("alternatives")).not.toBeInTheDocument();
+          expect(within(card).queryByText("Rejected alternatives")).not.toBeInTheDocument();
           expect(within(card).queryByText("open loops")).not.toBeInTheDocument();
           expect(within(card).queryByRole("list")).not.toBeInTheDocument();
           expect(card).not.toHaveTextContent(populated.alternatives[0]);

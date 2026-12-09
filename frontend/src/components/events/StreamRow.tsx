@@ -99,7 +99,9 @@ export default function StreamRow(props: StreamRowProps) {
           </div>
           <Show
             when={props.humanMode}
-            fallback={<EventRenderer event={item()} textExpanded={props.textExpanded} />}
+            fallback={
+              <EventRenderer event={item()} textExpanded={props.textExpanded} offerCitation />
+            }
           >
             {/* The headline unclamps when expanded, so the turn itself is not repeated here. */}
             <TurnFollowup eventId={item().id} textExpanded={props.textExpanded} />

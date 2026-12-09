@@ -79,7 +79,7 @@ for (const viewport of [
       expect(source.searchParams.get("event")).toBe(capture.eventId);
       expect(source.searchParams.get("session")).toBe(capture.sessionId);
       if (selected === populated) {
-        await expect(card.getByText("alternatives", { exact: true })).toBeVisible();
+        await expect(card.getByRole("list", { name: "Rejected alternatives" })).toBeVisible();
         await expect(card.getByText("open loops", { exact: true })).toBeVisible();
         await expect(card.getByRole("listitem")).toHaveText([
           ...populated.alternatives,
@@ -89,7 +89,7 @@ for (const viewport of [
           path: test.info().outputPath(`evidence-lists-${viewport.width}.png`),
         });
       } else {
-        await expect(card.getByText("alternatives", { exact: true })).toHaveCount(0);
+        await expect(card.getByRole("list", { name: "Rejected alternatives" })).toHaveCount(0);
         await expect(card.getByText("open loops", { exact: true })).toHaveCount(0);
         await expect(card.getByRole("list")).toHaveCount(0);
         await expect(card).not.toContainText(populated.alternatives[0]);

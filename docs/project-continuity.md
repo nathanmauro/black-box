@@ -69,6 +69,17 @@ intervening events reachable. See the
 [reader request-state verification](superpowers/plans/2026-10-03-session-reader-request-state.md).
 
 
+## Citing recorded evidence
+
+Expand a Stream search result to read its source with **Open at this event**. **Copy citation**
+copies the full event ID, the first line of the recorded heading when available, and its Browse
+URL. Structured captures in Browse and Recall offer the same action. A recorded next action
+accompanies handoff citations.
+
+Decision cards show rejected options with a strike-through. Record an alternative as
+`Option: reason` to keep the reason readable beside the option. Entries containing only an option
+display that option on its own.
+
 ## Record a changed decision
 
 In the web interface, choose a project in **Recall**, then enter a separate question. Suggestions
