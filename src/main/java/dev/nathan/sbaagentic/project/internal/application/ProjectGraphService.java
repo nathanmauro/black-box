@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class ProjectGraphService implements ProjectGraphOperations {
@@ -38,6 +39,7 @@ public class ProjectGraphService implements ProjectGraphOperations {
         this.aliasService = aliasService;
     }
 
+    @Transactional(readOnly = true)
     public ProjectTrajectoryResponse graph(String projectKey) {
         String canonicalKey = aliasService.resolve(ProjectKeyCodec.decode(projectKey));
         List<TrajectoryCapture> captures = store.recentCaptures(canonicalKey, CAPTURE_LIMIT).stream()

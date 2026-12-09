@@ -14,6 +14,7 @@ import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * JDBC adapter for {@code project_broadcasts}. The SQL is shared by SQLite and PostgreSQL: both
@@ -112,6 +113,7 @@ public class BroadcastSqlStore implements BroadcastStore {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<StoredBroadcast> find(
             Collection<String> projectScopes, String kind, Visibility visibility, Instant now, int limit) {
         if (projectScopes != null && projectScopes.isEmpty()) {

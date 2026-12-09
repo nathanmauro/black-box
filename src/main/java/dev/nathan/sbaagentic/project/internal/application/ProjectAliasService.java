@@ -32,6 +32,7 @@ import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -81,24 +82,28 @@ public class ProjectAliasService implements ProjectScopeOperations {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public String resolve(String scope) {
 
         return snapshot().resolve(scope);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<String> scopesFor(String scope) {
 
         return snapshot().scopesFor(scope);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<ProjectScope> projectScopesFor(String scope) {
 
         return snapshot().projectScopesFor(scope);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public ProjectAliasSnapshot snapshot() {
 
         return currentSnapshot();

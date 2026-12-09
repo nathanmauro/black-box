@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.zaxxer.hikari.HikariDataSource;
+import dev.nathan.sbaagentic.project.ProjectKey;
 import java.sql.Connection;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -128,11 +129,27 @@ class SqliteReadPoolHttpTest {
     }
 
     @Test
-    void aSessionsReadCompletesWhileTheWriterIsBusy() throws Exception {
+    void frequentReadsCompleteWhileTheWriterIsBusy() throws Exception {
+        String project = "/fixture/read-pool";
+        var message = Map.of("repo", project, "key", "fixture-marker", "kind", "hazard", "message", "Synthetic notice");
+        assertThat(http.postForEntity("/api/broadcasts", message, String.class).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+        String key = ProjectKey.of(project).encoded();
         try (Connection held =
                 app.getBean("sqliteWriter", HikariDataSource.class).getConnection()) {
-            assertThat(http.getForEntity("/api/sessions", String.class).getStatusCode())
-                    .isEqualTo(HttpStatus.OK);
+            for (String endpoint : List.of(
+                    "/api/sessions",
+                    "/api/projects",
+                    "/api/projects/" + key + "/graph",
+                    "/api/recall?query=",
+                    "/api/events/facets?q=is:all")) {
+                assertThat(http.getForEntity(endpoint, String.class).getStatusCode())
+                        .as(endpoint)
+                        .isEqualTo(HttpStatus.OK);
+            }
+            var scoped = http.getForEntity("/api/recall?project=" + project, String.class);
+            assertThat(scoped.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(scoped.getBody()).contains("fixture-marker");
         }
     }
 
@@ -151,6 +168,8 @@ class SqliteReadPoolHttpTest {
                             "cli",
                             "clientSessionId",
                             "busy-readers",
+                            "cwd",
+                            "/fixture/read-pool",
                             "eventType",
                             "Observation",
                             "text",
