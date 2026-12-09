@@ -61,6 +61,54 @@ class BroadcastSqlStoreTest {
     }
 
     @Test
+    void sessionStartShowsCurrentProjectStateAndOnlyTheNextDayOfFollowUps() {
+        service.set(hazard(CATALOG, "other", "Other project"));
+        assertThat(service.sessionStart(BLACK_BOX, false).context()).isEmpty();
+        service.set(hazard(BLACK_BOX, "lock", "Database busy"));
+        service.set(broadcast(BLACK_BOX, "contract", "invariant", "Use the stable API", null));
+        service.set(broadcast(
+                BLACK_BOX,
+                "soon",
+                "tentacle",
+                "Review by tomorrow",
+                clock.instant().plus(Duration.ofDays(1)).toString()));
+        service.set(broadcast(
+                BLACK_BOX,
+                "later",
+                "tentacle",
+                "Next week",
+                clock.instant().plus(Duration.ofDays(7)).toString()));
+        service.set(broadcast(
+                BLACK_BOX,
+                "overdue",
+                "tentacle",
+                "Stale noise",
+                clock.instant().minusSeconds(2).toString()));
+        var parent = service.sessionStart(BLACK_BOX, false);
+        assertThat(parent.items()).isEqualTo(3);
+        assertThat(parent.context())
+                .contains("hazard [lock] Database busy", "invariant [contract]", "tentacle [soon]")
+                .doesNotContain("later", "overdue", "Other project");
+        assertThat(service.sessionStart(BLACK_BOX, true).context()).isEqualTo("hazard [lock] Database busy");
+        clock.advance(Duration.ofDays(1));
+        assertThat(service.sessionStart(BLACK_BOX, false).context()).doesNotContain("tentacle");
+    }
+
+    @Test
+    void sessionStartBoundsUnicodeAndKeepsEachKeyedMessageOnOneLine() {
+        for (int i = 0; i < 8; i++) {
+            service.set(hazard(BLACK_BOX, "long-" + i, "first\nnext " + "🧪".repeat(90)));
+        }
+        for (boolean subagent : List.of(false, true)) {
+            var state = service.sessionStart(BLACK_BOX, subagent);
+            assertThat((state.context() + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8).length)
+                    .isLessThanOrEqualTo(subagent ? 120 : 300);
+            assertThat(state.context()).contains("first next").doesNotContain("�", "\nnext");
+            assertThat(state.context().lines().count()).isEqualTo(state.items());
+        }
+    }
+
+    @Test
     void aSameMillisecondAgentEditInvalidatesThePreviouslyDisplayedVersion() {
         var before = service.set(broadcast(BLACK_BOX, "review", "tentacle", "Initial", null));
         var after = service.set(broadcast(BLACK_BOX, "review", "tentacle", "Edited", null));
@@ -375,23 +423,19 @@ class BroadcastSqlStoreTest {
     }
 
     private BroadcastUpsert hazard(String repo, String key, String message) {
-
         return broadcast(repo, key, "hazard", message, null);
     }
 
     private static BroadcastUpsert broadcast(String repo, String key, String kind, String message, String followUp) {
-
         return new BroadcastUpsert("claude", "s-1", repo, key, kind, message, null, null, followUp);
     }
 
     private dev.nathan.sbaagentic.memory.internal.application.BroadcastListResponse list(
             String project, String kind, boolean staleOnly, boolean includeCleared) {
-
         return service.list(new BroadcastListQuery(project, kind, staleOnly, null, null, includeCleared, null));
     }
 
     private int rowCount() {
-
         return jdbc.queryForObject("SELECT count(*) FROM project_broadcasts", Integer.class);
     }
 
@@ -410,19 +454,16 @@ class BroadcastSqlStoreTest {
 
         @Override
         public ZoneId getZone() {
-
             return ZoneOffset.UTC;
         }
 
         @Override
         public Clock withZone(ZoneId zone) {
-
             return this;
         }
 
         @Override
         public Instant instant() {
-
             return now;
         }
     }

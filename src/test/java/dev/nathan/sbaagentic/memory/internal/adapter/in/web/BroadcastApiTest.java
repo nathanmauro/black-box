@@ -45,6 +45,24 @@ class BroadcastApiTest {
     ToolCallbackProvider callbacks;
 
     @Test
+    void sessionStartIsScopedAndSubagentsReceiveOnlyActiveHazards() throws Exception {
+        String project = uniqueRepo();
+        set(project, "lock", "hazard", "Capture in progress.");
+        set(project, "shape", "invariant", "Preserve exact IDs.");
+        mockMvc.perform(get("/api/broadcasts/session-start")
+                        .param("project", project)
+                        .param("subagent", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").value(1))
+                .andExpect(jsonPath("$.context").value("hazard [lock] Capture in progress."));
+        mockMvc.perform(get("/api/broadcasts/session-start").param("project", uniqueRepo()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").value(0))
+                .andExpect(jsonPath("$.context").value(""));
+        mockMvc.perform(get("/api/broadcasts/session-start")).andExpect(status().isBadRequest());
+    }
+
+    @Test
     void putAndPostUpsertByKeyAndGetListsTheOpenSet() throws Exception {
         String repo = uniqueRepo();
 
@@ -176,7 +194,6 @@ class BroadcastApiTest {
     }
 
     private RequestBuilder reviewRequest(JsonNode row, String action) throws Exception {
-
         return post("/api/broadcasts/{id}/review", row.path("id").asText())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(
@@ -313,7 +330,6 @@ class BroadcastApiTest {
     }
 
     private static String body(String repo, String key, String kind, String message) {
-
         return """
             {"source":"claude","clientSessionId":"s-1","repo":"%s","key":"%s","kind":"%s","message":"%s"}
             """.formatted(repo, key, kind, message);
@@ -330,19 +346,16 @@ class BroadcastApiTest {
     }
 
     private static String uniqueRepo() {
-
         return "/work/broadcast-" + UUID.randomUUID();
     }
 
     private JsonNode json(String body) throws Exception {
-
         return objectMapper.readTree(body);
     }
 
     private ToolCallback callback(String name) {
         for (ToolCallback callback : callbacks.getToolCallbacks()) {
             if (callback.getToolDefinition().name().equals(name)) {
-
                 return callback;
             }
         }

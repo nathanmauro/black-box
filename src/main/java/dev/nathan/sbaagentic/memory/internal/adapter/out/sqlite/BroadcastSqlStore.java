@@ -100,7 +100,6 @@ public class BroadcastSqlStore implements BroadcastStore {
             String projectScope, String key, Instant clearedAt, String clearedBy, String reason) {
         Optional<StoredBroadcast> open = openRow(projectScope, key);
         if (open.isEmpty()) {
-
             return Optional.empty();
         }
 
@@ -112,7 +111,6 @@ public class BroadcastSqlStore implements BroadcastStore {
                  WHERE id = ? AND cleared_at IS NULL
                 """, format(clearedAt), clearedBy, reason, open.get().id());
         if (updated == 0) {
-
             return Optional.empty();
         }
 
@@ -138,10 +136,9 @@ public class BroadcastSqlStore implements BroadcastStore {
             String kind,
             Visibility visibility,
             Instant now,
-            Instant staleCutoff,
+            Instant threshold,
             int limit) {
         if (projectScopes != null && projectScopes.isEmpty()) {
-
             return new BroadcastPage(List.of(), 0);
         }
         List<String> predicates = new ArrayList<>();
@@ -165,12 +162,21 @@ public class BroadcastSqlStore implements BroadcastStore {
                         """);
                 args.add(format(now));
                 args.add(format(now));
-                args.add(format(staleCutoff));
+                args.add(format(threshold));
             }
             case OPEN -> {
                 predicates.add("cleared_at IS NULL AND (expires_at IS NULL OR expires_at > ? OR kind = ?)");
                 args.add(format(now));
                 args.add(TENTACLE);
+            }
+            case UPCOMING -> {
+                predicates.add("""
+                        kind = 'tentacle' AND cleared_at IS NULL AND (expires_at IS NULL OR expires_at > ?)
+                        AND follow_up_at > ? AND follow_up_at <= ?
+                        """);
+                args.add(format(now));
+                args.add(format(now));
+                args.add(format(threshold));
             }
             case STALE -> {
                 predicates.add("""
@@ -181,7 +187,7 @@ public class BroadcastSqlStore implements BroadcastStore {
                         """);
                 args.add(format(now));
                 args.add(format(now));
-                args.add(format(staleCutoff));
+                args.add(format(threshold));
             }
             case ALL -> {
                 // History view: no visibility predicate.
@@ -192,11 +198,16 @@ public class BroadcastSqlStore implements BroadcastStore {
         String where = predicates.isEmpty() ? "" : " WHERE " + String.join(" AND ", predicates);
         // Match the digest order before LIMIT: a recent flood of low-priority or stale rows
         // cannot hide an older hazard, or keep a due tentacle out of the review queue.
-        String order = visibility == Visibility.STALE ? "updated_at ASC, broadcast_key ASC, id DESC" : """
+        String order =
+                switch (visibility) {
+                    case STALE -> "updated_at ASC, broadcast_key ASC, id DESC";
+                    case UPCOMING -> "follow_up_at ASC, broadcast_key ASC, id DESC";
+                    default -> """
                 CASE kind WHEN 'hazard' THEN 0 WHEN 'tentacle' THEN 1 ELSE 2 END,
                 CASE severity WHEN 'blocker' THEN 0 WHEN 'warn' THEN 1 ELSE 2 END,
                 updated_at DESC, broadcast_key ASC, id DESC
                 """;
+                };
         // List callers only need their bounded page. Recall also reports how many eligible
         // rows were omitted, from the same read snapshot as the displayed items.
         String count = visibility == Visibility.ACTIVE ? "COUNT(*) OVER ()" : "0";
@@ -261,7 +272,6 @@ public class BroadcastSqlStore implements BroadcastStore {
     private static final RowMapper<StoredBroadcast> ROW = BroadcastSqlStore::mapRow;
 
     private static StoredBroadcast mapRow(ResultSet rs, int rowNum) throws SQLException {
-
         return new StoredBroadcast(
                 rs.getString("id"),
                 rs.getString("project_scope"),
@@ -282,17 +292,14 @@ public class BroadcastSqlStore implements BroadcastStore {
     }
 
     static String format(Instant value) {
-
         return value == null ? null : TIMESTAMP.format(value);
     }
 
     private static Instant parse(String value) {
-
         return value == null ? null : Instant.parse(value);
     }
 
     private static String placeholders(int count) {
-
         return String.join(", ", Collections.nCopies(count, "?"));
     }
 }

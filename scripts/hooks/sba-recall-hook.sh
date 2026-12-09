@@ -15,9 +15,15 @@ SBA_RECALL_WITHIN_HOURS="${SBA_RECALL_WITHIN_HOURS:-720}"
 SBA_RECALL_LIMIT="${SBA_RECALL_LIMIT:-3}"
 SBA_RECALL_MAX_CHARS="${SBA_RECALL_MAX_CHARS:-4000}"
 
+MODE="${SBA_RECALL_MODE:-history}"
 CLIENT="${SBA_RECALL_CLIENT:-unknown}"
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --mode)
+      MODE="${2:-}"
+      shift
+      [ "$#" -eq 0 ] || shift
+      ;;
     --client)
       if [ "${2:-}" != "" ]; then
         CLIENT="$2"
@@ -118,7 +124,7 @@ if [ "$SOURCE" = "compact" ]; then
 fi
 
 AGENT_ID="$(jq -r 'if has("agent_id") then (.agent_id // "" | tostring) else "" end' <<<"$RAW" 2>/dev/null)"
-if [ -n "$AGENT_ID" ]; then
+if [ -n "$AGENT_ID" ] && [ "$MODE" != "state" ]; then
   recall_log "skipped:subagent" "${CWD:-"-"}" "$SESSION_ID" 0 0
   exit 0
 fi
@@ -129,7 +135,24 @@ if [ -z "$CWD" ]; then
 fi
 
 ENCODED_CWD="$(jq -nr --arg v "$CWD" '$v | @uri')"
-RECALL_URL="$SBA_AGENTIC_URL/api/recall?scope=$ENCODED_CWD&withinHours=$SBA_RECALL_WITHIN_HOURS&kinds=decision,handoff&limit=$SBA_RECALL_LIMIT"
+case "$MODE" in
+  history)
+    RECALL_URL="$SBA_AGENTIC_URL/api/recall?scope=$ENCODED_CWD&withinHours=$SBA_RECALL_WITHIN_HOURS&kinds=decision,handoff&limit=$SBA_RECALL_LIMIT"
+    ;;
+  state)
+    SUBAGENT=false
+    STATE_BYTES=300
+    if [ -n "$AGENT_ID" ]; then
+      SUBAGENT=true
+      STATE_BYTES=120
+    fi
+    RECALL_URL="$SBA_AGENTIC_URL/api/broadcasts/session-start?project=$ENCODED_CWD&subagent=$SUBAGENT"
+    ;;
+  *)
+    recall_log "skipped:bad-mode" "$CWD" "$SESSION_ID" 0 0
+    exit 0
+    ;;
+esac
 # These are declarations about this invocation, never inferred from recalled event authors.
 case "$CLIENT" in codex|claude|manual|sidebar|other) TELEMETRY_CLIENT="$CLIENT" ;; *) TELEMETRY_CLIENT="unknown" ;; esac
 case "${SBA_RECALL_PURPOSE:-normal}" in normal|audit|test) TELEMETRY_PURPOSE="${SBA_RECALL_PURPOSE:-normal}" ;; *) TELEMETRY_PURPOSE="unknown" ;; esac
@@ -145,6 +168,21 @@ if ! RESPONSE="$(curl -fsS --max-time 3 \
 fi
 if [ -z "$RESPONSE" ]; then
   recall_log "unreachable" "$CWD" "$SESSION_ID" 0 0
+  exit 0
+fi
+
+if [ "$MODE" = "state" ]; then
+  # Older or misconfigured endpoints must never send an HTML error or oversized text to a host.
+  BLOCK="$(jq -er --argjson max "$STATE_BYTES" '
+    .context | strings | select(length > 0 and utf8bytelength < $max and index("\u0000") == null)
+  ' <<<"$RESPONSE" 2>/dev/null)" || BLOCK=""
+  if [ -n "$BLOCK" ]; then
+    ITEMS="$(awk 'END {print NR}' <<<"$BLOCK")"
+    recall_log "ok" "$CWD" "$SESSION_ID" "$ITEMS" "${#BLOCK}"
+    printf '%s\n' "$BLOCK"
+  else
+    recall_log "empty" "$CWD" "$SESSION_ID" 0 0
+  fi
   exit 0
 fi
 

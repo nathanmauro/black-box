@@ -8,6 +8,7 @@ import dev.nathan.sbaagentic.memory.internal.application.port.BroadcastStore.Vis
 import dev.nathan.sbaagentic.memory.internal.domain.BroadcastDigest;
 import dev.nathan.sbaagentic.memory.internal.domain.BroadcastKind;
 import dev.nathan.sbaagentic.memory.internal.domain.BroadcastSeverity;
+import dev.nathan.sbaagentic.memory.internal.domain.SessionStartState;
 import dev.nathan.sbaagentic.project.ProjectKey;
 import dev.nathan.sbaagentic.recording.ProjectScopeResolver;
 import java.time.Clock;
@@ -18,6 +19,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -133,7 +135,6 @@ public class BroadcastService implements RecallBroadcastSource {
             throw new IllegalArgumentException("expectedUpdatedAt and action are required.");
         }
         if (!expected.equals(expected.truncatedTo(ChronoUnit.MILLIS))) {
-
             return Optional.empty();
         }
         Instant now = now();
@@ -156,7 +157,6 @@ public class BroadcastService implements RecallBroadcastSource {
     private Optional<StoredBroadcast> renew(String id, Instant expected, Instant now) {
         var observed = store.byId(id).filter(row -> row.clearedAt() == null && expected.equals(row.updatedAt()));
         if (observed.isEmpty()) {
-
             return Optional.empty();
         }
         StoredBroadcast row = observed.get();
@@ -196,10 +196,26 @@ public class BroadcastService implements RecallBroadcastSource {
         return new BroadcastListResponse(page, page.size(), staleAfterHours, now);
     }
 
+    public SessionStartState sessionStart(String project, boolean subagent) {
+        List<String> scopes = requiredScopes(project);
+        Instant now = now();
+        Instant cutoff = now.minus(defaultStaleAfter());
+        List<StoredBroadcast> rows = new ArrayList<>(
+                store.find(scopes, "hazard", Visibility.ACTIVE, now, cutoff, 8).rows());
+        if (!subagent) {
+            rows.addAll(store.find(scopes, "invariant", Visibility.ACTIVE, now, cutoff, 3)
+                    .rows());
+            rows.addAll(store.find(scopes, "tentacle", Visibility.UPCOMING, now, now.plus(Duration.ofDays(1)), 3)
+                    .rows());
+        }
+
+        return SessionStartState.from(
+                rows.stream().map(row -> view(row, now, defaultStaleAfter())).toList(), subagent);
+    }
+
     @Override
     public BroadcastDigest digestFor(List<String> projectScopes) {
         if (projectScopes == null || projectScopes.isEmpty()) {
-
             return BroadcastDigest.EMPTY;
         }
         Instant now = now();
@@ -210,7 +226,6 @@ public class BroadcastService implements RecallBroadcastSource {
             }
         }
         if (scopes.isEmpty()) {
-
             return BroadcastDigest.EMPTY;
         }
 
@@ -230,7 +245,6 @@ public class BroadcastService implements RecallBroadcastSource {
     }
 
     private ProjectBroadcast view(StoredBroadcast row, Instant now, Duration staleAfter) {
-
         return new ProjectBroadcast(
                 row.id(),
                 row.projectScope(),
@@ -253,11 +267,9 @@ public class BroadcastService implements RecallBroadcastSource {
 
     private static String status(StoredBroadcast row, Instant now) {
         if (row.clearedAt() != null) {
-
             return ProjectBroadcast.STATUS_CLEARED;
         }
         if (expired(row, now)) {
-
             return ProjectBroadcast.STATUS_EXPIRED;
         }
 
@@ -271,15 +283,12 @@ public class BroadcastService implements RecallBroadcastSource {
      */
     private static boolean stale(StoredBroadcast row, Instant now, Duration staleAfter) {
         if (row.clearedAt() != null || !BroadcastKind.TENTACLE.wireName().equals(row.kind())) {
-
             return false;
         }
         if (expired(row, now)) {
-
             return true;
         }
         if (row.followUpAt() != null) {
-
             return !row.followUpAt().isAfter(now);
         }
 
@@ -291,7 +300,6 @@ public class BroadcastService implements RecallBroadcastSource {
     }
 
     private static boolean expired(StoredBroadcast row, Instant now) {
-
         return row.expiresAt() != null && !row.expiresAt().isAfter(now);
     }
 
@@ -321,7 +329,6 @@ public class BroadcastService implements RecallBroadcastSource {
 
     private static String kindFilter(String kind, boolean staleOnly) {
         if (kind == null || kind.isBlank()) {
-
             return staleOnly ? BroadcastKind.TENTACLE.wireName() : null;
         }
         BroadcastKind parsed = BroadcastKind.parse(kind);
@@ -370,7 +377,6 @@ public class BroadcastService implements RecallBroadcastSource {
 
     private static String bounded(String value, int maxChars, String field) {
         if (value == null || value.isBlank()) {
-
             return null;
         }
         String stripped = value.strip();
@@ -383,9 +389,7 @@ public class BroadcastService implements RecallBroadcastSource {
 
     private static Instant expiresAt(BroadcastKind kind, Integer ttlHours, Instant followUp, Instant now) {
         if (ttlHours == null) {
-            if (kind == BroadcastKind.TENTACLE && followUp != null)
-
-                return null;
+            if (kind == BroadcastKind.TENTACLE && followUp != null) return null;
 
             return kind.defaultTtl().map(now::plus).orElse(null);
         }
@@ -398,18 +402,15 @@ public class BroadcastService implements RecallBroadcastSource {
 
     static Instant followUpAt(String value) {
         if (value == null || value.isBlank()) {
-
             return null;
         }
         String stripped = value.strip();
         try {
-
             return OffsetDateTime.parse(stripped).toInstant().truncatedTo(ChronoUnit.MILLIS);
         } catch (DateTimeException ignored) {
             // Fall through to a bare date.
         }
         try {
-
             return LocalDate.parse(stripped).atStartOfDay().toInstant(ZoneOffset.UTC);
         } catch (DateTimeException ex) {
             throw new IllegalArgumentException("followUpAt must be an ISO-8601 date-time with offset or a date.");
@@ -418,7 +419,6 @@ public class BroadcastService implements RecallBroadcastSource {
 
     private static int staleAfterHours(Integer value) {
         if (value == null || value <= 0) {
-
             return DEFAULT_STALE_AFTER_HOURS;
         }
 
@@ -427,7 +427,6 @@ public class BroadcastService implements RecallBroadcastSource {
 
     private static int listLimit(Integer value) {
         if (value == null || value <= 0) {
-
             return DEFAULT_LIST_LIMIT;
         }
 
@@ -435,13 +434,11 @@ public class BroadcastService implements RecallBroadcastSource {
     }
 
     private static Duration defaultStaleAfter() {
-
         return Duration.ofHours(DEFAULT_STALE_AFTER_HOURS);
     }
 
     /** Stored timestamps have millisecond precision, so reads compare equal to what was written. */
     private Instant now() {
-
         return clock.instant().truncatedTo(ChronoUnit.MILLIS);
     }
 }

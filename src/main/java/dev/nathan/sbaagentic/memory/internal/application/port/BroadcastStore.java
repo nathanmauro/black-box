@@ -14,6 +14,8 @@ public interface BroadcastStore {
         ACTIVE,
         /** Uncleared, plus expired tentacles, which only an explicit clear closes. */
         OPEN,
+        /** Unexpired tentacles needing follow-up between now and the caller's upper bound. */
+        UPCOMING,
         /** Open tentacles whose review deadline or lease has passed. */
         STALE,
         /** Every row, cleared history included. */
@@ -50,7 +52,7 @@ public interface BroadcastStore {
             String kind,
             Visibility visibility,
             Instant now,
-            Instant staleCutoff,
+            Instant threshold,
             int limit);
 
     record BroadcastPage(List<StoredBroadcast> rows, int omittedFromRecallPage) {}
