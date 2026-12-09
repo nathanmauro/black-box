@@ -43,6 +43,8 @@ import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Repository
 @DependsOnDatabaseInitialization
@@ -85,10 +87,17 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     private final EventFtsIndex ftsIndex;
     private final boolean postgres;
     private final SqlInstant observedTime;
+    private final TransactionOperations writes;
 
     public RecordingSqlStore(
             JdbcTemplate jdbcTemplate, ObjectMapper objectMapper, Clock clock, EventFtsIndex ftsIndex) {
-        this(jdbcTemplate, objectMapper, clock, ftsIndex, "sqlite");
+        this(
+                jdbcTemplate,
+                objectMapper,
+                clock,
+                ftsIndex,
+                "sqlite",
+                new TransactionTemplate(new SqliteTransactionManager(jdbcTemplate.getDataSource())));
     }
 
     @Autowired
@@ -97,7 +106,9 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
             ObjectMapper objectMapper,
             Clock clock,
             EventFtsIndex ftsIndex,
-            @Value("${sba.storage.backend:sqlite}") String backend) {
+            @Value("${sba.storage.backend:sqlite}") String backend,
+            TransactionOperations writes) {
+        this.writes = writes;
         this.postgres = "postgres".equals(backend);
         this.observedTime = SqlInstant.column("e.observed_at", postgres);
         this.jdbcTemplate = jdbcTemplate;
@@ -117,7 +128,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
      */
     @PostConstruct
     public void ensureSchema() {
-        StreamPositionStore.initialize(jdbcTemplate);
+        StreamPositionStore.initialize(jdbcTemplate, writes);
         ensureSessionTimeIndex();
         if (postgres) {
             ensureTimeIndexes();

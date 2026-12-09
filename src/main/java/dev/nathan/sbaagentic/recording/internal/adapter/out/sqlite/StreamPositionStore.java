@@ -2,16 +2,15 @@ package dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite;
 
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
-import org.springframework.transaction.support.TransactionTemplate;
 
 /** Commit-ordered append positions; independent of caller timestamps and optional publications. */
 public final class StreamPositionStore {
     private StreamPositionStore() {}
 
-    public static void initialize(JdbcTemplate jdbc) {
-        new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource())).executeWithoutResult(status -> {
+    public static void initialize(JdbcTemplate jdbc, TransactionOperations writes) {
+        writes.executeWithoutResult(status -> {
             jdbc.update(
                     "INSERT INTO event_stream_state(id, generation, last_position) VALUES (1, ?, 0) ON CONFLICT(id) DO NOTHING",
                     UUID.randomUUID().toString());

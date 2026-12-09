@@ -29,6 +29,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionOperations;
 
 /**
  * End-to-end check that a newly ingested event is pushed to a live {@code /api/stream} subscriber as
@@ -59,6 +60,9 @@ class EventStreamTest {
 
     @Autowired
     JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    TransactionOperations writes;
 
     @Test
     void idleStreamReceivesHeartbeatBeforeProxyTimeoutWithoutNewEvents() throws Exception {
@@ -314,7 +318,7 @@ class EventStreamTest {
                 )
                 VALUES (?, ?, 'codex', ?, 'Decision', 'assistant', ?, ?)
                 """, eventId, sessionId, sessionId + "-client", text, observedAt);
-        StreamPositionStore.initialize(jdbcTemplate);
+        StreamPositionStore.initialize(jdbcTemplate, writes);
     }
 
     private String cursorFor(String id) {

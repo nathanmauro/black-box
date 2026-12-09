@@ -25,10 +25,9 @@ import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitializat
 import org.springframework.context.annotation.Primary;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.TransactionException;
-import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.support.TransactionOperations;
 
 @Primary
 @Repository
@@ -44,6 +43,7 @@ public class SqliteVecVectorStore implements MemoryVectorStore {
 
     private final JdbcTemplate jdbcTemplate;
     private final DataSource dataSource;
+    private final TransactionOperations writes;
     private final MemoryVectorProperties vectorProperties;
     private final MemoryEmbeddingProperties embeddingProperties;
     private final BruteForceVectorStore fallback;
@@ -54,7 +54,9 @@ public class SqliteVecVectorStore implements MemoryVectorStore {
             DataSource dataSource,
             MemoryVectorProperties vectorProperties,
             MemoryEmbeddingProperties embeddingProperties,
-            BruteForceVectorStore fallback) {
+            BruteForceVectorStore fallback,
+            TransactionOperations writes) {
+        this.writes = writes;
         this.jdbcTemplate = jdbcTemplate;
         this.dataSource = dataSource;
         this.vectorProperties = vectorProperties;
@@ -80,7 +82,7 @@ public class SqliteVecVectorStore implements MemoryVectorStore {
         try {
             // The native index is disposable. Canonical embeddings can predate extension enablement
             // or survive an interrupted index update, so never trust an existing index at startup.
-            new TransactionTemplate(new DataSourceTransactionManager(dataSource)).executeWithoutResult(status -> {
+            writes.executeWithoutResult(status -> {
                 jdbcTemplate.update("DELETE FROM memory_vec");
                 jdbcTemplate.update("""
                         INSERT INTO memory_vec(key, embedding)

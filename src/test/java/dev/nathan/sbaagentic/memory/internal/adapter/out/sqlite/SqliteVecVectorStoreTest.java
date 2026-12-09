@@ -23,9 +23,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.transaction.support.TransactionTemplate;
 
 class SqliteVecVectorStoreTest {
 
@@ -142,7 +144,8 @@ class SqliteVecVectorStoreTest {
                 dataSource,
                 vectorProperties(extensionPath.toString()),
                 embeddingProperties(),
-                bruteForce);
+                bruteForce,
+                new TransactionTemplate(new DataSourceTransactionManager(dataSource)));
         sqliteVec.initialize();
 
         return new Fixture(new EmbeddingSqlStore(jdbcTemplate, sqliteVecProvider(sqliteVec)), bruteForce, sqliteVec);
@@ -156,7 +159,12 @@ class SqliteVecVectorStoreTest {
         JdbcTemplate jdbcTemplate = new JdbcTemplate(dataSource);
         BruteForceVectorStore bruteForce = new BruteForceVectorStore(jdbcTemplate);
         SqliteVecVectorStore sqliteVec = new SqliteVecVectorStore(
-                jdbcTemplate, dataSource, vectorProperties(""), embeddingProperties(), bruteForce);
+                jdbcTemplate,
+                dataSource,
+                vectorProperties(""),
+                embeddingProperties(),
+                bruteForce,
+                new TransactionTemplate(new DataSourceTransactionManager(dataSource)));
         sqliteVec.initialize();
 
         return new Fixture(new EmbeddingSqlStore(jdbcTemplate, sqliteVecProvider(sqliteVec)), bruteForce, sqliteVec);
