@@ -8,6 +8,7 @@ import dev.nathan.sbaagentic.summary.SummaryModelProperties;
 import dev.nathan.sbaagentic.summary.internal.application.port.LocalSummaryModel;
 import java.net.SocketTimeoutException;
 import java.net.http.HttpTimeoutException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -37,18 +38,30 @@ public class LocalAiClient implements LocalSummaryModel, SummaryModelOperations 
     /** Folding rounds before we give up and clamp; each round shrinks the set by ~budget/part-size. */
     private static final int MAX_REDUCE_ROUNDS = 6;
 
+    private static final Duration MAX_HEALTH_TIMEOUT = Duration.ofMillis(500);
+
     private final SummaryModelProperties properties;
     private final RestClient restClient;
+    private final RestClient healthClient;
 
     public LocalAiClient(SummaryModelProperties properties) {
         this.properties = properties;
+        Duration timeout = properties.getTimeout();
+        this.restClient = client(properties, timeout);
+        this.healthClient = timeout.toMillis() >= 1 && timeout.compareTo(MAX_HEALTH_TIMEOUT) <= 0
+                ? restClient
+                : client(properties, MAX_HEALTH_TIMEOUT);
+    }
+
+    private static RestClient client(SummaryModelProperties properties, Duration timeout) {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
-        requestFactory.setConnectTimeout(this.properties.getTimeout());
-        requestFactory.setReadTimeout(this.properties.getTimeout());
-        this.restClient = RestClient.builder()
-                .baseUrl(this.properties.getBaseUrl())
+        requestFactory.setConnectTimeout(timeout);
+        requestFactory.setReadTimeout(timeout);
+
+        return RestClient.builder()
+                .baseUrl(properties.getBaseUrl())
                 .requestFactory(requestFactory)
-                .defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + this.properties.getApiKey())
+                .defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + properties.getApiKey())
                 .build();
     }
 
@@ -57,7 +70,7 @@ public class LocalAiClient implements LocalSummaryModel, SummaryModelOperations 
             return new AiHealth(false, false, properties.getModel(), "disabled");
         }
         try {
-            restClient.get().uri("/v1/models").retrieve().toBodilessEntity();
+            healthClient.get().uri("/v1/models").retrieve().toBodilessEntity();
 
             return new AiHealth(true, true, properties.getModel(), "reachable");
         } catch (RestClientException ex) {

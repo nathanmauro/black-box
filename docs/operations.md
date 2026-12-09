@@ -173,6 +173,10 @@ packaging performed for E2E tests, can overwrite `target/` while a service is us
 managed deploy sequence or build in an isolated checkout/output location. A live PID alone does
 not establish health: check `/api/status`, the UI, and a representative API route after restart.
 
+When enabled, the local model and Elasticsearch each use at most 500 ms for the connection and
+read timeouts on their status probes. A shorter configured provider timeout also applies to probes.
+Model completions and search requests use their configured operation timeouts.
+
 ### Stopping and restarting
 
 Stopping the service first ends every `/api/stream` subscription, because those responses never

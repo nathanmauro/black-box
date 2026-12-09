@@ -14,6 +14,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
@@ -44,6 +46,33 @@ class LocalAiClientCompletionTest {
     @AfterEach
     void stop() {
         server.stop(0);
+    }
+
+    @Test
+    void statusHasAShorterDeadlineThanARequestedCompletion() throws Exception {
+        var release = new CountDownLatch(1);
+        server.removeContext("/v1/models");
+        server.createContext("/v1/models", exchange -> {
+            try (exchange) {
+                try {
+                    release.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+                exchange.sendResponseHeaders(200, -1);
+            }
+        });
+        properties.setTimeout(Duration.ofSeconds(3));
+        var client = new LocalAiClient(properties);
+        long start = System.nanoTime();
+        try {
+            assertThat(client.health().available()).isFalse();
+            assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(2));
+        } finally {
+            release.countDown();
+        }
+        reply.set("{\"choices\":[{\"message\":{\"content\":\"ordinary answer\"}}]}");
+        assertThat(client.complete("system", "question", 12)).isEqualTo("ordinary answer");
     }
 
     @Test

@@ -37,14 +37,21 @@ public class ElasticIndexClient implements SearchIndex {
     private static final Set<String> TERMS_ENUM_FIELDS =
             Set.of("sessionId", "source", "clientSessionId", "eventType", "turnId", "cwd", "toolName");
 
+    private static final Duration MAX_HEALTH_TIMEOUT = Duration.ofMillis(500);
+
     private final ElasticsearchProperties properties;
     private final RestClient restClient;
     private final RestClient captureClient;
+    private final RestClient healthClient;
     private final AtomicReference<CompletableFuture<Boolean>> initialization = new AtomicReference<>();
 
     public ElasticIndexClient(ElasticsearchProperties properties) {
         this.properties = properties;
-        this.restClient = client(properties.getBaseUrl(), properties.getTimeout());
+        Duration timeout = properties.getTimeout();
+        this.restClient = client(properties.getBaseUrl(), timeout);
+        this.healthClient = timeout.toMillis() >= 1 && timeout.compareTo(MAX_HEALTH_TIMEOUT) <= 0
+                ? restClient
+                : client(properties.getBaseUrl(), MAX_HEALTH_TIMEOUT);
         this.captureClient = client(properties.getBaseUrl(), properties.getCaptureTimeout());
     }
 
@@ -95,7 +102,7 @@ public class ElasticIndexClient implements SearchIndex {
             return new ElasticHealth(false, false, properties.getIndexName(), "disabled");
         }
         try {
-            restClient.get().uri("/").retrieve().toBodilessEntity();
+            healthClient.get().uri("/").retrieve().toBodilessEntity();
 
             return new ElasticHealth(true, true, properties.getIndexName(), "reachable");
         } catch (RestClientException ex) {
