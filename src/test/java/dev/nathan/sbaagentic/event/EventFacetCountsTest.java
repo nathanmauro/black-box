@@ -143,6 +143,38 @@ class EventFacetCountsTest {
     }
 
     @Test
+    void wholeCorpusCountsMatchFilteredCountsIncludingMissingToolsAndUnassignedSessions() {
+        String key = uniqueKey("covering");
+        Instant time = Instant.parse("2026-07-01T12:00:00Z");
+        seed(key, "source-a", key + "-one", "Decision", null, null, time);
+        seed(key, "source-a", key + "-two", "PostToolUse", "/fixture/one/", "Bash", time);
+        seed(key, "source-b", key + "-three", "PostToolUse", "/fixture/one", "Read", time);
+        seedUserPrompt(key, "source-b", key + "-three", "/fixture/one", time);
+        var filtered = repository.facetCounts("since:1970-01-01 is:all", true);
+        assertThat(repository.facetCounts(null, false)).isEqualTo(filtered);
+        assertThat(repository.facetCounts("is:all", true)).isEqualTo(filtered);
+        assertThat(repository.facetCounts("is:all", true, java.util.List.of(), true))
+                .isEqualTo(repository.facetCounts("since:1970-01-01 is:all", true, java.util.List.of(), true));
+    }
+
+    @Test
+    void meaningfulWholeCorpusRanksAfterExcludingNoToolRows() {
+        String key = uniqueKey("ranking");
+        String noisy = key + "-noisy";
+        Instant time = Instant.parse("2026-07-01T12:00:00Z");
+        for (int i = 0; i < 28; i++) {
+            seed(key, key + "-source-" + i, key + "-tool-" + i, "PostToolUse", "/fixture/" + key, "Read", time);
+            seedUserPrompt(key, noisy, key + "-noise", "/fixture/" + key + "-noise", time);
+        }
+        var all = repository.facetCounts(null, false);
+        assertThat(all.fields().source()).extracting(EventFacetCounts.ValueCount::value).contains(noisy);
+        var meaningful = repository.facetCounts(null, true);
+        var reference = repository.facetCounts("since:1970-01-01", true);
+        assertThat(meaningful).isEqualTo(reference);
+        assertThat(meaningful.fields().source()).extracting(EventFacetCounts.ValueCount::value).doesNotContain(noisy);
+    }
+
+    @Test
     void isAllInQueryBeatsMeaningfulTrueExactlyLikeTheFeed() {
         String key = uniqueKey("isall");
         seed(key, "codex-" + key, key + "-a", "Decision", "/tmp/" + key, null, Instant.parse("2026-07-01T12:00:00Z"));
@@ -258,7 +290,6 @@ class EventFacetCountsTest {
     }
 
     private static String uniqueKey(String prefix) {
-
         return prefix + "-" + UUID.randomUUID().toString().replace("-", "");
     }
 }
