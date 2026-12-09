@@ -1,9 +1,9 @@
 package dev.nathan.sbaagentic.recording.internal.adapter.in.web;
 
 import dev.nathan.sbaagentic.query.EventQuery;
+import dev.nathan.sbaagentic.query.SnapshotCache;
 import dev.nathan.sbaagentic.recording.AgentEvent;
 import dev.nathan.sbaagentic.recording.AgentSession;
-import dev.nathan.sbaagentic.recording.EventFacetCounts;
 import dev.nathan.sbaagentic.recording.EventFeedResponse;
 import dev.nathan.sbaagentic.recording.EventIngestRequest;
 import dev.nathan.sbaagentic.recording.EventRecorder;
@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.context.request.WebRequest;
 
 @RestController
 @RequestMapping("/api")
@@ -31,9 +32,14 @@ public class EventController {
     private final EventRecorder ingestService;
     private final RecordingCatalog repository;
     private final ProjectScopeResolver projectScopes;
+    private final SnapshotCache snapshots;
 
     public EventController(
-            EventRecorder ingestService, RecordingCatalog repository, ProjectScopeResolver projectScopes) {
+            EventRecorder ingestService,
+            RecordingCatalog repository,
+            ProjectScopeResolver projectScopes,
+            SnapshotCache snapshots) {
+        this.snapshots = snapshots;
         this.ingestService = ingestService;
         this.repository = repository;
         this.projectScopes = projectScopes;
@@ -41,13 +47,11 @@ public class EventController {
 
     @PostMapping("/events")
     public IngestResponse ingest(@Valid @RequestBody EventIngestRequest request) {
-
         return ingestService.ingest(request);
     }
 
     @PostMapping("/events/idempotent")
     public IdempotentIngestResponse ingestIdempotent(@Valid @RequestBody IdempotentEventIngestRequest request) {
-
         return ingestService.ingestIdempotent(request);
     }
 
@@ -73,30 +77,36 @@ public class EventController {
      * resolution as the feed — the two endpoints must never disagree about what matches.
      */
     @GetMapping("/events/facets")
-    public EventFacetCounts eventFacets(
+    public ResponseEntity<?> eventFacets(
+            WebRequest request,
             @RequestParam(required = false) String q,
             @RequestParam(defaultValue = "false") boolean meaningful,
             @RequestParam(defaultValue = "false") boolean humanOnly) {
-        List<String> scopes = EventQuery.parse(q).projectGroups().stream()
+        EventQuery query = EventQuery.parse(q);
+        if (query.matchesAllRows()) {
+            var view = new FacetView(meaningful && !humanOnly && !query.includeAll(), humanOnly);
+
+            return snapshots.json(view, request, () -> repository.facetCounts(q, meaningful, List.of(), humanOnly));
+        }
+        List<String> scopes = query.projectGroups().stream()
                 .flatMap(group -> projectScopes.scopesFor(group).stream())
                 .distinct()
                 .toList();
 
-        return repository.facetCounts(q, meaningful, scopes, humanOnly);
+        return ResponseEntity.ok(repository.facetCounts(q, meaningful, scopes, humanOnly));
     }
+
+    private record FacetView(boolean meaningful, boolean humanOnly) {}
 
     @GetMapping("/events/{id}")
     public ResponseEntity<AgentEvent> event(@PathVariable String id) {
-
         return ResponseEntity.of(repository.findEventById(id));
     }
 
     /** Human-turns mode expands a turn into what the agent did after it, up to the next turn. */
     @GetMapping("/events/{id}/followup")
     public ResponseEntity<TurnFollowup> followup(
-            @PathVariable String id,
-            @RequestParam(defaultValue = "200") int limit) {
-
+            @PathVariable String id, @RequestParam(defaultValue = "200") int limit) {
         return ResponseEntity.of(repository.turnFollowup(id, Math.max(1, Math.min(limit, 500))));
     }
 
@@ -105,13 +115,11 @@ public class EventController {
             @RequestParam(defaultValue = "25") int limit,
             @RequestParam(defaultValue = "false") boolean includeChildren,
             @RequestParam(defaultValue = "false") boolean humanOnly) {
-
         return repository.recentSessions(safeLimit(limit), includeChildren, humanOnly);
     }
 
     @GetMapping("/sessions/{sessionId}")
     public ResponseEntity<AgentSession> session(@PathVariable String sessionId) {
-
         return ResponseEntity.of(repository.findSessionById(sessionId));
     }
 
@@ -120,17 +128,14 @@ public class EventController {
             @PathVariable String sessionId,
             @RequestParam(defaultValue = "100") int limit,
             @RequestParam(defaultValue = "false") boolean humanOnly) {
-
         return repository.eventsForSession(sessionId, safeEventLimit(limit), humanOnly);
     }
 
     private static int safeLimit(int limit) {
-
         return Math.max(1, Math.min(limit, 250));
     }
 
     private static int safeEventLimit(int limit) {
-
         return Math.max(1, Math.min(limit, 2_000));
     }
 }

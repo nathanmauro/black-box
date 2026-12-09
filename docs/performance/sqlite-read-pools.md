@@ -54,3 +54,24 @@ For a previously unlinked cwd, discovery rechecks the recorded paths and their f
 It also checks modification time and size for Git pointer files. A new marker at an intermediate
 ancestor is picked up within 30 seconds on an active session. The cwd and session caches each
 hold up to 4,096 entries and evict the least recently used entry.
+
+## Whole-corpus event facets
+
+Two isolated servers queried copies of a frozen SQLite backup containing 622,085 events and
+11,514 sessions. All requests used the two-second reader deadline. A reference aggregation
+checked every field's top 25 values, the totals and their ordering against the HTTP responses.
+The unfiltered query produced 1,742 distinct groups before ranking. The meaningful and human
+views counted 578,739 and 11,828 events respectively.
+
+The former materialized query exceeded the deadline on five consecutive first-round reads of
+the whole corpus. Using the existing source/kind, tool and session indexes made five of five
+reads succeed with a median of 128 ms. For meaningful events, subtracting the excluded no-tool
+rows preserves the same ranking. In six alternating warmed requests on each version, the
+previous query completed once. All six new requests succeeded in 447–634 ms.
+
+With serialized snapshots enabled, 18 repeated reads per view had median response times of
+1.2–2.4 ms. Conditional requests returned HTTP 304 with empty bodies in 1.3–2.3 ms.
+The first successful full and meaningful snapshot reads took 900 and 1,441 ms. A subsequent
+capture changed the validator and increased the count by exactly one. Cold paging and concurrent
+database work can still exceed the read deadline. Filtered and relative-time queries bypass the
+snapshot. These measurements use the existing indexes and add no database migration.

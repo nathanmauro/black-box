@@ -794,10 +794,12 @@ summary vectors are stored but not returned by recall, and the full event corpus
 semantically indexed. Elasticsearch is independent of memory embeddings. The floor is a dated
 measurement, not a universal relevance guarantee; remeasure when the model or corpus changes.
 
-### Conditional project graph and idea reads
+### Conditional graph, idea and event facet reads
 
-The default JSON representations of `GET /api/projects/{projectKey}/graph` and `GET /api/ideas`
-return weak entity tags. Other media types and explicit charsets use normal MVC negotiation.
+The default JSON representations of `GET /api/projects/{projectKey}/graph`, `GET /api/ideas` and the whole-corpus
+`GET /api/events/facets` views return weak entity tags. The facet endpoint shares validators
+for equivalent whole-corpus requests, including `is:all`. Filtered queries and relative time
+windows continue to read current data. Other media types and explicit charsets use normal MVC negotiation.
 A client can send the previous tag in `If-None-Match` and receive HTTP 304 with an empty body.
 Authentication still applies to conditional requests.
 
