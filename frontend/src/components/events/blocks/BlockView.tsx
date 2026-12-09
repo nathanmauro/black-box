@@ -49,6 +49,20 @@ export default function BlockView(props: {
           <MarkdownBlock text={block.text} />
         </LazyDetails>
       );
+    case "fileSearch":
+      return (
+        <LazyDetails summary={block.summary}>
+          <Show when={block.preview} fallback={<p>No results returned.</p>}>
+            <pre class="detail-pre">{block.preview}</pre>
+          </Show>
+          <Show when={block.clipped}>
+            <p class="tool-payload-note">Preview shortened.</p>
+          </Show>
+          <For each={block.notes}>{(note) => <p class="tool-payload-note">{note}</p>}</For>
+          <RecordedSource label="search input" text={block.input} />
+          <RecordedSource label="search result" text={block.output} />
+        </LazyDetails>
+      );
     case "plan":
       return (
         <LazyDetails summary={`Plan (${block.total} ${block.total === 1 ? "step" : "steps"})`}>

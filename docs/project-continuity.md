@@ -32,6 +32,12 @@ When a live capture dates back into an already loaded page, the reader fetches t
 transcript rows. An expanded command stays open at the same reading position while that history
 fills in. Older history beyond the loaded cursor remains available through **Load older events**.
 
+Grep and Glob receipts show the recorded search pattern and path. Expand a result to read
+matching lines, counts by file, or returned paths. The preview shows up to 24 nonempty lines
+and 2,400 characters. When a tool reports truncation, an incomplete total, or an applied limit
+or offset, the result displays that information. Use **Copy search result** for the complete
+stored payload, including any tool-reported limits.
+
 The Turns view shows recorded `update_plan` and `TodoWrite` steps with their captured statuses.
 Expand **Plan** to see the first 24 steps or copy the original input. Markdown returned by a
 file read has a text-only preview of headings, lists and fenced code. Its **Original Markdown**
