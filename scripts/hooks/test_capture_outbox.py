@@ -189,8 +189,14 @@ class OutboxTest(unittest.TestCase):
             [str(HOOK), source], input=data, text=True, capture_output=True, env=env, timeout=7
         )
 
+    def connection(self, *, autocommit=False):
+        path = self.directory / outbox.DB_NAME
+        if autocommit:
+            return contextlib.closing(sqlite3.connect(str(path), isolation_level=None))
+        return contextlib.closing(sqlite3.connect(str(path)))
+
     def rows(self):
-        with sqlite3.connect(str(self.directory / outbox.DB_NAME)) as database:
+        with self.connection() as database:
             database.row_factory = sqlite3.Row
             return [dict(row) for row in database.execute("SELECT * FROM captures ORDER BY id")]
 
@@ -669,9 +675,7 @@ class OutboxTest(unittest.TestCase):
         self.assertEqual(
             json.loads(row["event_bytes"])["text"], "token=[REDACTED] neighboring=evidence"
         )
-        with sqlite3.connect(
-            str(self.directory / outbox.DB_NAME), isolation_level=None
-        ) as database:
+        with self.connection(autocommit=True) as database:
             database.execute("BEGIN IMMEDIATE")
             database.execute("UPDATE captures SET attempts=attempts+1")
             disk = b"".join(
@@ -709,9 +713,7 @@ class OutboxTest(unittest.TestCase):
         self.assertEqual(saved["toolOutput"]["stdout"], "[REDACTED]")
         self.assertTrue(saved["text"].endswith("…[truncated]"))
         # Force a live rollback journal so privacy inspection covers old page images too.
-        with sqlite3.connect(
-            str(self.directory / outbox.DB_NAME), isolation_level=None
-        ) as database:
+        with self.connection(autocommit=True) as database:
             database.execute("BEGIN IMMEDIATE")
             database.execute("UPDATE captures SET attempts=attempts+1")
             disk = b"".join(
@@ -1450,7 +1452,7 @@ class OutboxTest(unittest.TestCase):
     def test_cli_enqueue_waits_for_short_startup_writer_lock(self):
         queue = outbox.Queue(self.directory)
         queue.close()
-        with sqlite3.connect(str(self.directory / outbox.DB_NAME), isolation_level=None) as holder:
+        with self.connection(autocommit=True) as holder:
             holder.execute("BEGIN IMMEDIATE")
             with ThreadPoolExecutor(max_workers=1) as worker:
                 pending = worker.submit(self.cli, "enqueue", event("short-lock"))
@@ -1612,7 +1614,7 @@ class OutboxTest(unittest.TestCase):
     def test_constructor_deadline_closes_partial_handles(self):
         queue = outbox.Queue(self.directory)
         queue.close()
-        with sqlite3.connect(str(self.directory / outbox.DB_NAME), isolation_level=None) as holder:
+        with self.connection(autocommit=True) as holder:
             holder.execute("BEGIN IMMEDIATE")
             incomplete = outbox.Queue.__new__(outbox.Queue)
             with self.assertRaisesRegex(outbox.OutboxError, "^deadline$"):
@@ -1680,7 +1682,7 @@ class OutboxTest(unittest.TestCase):
     def test_cli_sustained_lock_exhausts_one_deadline_without_acceptance(self):
         queue = outbox.Queue(self.directory)
         queue.close()
-        with sqlite3.connect(str(self.directory / outbox.DB_NAME), isolation_level=None) as holder:
+        with self.connection(autocommit=True) as holder:
             holder.execute("BEGIN IMMEDIATE")
             started = time.monotonic()
             result = self.cli("enqueue", event("expired"), extra=("--max-seconds", "0.35"))
@@ -1712,7 +1714,7 @@ class OutboxTest(unittest.TestCase):
         env.update(PATH=str(wrapper) + os.pathsep + env["PATH"], OUTBOX_GROUP_AUDIT=str(audit))
         queue = outbox.Queue(self.directory)
         queue.close()
-        with sqlite3.connect(str(self.directory / outbox.DB_NAME), isolation_level=None) as holder:
+        with self.connection(autocommit=True) as holder:
             holder.execute("BEGIN IMMEDIATE")
             started = time.monotonic()
             process = subprocess.Popen(
@@ -1827,7 +1829,7 @@ class OutboxTest(unittest.TestCase):
         self.assertTrue(all(result.returncode == 0 for result in results))
         self.assertIn(b"queue_full", self.cli("enqueue", event("after contention")).stderr)
         self.assertEqual(len(self.rows()), outbox.MAX_QUEUE_ROWS)
-        with sqlite3.connect(str(self.directory / outbox.DB_NAME)) as database:
+        with self.connection() as database, database:
             database.execute("DELETE FROM captures WHERE id != (SELECT min(id) FROM captures)")
             database.execute("UPDATE captures SET logical_bytes=?", (outbox.MAX_QUEUE_BYTES - 1,))
         result = self.cli("enqueue", event("byte quota"))
@@ -1859,9 +1861,7 @@ class OutboxTest(unittest.TestCase):
         sender = self.start_drain(server.origin)
         self.assertTrue(server.entered.wait(2))
         # A real competing SQLite writer blocks only the acknowledgement-delete transaction.
-        with sqlite3.connect(
-            str(self.directory / outbox.DB_NAME), isolation_level=None
-        ) as database:
+        with self.connection(autocommit=True) as database:
             database.execute("BEGIN IMMEDIATE")
             server.release.set()
             self.assertTrue(server.ack_sent.wait(2))

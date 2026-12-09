@@ -1,3 +1,4 @@
+from contextlib import closing
 import errno
 import hashlib
 import io
@@ -53,7 +54,7 @@ class Fixture(unittest.TestCase):
         """A synthetic Black Box database: the real schema plus the given rows."""
         self.count += 1
         path = self.root / ("source-%d.db" % self.count)
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path)) as db, db:
             db.executescript(schema)
             for sid, source, client, cwd in sessions:
                 db.execute("INSERT INTO agent_sessions (id, source, client_session_id, title, cwd, started_at, "
