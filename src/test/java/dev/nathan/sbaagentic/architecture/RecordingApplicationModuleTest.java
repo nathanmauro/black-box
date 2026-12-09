@@ -13,7 +13,7 @@ import org.springframework.modulith.test.ApplicationModuleTest;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
-@ApplicationModuleTest(module = "recording")
+@ApplicationModuleTest(module = "recording", extraIncludes = "query")
 @EnableConfigurationProperties({IngestionProperties.class, TranscriptProperties.class})
 @TestPropertySource(
         properties = {
