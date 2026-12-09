@@ -55,14 +55,19 @@ public final class StreamPositionStore {
         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("Stream positions require the canonical append transaction");
         }
-        if (jdbc.update(
-                        "UPDATE event_stream_state SET last_position = last_position + 1 WHERE id = 1 AND last_position < 9223372036854775807")
-                != 1) {
-            throw new IllegalStateException("Stream position counter is missing or exhausted");
-        }
 
-        // The update's row lock is retained until the OUTER capture transaction commits, including
-        // receipt/replacement binding. A PostgreSQL sequence would not provide commit ordering.
-        return jdbc.queryForObject("SELECT last_position FROM event_stream_state WHERE id = 1", Long.class);
+        // This singleton stays locked through the OUTER capture commit. RETURNING reads the
+        // allocated value from that same update; a PostgreSQL sequence would lose commit order.
+        return jdbc.query("""
+                UPDATE event_stream_state SET last_position = last_position + 1
+                 WHERE id = 1 AND last_position < 9223372036854775807
+                RETURNING last_position
+                """, result -> {
+            if (!result.next()) {
+                throw new IllegalStateException("Stream position counter is missing or exhausted");
+            }
+
+            return result.getLong(1);
+        });
     }
 }
