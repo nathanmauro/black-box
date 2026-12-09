@@ -532,6 +532,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
             """, this::mapSession, lastSeenAt.toString(), session.id());
     }
 
+    @Transactional(readOnly = true)
     public Optional<AgentSession> findSession(String source, String clientSessionId) {
         try {
             return Optional.ofNullable(jdbcTemplate.queryForObject("""
@@ -545,6 +546,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
         }
     }
 
+    @Transactional(readOnly = true)
     public Optional<AgentSession> findSessionById(String id) {
         try {
             return Optional.ofNullable(jdbcTemplate.queryForObject("""
@@ -559,6 +561,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Map<String, SessionHeader> sessionHeaders(List<String> sessionIds) {
         if (sessionIds == null || sessionIds.isEmpty()) {
             return Map.of();
@@ -627,6 +630,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
         return value.substring(0, value.offsetByCodePoints(0, max));
     }
 
+    @Transactional(readOnly = true)
     public Optional<AgentEvent> findEventById(String id) {
         try {
             return Optional.ofNullable(jdbcTemplate.queryForObject("""
@@ -679,6 +683,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
                 limit);
     }
 
+    @Transactional(readOnly = true)
     public List<AgentSession> recentSessionsMissingSummary(int limit) {
         return jdbcTemplate.query(
                 """
@@ -692,6 +697,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<AgentEvent> eventsForSession(String sessionId, int limit, boolean humanOnly) {
         return jdbcTemplate.query(
                 """
@@ -711,6 +717,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Optional<TurnFollowup> turnFollowup(String eventId, int limit) {
         Optional<AgentEvent> anchor = findEventById(eventId);
         if (anchor.isEmpty()) {
@@ -760,6 +767,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<String> transcriptPathsForSession(String sessionId) {
         List<String> metadataRows = jdbcTemplate.queryForList(
                 """
@@ -796,6 +804,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<AgentEvent> conversationEventsForSession(String sessionId) {
         return jdbcTemplate.query(
                 """
@@ -1293,6 +1302,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Optional<String> summarySource(String sessionId) {
         List<String> sources = jdbcTemplate.queryForList(
                 "SELECT summary_source FROM agent_sessions WHERE id = ?", String.class, sessionId);
@@ -1300,6 +1310,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
         return sources.stream().filter(Objects::nonNull).findFirst();
     }
 
+    @Transactional(readOnly = true)
     public StorageStats stats() {
         Long sessions = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM agent_sessions", Long.class);
         Long events = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM agent_events", Long.class);
