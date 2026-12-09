@@ -1,10 +1,12 @@
 package dev.nathan.sbaagentic.platform.internal.adapter.in.sse;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import dev.nathan.sbaagentic.platform.internal.adapter.out.sqlite.StreamReplayRepository;
 import dev.nathan.sbaagentic.recording.EventIngestRequest;
+import dev.nathan.sbaagentic.recording.EventRecorded;
 import dev.nathan.sbaagentic.recording.EventRecorder;
 import dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite.StreamPositionStore;
 import java.io.BufferedReader;
@@ -24,11 +26,17 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.event.EventListener;
+import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * End-to-end check that a newly ingested event is pushed to a live {@code /api/stream} subscriber as
@@ -59,6 +67,52 @@ class EventStreamTest {
 
     @Autowired
     JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    FailingListener failingListener;
+
+    @Autowired
+    ApplicationEventPublisher events;
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class FailingListener {
+        private final JdbcTemplate jdbc;
+        private final AtomicReference<String> committedId = new AtomicReference<>();
+
+        FailingListener(JdbcTemplate jdbc) {
+            this.jdbc = jdbc;
+        }
+
+        @EventListener
+        @Order(25)
+        public void failAfterReadingCommit(EventRecorded recorded) {
+            if (!recorded.event().clientSessionId().equals("stream-session")) {
+
+                return;
+            }
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive())
+                    .isFalse();
+            committedId.set(jdbc.queryForObject(
+                    "SELECT id FROM agent_events WHERE id = ?",
+                    String.class,
+                    recorded.event().id()));
+            throw new IllegalStateException("fixture listener failure before SSE");
+        }
+
+        @EventListener
+        public void failUnrelatedEvent(UnrelatedEvent event) {
+            throw new IllegalStateException("unrelated listener failure");
+        }
+    }
+
+    record UnrelatedEvent() {}
+
+    @Test
+    void unrelatedListenerFailuresStillPropagate() {
+        assertThatThrownBy(() -> events.publishEvent(new UnrelatedEvent()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("unrelated listener failure");
+    }
 
     @Test
     void idleStreamReceivesHeartbeatBeforeProxyTimeoutWithoutNewEvents() throws Exception {
@@ -97,7 +151,7 @@ class EventStreamTest {
     }
 
     @Test
-    void newEventIsPushedToSubscriber() {
+    void committedEventIsPushedDespiteAnEarlierListenerFailure() {
         BlockingQueue<String> lines = new LinkedBlockingQueue<>();
         ExecutorService reader = Executors.newSingleThreadExecutor(runnable -> {
             Thread thread = new Thread(runnable, "sse-test-reader");
@@ -130,7 +184,7 @@ class EventStreamTest {
             // The subscriber must be registered before we ingest — SSE does not replay missed frames.
             await().atMost(Duration.ofSeconds(5)).until(() -> broadcaster.subscriberCount() >= 1);
 
-            ingestService.ingest(new EventIngestRequest(
+            var result = ingestService.ingest(new EventIngestRequest(
                     "codex",
                     "stream-session",
                     "turn-1",
@@ -143,6 +197,7 @@ class EventStreamTest {
                     null,
                     Map.of("title", "sse push"),
                     Instant.parse("2026-06-16T12:00:00Z")));
+            assertThat(failingListener.committedId.get()).isEqualTo(result.eventId());
 
             await().atMost(Duration.ofSeconds(5))
                     .untilAsserted(() -> assertThat(String.join("\n", lines))
@@ -172,8 +227,9 @@ class EventStreamTest {
             await().atMost(Duration.ofSeconds(5)).until(() -> broadcaster.subscriberCount() >= 1);
 
             String body = """
-                    {"source":"claude","repo":"/tmp/project","key":"stream-lock",\
-                    "kind":"hazard","message":"Release build running."}""";
+                {"source":"claude","repo":"/tmp/project","key":"stream-lock",\
+                "kind":"hazard","message":"Release build running."}\
+                """;
             var put = client.send(
                     HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/broadcasts"))
                             .header("Content-Type", "application/json")
@@ -301,19 +357,19 @@ class EventStreamTest {
 
     private void insertReplayFixture(String sessionId, String eventId, String observedAt, String text) {
         jdbcTemplate.update("""
-                INSERT INTO agent_sessions (
-                    id, source, client_session_id, title, title_rank, cwd, started_at, last_seen_at, event_count
-                )
-                VALUES (?, 'codex', ?, 'Replay', 5, '/tmp/replay',
-                        '2026-09-21T12:00:00Z', ?, 1)
-                ON CONFLICT (source, client_session_id) DO UPDATE SET last_seen_at = excluded.last_seen_at
-                """, sessionId, sessionId + "-client", observedAt);
+            INSERT INTO agent_sessions (
+                id, source, client_session_id, title, title_rank, cwd, started_at, last_seen_at, event_count
+            )
+            VALUES (?, 'codex', ?, 'Replay', 5, '/tmp/replay',
+                    '2026-09-21T12:00:00Z', ?, 1)
+            ON CONFLICT (source, client_session_id) DO UPDATE SET last_seen_at = excluded.last_seen_at
+            """, sessionId, sessionId + "-client", observedAt);
         jdbcTemplate.update("""
-                INSERT INTO agent_events (
-                    id, session_id, source, client_session_id, event_type, role, text, observed_at
-                )
-                VALUES (?, ?, 'codex', ?, 'Decision', 'assistant', ?, ?)
-                """, eventId, sessionId, sessionId + "-client", text, observedAt);
+            INSERT INTO agent_events (
+                id, session_id, source, client_session_id, event_type, role, text, observed_at
+            )
+            VALUES (?, ?, 'codex', ?, 'Decision', 'assistant', ?, ?)
+            """, eventId, sessionId, sessionId + "-client", text, observedAt);
         StreamPositionStore.initialize(jdbcTemplate);
     }
 

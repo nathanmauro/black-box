@@ -114,6 +114,13 @@ Arrows point from a consumer to the public API it imports. No module may import 
 `internal` package. Recording is the canonical session/event boundary. Capture publishes
 `EventRecorded` after its persistence transaction commits. The lineage listener reacts through that
 public event API, before the platform broadcaster enriches `session.updated` with link hints.
+Committed capture and summary notifications run their listeners synchronously in order. A failed
+listener is logged, and later listeners still run. Capture acknowledgements include the search
+index outcome from that call.
+Automatic event and session-summary embeddings pause for 30 seconds when the model server is
+unavailable or fails to return a vector. The next eligible capture probes for recovery. Skipped
+vectors can be rebuilt with `embeddings-backfill --apply`. Explicit backfill and interactive
+recall can contact the provider during the pause.
 Recording never imports lineage. SSE is a hint and Elasticsearch is rebuildable; neither is
 canonical evidence. See `EventIngestService.ingest`, `SubagentLinkListener`, and `EventBroadcaster`.
 The stable package rules and contributor guidance live in
@@ -133,6 +140,17 @@ uses the shell-based summary adapter.
 The `lineage` module owns `session_links`, hook-derived subagent relationships, child counts, and
 the session-only DAG projection. It depends on the public recording API, and is consumed by the
 platform SSE broadcaster. It has no task-board or runner dependency.
+
+Each subagent session retains the first parent supplied by its lifecycle events. The recorder
+uses that committed stamp to repair missing `spawned` links, including when a parent arrives
+late. Every 30 seconds a dedicated worker examines up to 128 stamped sessions and attempts up to
+eight missing links. Its cursor survives restart and wraps to revisit late parents. Repairs
+write directly to `session_links`.
+
+Five failed repair writes suspend automatic attempts for that child. The
+`lineage_recovery_failures` table records its ID, attempt count and last failure time. A
+subsequent successful lifecycle capture restores the link normally. After correcting a write
+failure, an operator can also re-enable recovery by deleting the affected child's failure row.
 
 | Operation           | REST                                          | Contract                                                                                                                |
 | ------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |

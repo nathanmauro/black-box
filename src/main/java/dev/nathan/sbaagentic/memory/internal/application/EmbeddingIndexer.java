@@ -11,6 +11,7 @@ import dev.nathan.sbaagentic.recording.EventTypes;
 import dev.nathan.sbaagentic.recording.SessionSummaryRecorded;
 import java.time.Instant;
 import java.util.Objects;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
@@ -27,6 +28,7 @@ public class EmbeddingIndexer {
 
     private final TextEmbedder embedder;
     private final EmbeddingStore store;
+    private final BackgroundEmbeddingCircuit background = new BackgroundEmbeddingCircuit(System::nanoTime);
 
     public EmbeddingIndexer(TextEmbedder embedder, EmbeddingStore store) {
         this.embedder = embedder;
@@ -60,15 +62,20 @@ public class EmbeddingIndexer {
         }
         String text = EmbeddableText.forEvent(event);
 
-        return index(TARGET_EVENT, event.id(), text);
+        return index(TARGET_EVENT, event.id(), text, true);
     }
 
     IndexOutcome indexSessionSummary(String sessionId, String summary) {
 
-        return index(TARGET_SESSION_SUMMARY, sessionId, EmbeddableText.forSessionSummary(summary));
+        return index(TARGET_SESSION_SUMMARY, sessionId, EmbeddableText.forSessionSummary(summary), true);
     }
 
     IndexOutcome index(String targetKind, String targetId, String text) {
+
+        return index(targetKind, targetId, text, false);
+    }
+
+    private IndexOutcome index(String targetKind, String targetId, String text, boolean automatic) {
         try {
             Objects.requireNonNull(targetKind, "targetKind");
             Objects.requireNonNull(targetId, "targetId");
@@ -81,12 +88,12 @@ public class EmbeddingIndexer {
 
                 return IndexOutcome.SKIPPED;
             }
-            if (!embedder.available()) {
+            var vector = automatic ? background.attempt(() -> embedIfAvailable(text)) : embedIfAvailable(text);
+            if (vector.isEmpty()) {
 
                 return IndexOutcome.SKIPPED;
             }
-            EmbeddingVector vector = embedder.embedDocument(text);
-            store.upsert(new StoredEmbedding(targetKind, targetId, vector, contentHash, Instant.now()));
+            store.upsert(new StoredEmbedding(targetKind, targetId, vector.orElseThrow(), contentHash, Instant.now()));
 
             return IndexOutcome.EMBEDDED;
         } catch (Exception ex) {
@@ -94,6 +101,11 @@ public class EmbeddingIndexer {
 
             return IndexOutcome.FAILED;
         }
+    }
+
+    private Optional<EmbeddingVector> embedIfAvailable(String text) {
+
+        return embedder.available() ? Optional.of(embedder.embedDocument(text)) : Optional.empty();
     }
 
     String model() {
