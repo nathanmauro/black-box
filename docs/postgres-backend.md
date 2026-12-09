@@ -19,13 +19,13 @@ In short:
 Set these variables in the service's secret/configuration system before starting the existing JAR
 or container:
 
-| Variable | Purpose |
-| --- | --- |
-| `SPRING_PROFILES_ACTIVE=postgres` | Select the PostgreSQL driver, schema, and SQL behavior. |
-| `SBA_DATASOURCE_URL` | JDBC URL, such as `jdbc:postgresql://database:5432/blackbox`. Add the TLS options appropriate to the host. |
-| `SBA_DATASOURCE_USERNAME` | Database user; defaults to `blackbox`. |
-| `SBA_DATASOURCE_PASSWORD` | Database password; defaults to empty, not an embedded credential. |
-| `SBA_DATASOURCE_POOL_SIZE` | Maximum connections; defaults to 8. |
+| Variable                          | Purpose                                                                                                    |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `SPRING_PROFILES_ACTIVE=postgres` | Select the PostgreSQL driver, schema, and SQL behavior.                                                    |
+| `SBA_DATASOURCE_URL`              | JDBC URL, such as `jdbc:postgresql://database:5432/blackbox`. Add the TLS options appropriate to the host. |
+| `SBA_DATASOURCE_USERNAME`         | Database user; defaults to `blackbox`.                                                                     |
+| `SBA_DATASOURCE_PASSWORD`         | Database password; defaults to empty, not an embedded credential.                                          |
+| `SBA_DATASOURCE_POOL_SIZE`        | Maximum connections; defaults to 8.                                                                        |
 
 The PostgreSQL profile excludes SQLite connection properties, SQLite-specific migrations, FTS5
 creation, and native extension loading. Startup creates the canonical tables and indexes if absent. It does not import
@@ -36,8 +36,7 @@ schema's tables and indexes on first startup. Opting into legacy data retirement
 
 For a core deployment without model services, set `SBA_LOCAL_AI_ENABLED=false`,
 `SBA_MEMORY_EMBEDDING_ENABLED=false`, `SBA_ELASTICSEARCH_ENABLED=false`, and
-`SBA_SUMMARY_BACKEND=local`. The last setting prevents the default external summary wrapper from
-being invoked. These are deployment choices, not changes to the local defaults.
+`SBA_SUMMARY_BACKEND=none`. Set `SBA_ASK_EMBEDDING_ENABLED=false` to disable Ask embeddings as well.
 
 ## Cloud image startup contract
 

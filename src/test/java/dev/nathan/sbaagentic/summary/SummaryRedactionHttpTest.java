@@ -24,7 +24,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * A session captured before a redaction rule existed can still hold a displayed credential. The
- * default summary backend is an external command, so nothing it is sent, and nothing it answers
+ * configured summary backend here is an external command, so nothing it is sent, and nothing it answers
  * that is then stored as the session summary or title, may carry that credential. Text that holds
  * no credential reaches it as stored. A fake command records each request; synthetic values only.
  */
@@ -34,21 +34,22 @@ class SummaryRedactionHttpTest {
     private static final String[] SECRETS = {"0123456789abcdef", "fedcba9876543210", "F4KE7", "correct horse battery"};
     // A launchd display stored before its rules existed, as the capture hook stores a Bash result.
     private static final String LEGACY_DISPLAY = """
-            \tenvironment = {
-            \t\tPATH => /usr/bin:/bin
-            \t\tSBA_DB_PASSWORD => F4KE7legacyDb
-            \t\tSBA_JUDGE_API_KEY => %s
-            \t\tSBA_SIGNING_PASSPHRASE => F4KE7 correct horse battery
-            \t\tSBA_X_PASSWORD => F4KE7qa"F4KE7quotedTail rest
-            \t\tJevApiKey => F4KE7mixedCase
-            \t\tSBA_SIGNING_KEY => $F4KE7dollar
-            \t\tSBA_PORT => 8766
-            \t}
-            24:\t\tSBA_Y_PASSWORD => F4KE7gutter F4KE7gutterTail
-              "SBA_Z_PASSWORD" => "F4KE7q1"F4KE7inner F4KE7innerTail"
-            <key>STRIPE_KEY</key>
-            <string>F4KE7legacyStripe</string>
-            Hapikey_0123456789abcdef0123456789abcdef_fedcba9876543210fedcba9876543210PID""".formatted(FAKE_KEY);
+        \tenvironment = {
+        \t\tPATH => /usr/bin:/bin
+        \t\tSBA_DB_PASSWORD => F4KE7legacyDb
+        \t\tSBA_JUDGE_API_KEY => %s
+        \t\tSBA_SIGNING_PASSPHRASE => F4KE7 correct horse battery
+        \t\tSBA_X_PASSWORD => F4KE7qa"F4KE7quotedTail rest
+        \t\tJevApiKey => F4KE7mixedCase
+        \t\tSBA_SIGNING_KEY => $F4KE7dollar
+        \t\tSBA_PORT => 8766
+        \t}
+        24:\t\tSBA_Y_PASSWORD => F4KE7gutter F4KE7gutterTail
+          "SBA_Z_PASSWORD" => "F4KE7q1"F4KE7inner F4KE7innerTail"
+        <key>STRIPE_KEY</key>
+        <string>F4KE7legacyStripe</string>
+        Hapikey_0123456789abcdef0123456789abcdef_fedcba9876543210fedcba9876543210PID\
+        """.formatted(FAKE_KEY);
     private static final String CWD = "/fixture/summary-redaction";
     // Tool inputs that hold no credential but whose strings end with a name and separator.
     private static final Map<String, Object> TOKEN_QUEUE_EDIT = object(
@@ -79,10 +80,10 @@ class SummaryRedactionHttpTest {
         Path summarizer = tempDir.resolve("fake-summarizer.sh");
         // Records the request, then answers like a model that echoed credentials back.
         Files.writeString(summarizer, """
-                { cat; printf '\\n-- end of request --\\n'; } >> '%s'
-                printf '%%s\\n' '## JevApiKey => F4KE7sumTitle was rotated' '' 'Set password: F4KE7modelEcho in the plist.' \\
-                  '- STRIPE_KEY => $F4KE7sumDollar' '- the judge now uses %sready'
-                """.formatted(requests, FAKE_KEY));
+            { cat; printf '\\n-- end of request --\\n'; } >> '%s'
+            printf '%%s\\n' '## JevApiKey => F4KE7sumTitle was rotated' '' 'Set password: F4KE7modelEcho in the plist.' \\
+              '- STRIPE_KEY => $F4KE7sumDollar' '- the judge now uses %sready'
+            """.formatted(requests, FAKE_KEY));
         app = (ServletWebServerApplicationContext) new SpringApplicationBuilder(SbaAgenticApplication.class)
                 .run(
                         "--spring.config.location=classpath:/application.yml",

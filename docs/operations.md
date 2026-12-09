@@ -231,8 +231,8 @@ docker run --rm -p 127.0.0.1:8766:8766 -v black-box-data:/data black-box
 
 The image binds all interfaces inside the container; this command publishes only host loopback.
 The named volume retains the SQLite database. The local image copies only the JAR: it does not
-include the default external summary wrapper, provider CLI, or credentials. Explicitly provision
-those for external summaries, or choose `SBA_SUMMARY_BACKEND=local` and configure a reachable
+include the bundled external summary wrapper, provider CLI, or credentials. To use
+`SBA_SUMMARY_BACKEND=external`, provision those dependencies. For `SBA_SUMMARY_BACKEND=local`, configure a reachable
 OpenAI-compatible local server. With local AI disabled/unavailable, that backend falls back to a
 compacted transcript. The cloud build uses [`Dockerfile.cloud`](../Dockerfile.cloud).
 
@@ -686,7 +686,7 @@ database, not the service database. See [PostgreSQL](postgres-backend.md).
 
 | Variable                       | Default                           | Purpose                                                                                                            |
 | ------------------------------ | --------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `SBA_SUMMARY_BACKEND`          | `external`                        | Summary backend; choose `local` explicitly for local model use                                                     |
+| `SBA_SUMMARY_BACKEND`          | `none`                            | Set to `local` or `external` to enable model-generated summaries                                                   |
 | `SBA_SUMMARY_EXTERNAL_COMMAND` | `scripts/summarize-with-codex.sh` | External summary command, executed through `/bin/sh -c`                                                            |
 | `SBA_SUMMARY_TIMEOUT`          | `10m`                             | External summary subprocess timeout                                                                                |
 | `SBA_LOCAL_AI_ENABLED`         | `true`                            | Enable OpenAI-compatible local model calls                                                                         |
@@ -696,11 +696,14 @@ database, not the service database. See [PostgreSQL](postgres-backend.md).
 | `SBA_LOCAL_AI_API_KEY`         | `lm-studio`                       | Local-compatible API credential; replace when the selected server requires it                                      |
 | `SBA_LOCAL_AI_MAX_INPUT_CHARS` | `8000`                            | Per-request input window; larger transcripts are map-reduced                                                       |
 
-Summaries are scheduled automatically in the background when a session records a terminal
-event (`SessionEnd`, `Stop`, or `SubagentStop`) and has no summary yet; `summarize` and
-`summarize-missing` run them explicitly. A restart stops unfinished background summaries; see
-[Stopping and restarting](#stopping-and-restarting). Default external summarization can send transcript text
-through the selected vendor; that text passes export redaction first (see
+Terminal events (`SessionEnd`, `Stop`, or `SubagentStop`) schedule background finalization.
+With the default backend, a qualifying handoff supplies the summary. Other sessions keep their
+existing summary or stay unsummarized. The `summarize-missing` command applies the same rules.
+Explicit `summarize` requests require a configured model backend and return HTTP 503 when disabled.
+For interrupted summaries, see [Stopping and restarting](#stopping-and-restarting).
+
+With `SBA_SUMMARY_BACKEND=external`, the summary command can send transcript text
+to the selected vendor. That text passes export redaction first (see
 [Configuration](#configuration)), which removes recognized credentials but is not a guarantee. Both
 [`summarize-with-codex.sh`](../scripts/summarize-with-codex.sh) and
 [`summarize-with-claude.sh`](../scripts/summarize-with-claude.sh) are supplied. Select the latter

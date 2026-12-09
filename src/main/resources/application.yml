@@ -103,10 +103,8 @@ sba:
       max-output-tokens: ${SBA_CONTINUATION_SYNTHESIS_MAX_OUTPUT_TOKENS:512}
       max-output-chars: ${SBA_CONTINUATION_SYNTHESIS_MAX_OUTPUT_CHARS:4000}
   summary:
-    # external is the default and sends transcript text through the bundled Codex CLI wrapper;
-    # `local` is an explicit opt-in for an OpenAI-compatible local server and degrades to a
-    # compacted-transcript summary when no model server is running.
-    backend: ${SBA_SUMMARY_BACKEND:external}
+    # Model summarization is opt-in. A standing handoff can supply a summary in every mode.
+    backend: ${SBA_SUMMARY_BACKEND:none}
     external-command: ${SBA_SUMMARY_EXTERNAL_COMMAND:scripts/summarize-with-codex.sh}
     timeout: ${SBA_SUMMARY_TIMEOUT:10m}
   exports:

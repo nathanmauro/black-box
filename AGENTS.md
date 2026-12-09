@@ -26,10 +26,9 @@ Default to normal prose: concise, direct, professional, and complete.
   examples.
 - Preserve local-first behavior and the SQLite default. A PostgreSQL deployment owns its separate
   canonical database; selecting a profile does not synchronize history or permit multiple API
-  replicas. Elasticsearch remains an optional secondary index. Session summaries currently default to the
-  bundled Codex cloud wrapper; document that transcript text can leave the machine in that mode.
-  Use `SBA_SUMMARY_BACKEND=local` only when explicitly choosing the LM Studio/OpenAI-compatible
-  local model path.
+  replicas. Elasticsearch and model-generated summaries are off by default. To enable model summaries,
+  choose `SBA_SUMMARY_BACKEND=local` for an OpenAI-compatible server or `external` for a command.
+  Document that transcript text can leave the machine through the selected provider.
 - Preserve the write-plus-query loop as the core product distinction. Black Box is not a passive
   transcript dashboard.
 - Follow existing Java, Spring Boot, Maven, shell, and static frontend patterns before adding new
@@ -252,8 +251,7 @@ Modules (first package segment = owning capability):
 - `memory` — recall, search/facets, memory embeddings, optional Elasticsearch projection
 - `lineage` — session links, hook-derived subagent relationships, child counts, and session DAGs
 - `project` — logical project identity, aliases, catalog, timelines, secure open-in-editor
-- `summary` — session finalization and summary backends (external Codex wrapper by default;
-  `SBA_SUMMARY_BACKEND=local` for an OpenAI-compatible local server)
+- `summary` — session finalization from standing handoffs, with opt-in local or external model summaries
 - `ask`, `query`, `platform` (SSE hub, CLI, MCP wiring)
 
 Each module keeps a hexagonal internal layout: `internal/domain`, `internal/application` (+`port`),
