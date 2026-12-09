@@ -39,6 +39,12 @@ const NAV_ITEMS = [
     meta: "filter events, browse sessions, or ask memory",
   },
   {
+    id: "nav-board",
+    label: "Board",
+    path: "/board",
+    meta: "review hazards, open loops and decisions",
+  },
+  {
     id: "nav-projects",
     label: "Projects",
     path: "/projects",

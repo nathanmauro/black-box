@@ -35,7 +35,7 @@ class SpaForwardingTest {
     MockMvc mvc;
 
     @ParameterizedTest(name = "{0} opens the application")
-    @ValueSource(strings = {"/sessions/abc-123", "/search", "/stream", "/ideas", "/broadcasts", "/companion"})
+    @ValueSource(strings = {"/sessions/abc-123", "/search", "/stream", "/ideas", "/board", "/broadcasts", "/companion"})
     void browserDeepLinksForwardToIndex(String route) throws Exception {
         mvc.perform(get(route)).andExpect(status().isOk()).andExpect(forwardedUrl("/index.html"));
     }
@@ -66,8 +66,8 @@ class SpaForwardingTest {
     }
 
     @Test
-    @DisplayName("The retired board page no longer opens the application")
-    void retiredBoardRouteIsNotForwarded() throws Exception {
-        mvc.perform(get("/board")).andExpect(status().isNotFound());
+    @DisplayName("Retired task-board subroutes never reach the coordination board")
+    void retiredTaskBoardRoutesAreNotForwarded() throws Exception {
+        mvc.perform(get("/board/tasks")).andExpect(status().isNotFound());
     }
 }

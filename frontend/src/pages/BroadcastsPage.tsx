@@ -1,39 +1,40 @@
 import { useSearchParams } from "@solidjs/router";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, For, Show } from "solid-js";
 import BroadcastList from "../components/BroadcastList";
-import {
-  reviewBroadcast,
-  type BroadcastAction,
-  type BroadcastKind,
-  type ProjectBroadcast,
-} from "../lib/api";
+import { BroadcastReviewActions, createBroadcastReview } from "../components/BroadcastReview";
+import type { BroadcastKind, ProjectBroadcast } from "../lib/api";
 import { createLiveBroadcasts } from "../lib/broadcasts";
 import { truncatePath } from "../lib/format";
 
 const KINDS: BroadcastKind[] = ["hazard", "invariant", "tentacle"];
 const LIST_LIMIT = 200;
-const ACTIONS = [
-  { action: "resolve", label: "Resolve", key: "d" },
-  { action: "renew", label: "Renew", key: "r" },
-  { action: "abandon", label: "Abandon", key: "a" },
-] as const;
-
 type BroadcastParams = {
+  project?: string;
   kind?: string;
   stale?: string;
   cleared?: string;
 };
 
 export default function BroadcastsPage() {
+  const [params] = useSearchParams<BroadcastParams>();
+  const project = createMemo(() => ({ value: params.project }));
+  // A previous project's rows and review feedback must disappear while the new read is pending.
+  return (
+    <Show when={project()} keyed>
+      {(scope) => <BroadcastWorkspace project={scope.value} />}
+    </Show>
+  );
+}
+
+function BroadcastWorkspace(props: { project?: string }) {
   const [params, setParams] = useSearchParams<BroadcastParams>();
   const kind = createMemo(() => KINDS.find((value) => value === params.kind));
   const staleOnly = () => params.stale === "1";
   const includeCleared = () => params.cleared === "1";
   const displayedKind = () => (staleOnly() ? "tentacle" : kind());
 
-  const [pending, setPending] = createSignal(false);
-  const [feedback, setFeedback] = createSignal("");
   const { list, refetch } = createLiveBroadcasts(() => ({
+    project: props.project,
     kind: displayedKind(),
     staleOnly: staleOnly(),
     includeCleared: includeCleared(),
@@ -43,28 +44,7 @@ export default function BroadcastsPage() {
   const broadcasts = createMemo(() => (list.error ? [] : list().broadcasts));
   const groups = createMemo(() => groupByProject(broadcasts()));
 
-  async function review(row: ProjectBroadcast, action: BroadcastAction) {
-    if (pending()) return;
-    setPending(true);
-    setFeedback("");
-    try {
-      await reviewBroadcast(row, action);
-      const label = { resolve: "Resolved", renew: "Renewed", abandon: "Abandoned" }[action];
-      setFeedback(`${label} ${row.key}.`);
-    } catch (error) {
-      setFeedback(
-        `Could not ${action} ${row.key}. ${error instanceof Error ? error.message : String(error)}`,
-      );
-    } finally {
-      try {
-        await refetch();
-      } catch {
-        // The resource exposes its own reload error below.
-      } finally {
-        setPending(false);
-      }
-    }
-  }
+  const { pending, feedback, review } = createBroadcastReview(refetch);
 
   return (
     <section class="page ideas-page broadcasts-page">
@@ -72,6 +52,7 @@ export default function BroadcastsPage() {
         <div>
           <p class="eyebrow">live project state</p>
           <h1>Broadcasts</h1>
+          <Show when={props.project}>{(project) => <p>Project {project()}</p>}</Show>
           <p>With a row action focused, press D to resolve, R to renew, or A to abandon.</p>
         </div>
       </header>
@@ -162,40 +143,7 @@ export default function BroadcastsPage() {
                       </small>
                     }
                   >
-                    <div
-                      class="broadcast-actions"
-                      role="group"
-                      aria-label={`Review ${row.key}`}
-                      onKeyDown={(event) => {
-                        if (
-                          event.repeat ||
-                          event.ctrlKey ||
-                          event.metaKey ||
-                          event.altKey ||
-                          event.shiftKey
-                        )
-                          return;
-                        const selected = ACTIONS.find((item) => item.key === event.key);
-                        if (selected) {
-                          event.preventDefault();
-                          void review(row, selected.action);
-                        }
-                      }}
-                    >
-                      <For each={ACTIONS}>
-                        {(item) => (
-                          <button
-                            type="button"
-                            class="ideas-chip"
-                            disabled={pending()}
-                            aria-keyshortcuts={item.key.toUpperCase()}
-                            onClick={() => void review(row, item.action)}
-                          >
-                            {item.label}
-                          </button>
-                        )}
-                      </For>
-                    </div>
+                    <BroadcastReviewActions row={row} disabled={pending()} review={review} />
                   </Show>
                 )}
               />

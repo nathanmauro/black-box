@@ -1,5 +1,14 @@
 # Project continuity
 
+## Board
+
+Open `/board` to review active hazards, invariants, open loops with a due follow-up or stale lease,
+and recent recorded decisions. Enter a project path or registered alias to narrow every section.
+The Board shows up to six entries per section. Resolve, renew, or abandon uses the same guarded
+review operation as `/broadcasts`. The Board refreshes on relevant live changes and when its tab
+becomes visible. Use **Refresh board** to check a time-based lease while it stays open. Open a decision or copy its citation to return to the exact
+recorded event. A new recorder offers a setup preview and the command for a separate scratch demo.
+
 ## Reading a long session
 
 Browse fetches the newest 50 transcript events first. **Load older events** keeps the current

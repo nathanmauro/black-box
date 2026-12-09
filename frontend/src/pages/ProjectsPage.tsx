@@ -569,6 +569,9 @@ function ProjectHeader(props: { project: ProjectSummary }) {
         <p title={primary().canonicalKey}>{truncatePath(primary().canonicalKey)}</p>
       </div>
       <div class="project-header-actions" aria-label="Project actions">
+        <A href={"/board?" + new URLSearchParams({ project: primary().canonicalKey })}>
+          Open board
+        </A>
         <A href={activityHref(props.project, "browse")}>Activity Browse</A>
         <A href={recallHref(props.project)}>Resume this project</A>
       </div>
