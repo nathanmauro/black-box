@@ -15,6 +15,7 @@ import dev.nathan.sbaagentic.project.ProjectMeldSaveRequest;
 import dev.nathan.sbaagentic.project.ProjectOperations;
 import dev.nathan.sbaagentic.project.ProjectSavedMeld;
 import dev.nathan.sbaagentic.project.ProjectSummary;
+import dev.nathan.sbaagentic.project.ProjectTimelinePage;
 import dev.nathan.sbaagentic.project.ProjectTimelineResponse;
 import dev.nathan.sbaagentic.project.internal.application.CodeNavigationException;
 import dev.nathan.sbaagentic.query.SnapshotCache;
@@ -106,6 +107,18 @@ public class ProjectController {
             @RequestParam(defaultValue = "50") int limit,
             @RequestParam(defaultValue = "0") int offset) {
         return projectService.timeline(projectKey, safeLimit(limit), safeOffset(offset));
+    }
+
+    @GetMapping("/projects/{projectKey}/timeline/page")
+    public ProjectTimelinePage latestTimeline(
+            @PathVariable String projectKey,
+            @RequestParam(defaultValue = "250") int limit,
+            @RequestParam(required = false) String before) {
+        try {
+            return projectService.latestTimeline(projectKey, limit, before);
+        } catch (IllegalArgumentException invalid) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, invalid.getMessage(), invalid);
+        }
     }
 
     @GetMapping("/projects/{projectKey}/graph")

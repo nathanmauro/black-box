@@ -9,11 +9,11 @@ import {
   getUnassignedBraids,
   getProjects,
   getProjectSessions,
-  getProjectTimeline,
+  getProjectTimelinePage,
   getProjectTrajectory,
   mergeProjectAlias,
   type ProjectSummary,
-  type ProjectTimelineResponse,
+  type ProjectTimelinePage,
   type ProjectTrajectoryResponse,
 } from "../../lib/api";
 import ProjectsPage from "../ProjectsPage";
@@ -51,7 +51,7 @@ vi.mock("../../lib/api", async (importOriginal) => {
     getUnassignedBraids: vi.fn(),
     getProjects: vi.fn(),
     getProjectSessions: vi.fn(),
-    getProjectTimeline: vi.fn(),
+    getProjectTimelinePage: vi.fn(),
     getProjectTrajectory: vi.fn(),
     mergeProjectAlias: vi.fn(),
   };
@@ -149,22 +149,18 @@ beforeEach(() => {
         eventCount: 18,
       },
     ]);
-  vi.mocked(getProjectTimeline)
+  vi.mocked(getProjectTimelinePage)
     .mockReset()
-    .mockImplementation(async (_key, limit, offset) => {
-      if (limit === 1) {
-        return timelineResponse(400, [
-          { id: "probe", text: "Oldest probe", observedAt: "2025-01-01T00:00:00Z" },
-        ]);
-      }
-
-      expect(offset).toBe(150);
-
-      return timelineResponse(400, [
-        { id: "older", text: "Older project observation", observedAt: "2026-07-14T12:00:00Z" },
-        { id: "newest", text: "Newest project observation", observedAt: "2026-07-15T12:00:00Z" },
-      ]);
-    });
+    .mockResolvedValue(
+      timelineResponse(
+        400,
+        [
+          { id: "newest", text: "Newest project observation", observedAt: "2026-07-15T12:00:00Z" },
+          { id: "older", text: "Older project observation", observedAt: "2026-07-14T12:00:00Z" },
+        ],
+        "older-page",
+      ),
+    );
   vi.mocked(getProjectTrajectory).mockReset().mockResolvedValue(trajectoryResponse());
   vi.mocked(getProjectMelds)
     .mockReset()
@@ -308,7 +304,7 @@ describe("ProjectsPage", () => {
     expect(screen.getByText("2 nodes")).toBeInTheDocument();
     expect(getProjectTrajectory).toHaveBeenCalledWith("sba-key");
     expect(getProjectTrajectory).toHaveBeenCalledTimes(1);
-    expect(getProjectTimeline).not.toHaveBeenCalled();
+    expect(getProjectTimelinePage).not.toHaveBeenCalled();
   });
 
   it("loads only the persisted timeline until trajectory is selected", async () => {
@@ -317,12 +313,12 @@ describe("ProjectsPage", () => {
     await screen.findByText("Newest project observation", {
       selector: ".event-card--observation strong",
     });
-    expect(getProjectTimeline).toHaveBeenCalledTimes(2);
+    expect(getProjectTimelinePage).toHaveBeenCalledTimes(1);
     expect(getProjectTrajectory).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Trajectory" }));
     await screen.findByText("Current handoff");
     expect(getProjectTrajectory).toHaveBeenCalledExactlyOnceWith("sba-key");
-    expect(getProjectTimeline).toHaveBeenCalledTimes(2);
+    expect(getProjectTimelinePage).toHaveBeenCalledTimes(1);
   });
 
   it("loads trajectory evidence for a focus deep link even with Timeline persisted", async () => {
@@ -337,7 +333,7 @@ describe("ProjectsPage", () => {
       "true",
     );
     expect(getProjectTrajectory).toHaveBeenCalledExactlyOnceWith("sba-key");
-    await waitFor(() => expect(getProjectTimeline).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(getProjectTimelinePage).toHaveBeenCalledTimes(1));
   });
 
   it("loads only the selected story when switching projects and then views", async () => {
@@ -346,21 +342,21 @@ describe("ProjectsPage", () => {
     routeParams = params;
     render(() => <ProjectsPage />);
     await screen.findByText("Current handoff");
-    expect(getProjectTimeline).not.toHaveBeenCalled();
+    expect(getProjectTimelinePage).not.toHaveBeenCalled();
 
     setParams("projectKey", "catalog-key");
     await waitFor(() => expect(getProjectTrajectory).toHaveBeenLastCalledWith("catalog-key"));
     expect(getProjectTrajectory).toHaveBeenCalledTimes(2);
-    expect(getProjectTimeline).not.toHaveBeenCalled();
+    expect(getProjectTimelinePage).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
     await waitFor(() =>
-      expect(getProjectTimeline).toHaveBeenLastCalledWith("catalog-key", 250, 150),
+      expect(getProjectTimelinePage).toHaveBeenLastCalledWith("catalog-key", 250),
     );
-    expect(getProjectTimeline).toHaveBeenCalledTimes(2);
+    expect(getProjectTimelinePage).toHaveBeenCalledTimes(1);
 
     setParams("projectKey", "sba-key");
-    await waitFor(() => expect(getProjectTimeline).toHaveBeenLastCalledWith("sba-key", 250, 150));
-    expect(getProjectTimeline).toHaveBeenCalledTimes(4);
+    await waitFor(() => expect(getProjectTimelinePage).toHaveBeenLastCalledWith("sba-key", 250));
+    expect(getProjectTimelinePage).toHaveBeenCalledTimes(2);
     expect(getProjectTrajectory).toHaveBeenCalledTimes(2);
   });
 
@@ -445,7 +441,7 @@ describe("ProjectsPage", () => {
   });
 
   it("renders projection timeline blocks with a projection badge and paths", async () => {
-    vi.mocked(getProjectTimeline)
+    vi.mocked(getProjectTimelinePage)
       .mockReset()
       .mockResolvedValue(
         timelineResponse(1, [
@@ -528,7 +524,7 @@ describe("ProjectsPage", () => {
     expect(screen.getByText("Automatic · nested worktree")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /Undo merge for/ })).toHaveLength(1);
 
-    await waitFor(() => expect(getProjectTimeline).toHaveBeenCalledWith("sba-key", 250, 150));
+    await waitFor(() => expect(getProjectTimelinePage).toHaveBeenCalledWith("sba-key", 250));
     await screen.findByText("Newest project observation", {
       selector: ".event-card--observation strong",
     });
@@ -593,18 +589,18 @@ describe("ProjectsPage", () => {
       expect(getProjectSessions).toHaveBeenCalledTimes(2);
       expect(getProjectMelds).toHaveBeenCalledTimes(2);
       expect(getProjectTrajectory).toHaveBeenCalledTimes(2);
-      expect(getProjectTimeline).not.toHaveBeenCalled();
+      expect(getProjectTimelinePage).not.toHaveBeenCalled();
     });
     fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
-    await waitFor(() => expect(getProjectTimeline).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(getProjectTimelinePage).toHaveBeenCalledTimes(1));
     await screen.findByText("Newest project observation", {
       selector: ".event-card--observation strong",
     });
-    vi.mocked(getProjectTimeline).mockClear();
+    vi.mocked(getProjectTimelinePage).mockClear();
     vi.mocked(getProjectTrajectory).mockClear();
     fireEvent.click(screen.getByRole("button", { name: /Undo merge for/ }));
     await waitFor(() => expect(deleteProjectAlias).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(getProjectTimeline).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(getProjectTimelinePage).toHaveBeenCalledTimes(1));
     expect(getProjectTrajectory).not.toHaveBeenCalled();
   });
 
@@ -619,7 +615,7 @@ describe("ProjectsPage", () => {
 
     vi.mocked(getProjects).mockReset().mockResolvedValue([groupedProject]);
     vi.mocked(getProjectSessions).mockReset().mockRejectedValue(new Error("sessions offline"));
-    vi.mocked(getProjectTimeline).mockReset().mockRejectedValue(new Error("timeline offline"));
+    vi.mocked(getProjectTimelinePage).mockReset().mockRejectedValue(new Error("timeline offline"));
     vi.mocked(getProjectTrajectory).mockReset().mockResolvedValue(trajectoryResponse());
     vi.mocked(getProjectMelds).mockReset().mockRejectedValue(new Error("melds offline"));
     render(() => <ProjectsPage />);
@@ -631,34 +627,109 @@ describe("ProjectsPage", () => {
     expect(screen.getByText("melds offline")).toBeInTheDocument();
   });
 
-  it("retries the latest timeline window when the count changes between requests", async () => {
-    vi.mocked(getProjectTimeline)
+  it("retries an older cursor without losing loaded blocks or recounting", async () => {
+    const head = timelineResponse(
+      400,
+      [{ id: "new", text: "Newest capture", observedAt: "2026-07-15T12:00:00Z" }],
+      "cursor-one",
+    );
+    const tail = timelineResponse(null, [
+      { id: "old", text: "Older capture", observedAt: "2026-07-14T12:00:00Z" },
+    ]);
+    vi.mocked(getProjectTimelinePage)
       .mockReset()
-      .mockResolvedValueOnce(
-        timelineResponse(400, [{ id: "probe", text: "Probe", observedAt: "2025-01-01T00:00:00Z" }]),
-      )
-      .mockResolvedValueOnce(
-        timelineResponse(401, [
-          { id: "shifted", text: "Shifted window", observedAt: "2026-07-15T10:00:00Z" },
-        ]),
-      )
-      .mockResolvedValueOnce(
-        timelineResponse(401, [
-          { id: "latest", text: "Newest after retry", observedAt: "2026-07-15T12:00:00Z" },
-        ]),
-      );
+      .mockResolvedValueOnce(head)
+      .mockRejectedValueOnce(new Error("older page offline"))
+      .mockResolvedValueOnce(tail);
 
     render(() => <ProjectsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Timeline" }));
+    const older = await screen.findByRole("button", { name: "Load older blocks" });
+    fireEvent.click(older);
+    expect(await screen.findByRole("alert")).toHaveTextContent("older page offline");
+    expect(document.querySelectorAll(".project-timeline-row")).toHaveLength(1);
+    fireEvent.click(older);
+    await waitFor(() => expect(document.querySelectorAll(".project-timeline-row")).toHaveLength(2));
+    expect(getProjectTimelinePage).toHaveBeenNthCalledWith(2, "sba-key", 250, "cursor-one");
+    expect(getProjectTimelinePage).toHaveBeenNthCalledWith(3, "sba-key", 250, "cursor-one");
+    expect(screen.getByText("400 blocks")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load older blocks" })).toBeNull();
+  });
 
-    expect(await screen.findByRole("heading", { name: "sba-agentic" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
-    expect(
-      await screen.findByText("Newest after retry", {
-        selector: ".event-card--observation strong",
-      }),
-    ).toBeInTheDocument();
-    expect(getProjectTimeline).toHaveBeenNthCalledWith(2, "sba-key", 250, 150);
-    expect(getProjectTimeline).toHaveBeenNthCalledWith(3, "sba-key", 250, 151);
+  it("discards an older page when a different project loads", async () => {
+    const [params, setParams] = createStore({ projectKey: "sba-key" });
+    routeParams = params;
+    const head = timelineResponse(
+      400,
+      [{ id: "one", text: "First project", observedAt: "2026-01-01T00:00:00Z" }],
+      "cursor-one",
+    );
+    const other = timelineResponse(1, [
+      { id: "two", text: "Second project", observedAt: "2026-01-01T00:00:00Z" },
+    ]);
+    let finish!: (page: ProjectTimelinePage) => void;
+    vi.mocked(getProjectTimelinePage)
+      .mockReset()
+      .mockResolvedValueOnce(head)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(other);
+    render(() => <ProjectsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Timeline" }));
+    const older = await screen.findByRole("button", { name: "Load older blocks" });
+    fireEvent.click(older);
+    expect(older).toBeDisabled();
+    setParams("projectKey", "catalog-key");
+    await waitFor(() =>
+      expect(document.querySelector(".project-timeline-row")).toHaveTextContent("Second project"),
+    );
+    finish(head);
+    await Promise.resolve();
+    expect(document.querySelectorAll(".project-timeline-row")).toHaveLength(1);
+    expect(document.querySelector(".project-timeline-row")).toHaveTextContent("Second project");
+  });
+
+  it("keeps the current project's retry message when an old request fails late", async () => {
+    const [params, setParams] = createStore({ projectKey: "sba-key" });
+    routeParams = params;
+    const first = timelineResponse(
+      2,
+      [{ id: "one", text: "First", observedAt: "2026-01-01T00:00:00Z" }],
+      "first",
+    );
+    const other = timelineResponse(
+      2,
+      [{ id: "two", text: "Second", observedAt: "2026-01-01T00:00:00Z" }],
+      "other",
+    );
+    let rejectFirst!: (error: Error) => void;
+    vi.mocked(getProjectTimelinePage)
+      .mockReset()
+      .mockResolvedValueOnce(first)
+      .mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            rejectFirst = reject;
+          }),
+      )
+      .mockResolvedValueOnce(other)
+      .mockRejectedValueOnce(new Error("second project offline"));
+    render(() => <ProjectsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Timeline" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Load older blocks" }));
+    setParams("projectKey", "catalog-key");
+    await waitFor(() =>
+      expect(document.querySelector(".project-timeline-row")).toHaveTextContent("Second"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Load older blocks" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("second project offline");
+    rejectFirst(new Error("first project offline"));
+    await Promise.resolve();
+    expect(screen.getByRole("alert")).toHaveTextContent("second project offline");
   });
 
   it("writes trajectory selection to ?focus= and follows external focus changes (back button)", async () => {
@@ -799,7 +870,7 @@ describe("ProjectsPage", () => {
 });
 
 function timelineResponse(
-  count: number,
+  count: number | null,
   items: Array<{
     id: string;
     text: string;
@@ -809,13 +880,14 @@ function timelineResponse(
     headline?: string;
     metadata?: unknown;
   }>,
-): ProjectTimelineResponse {
+  nextBefore: string | null = null,
+): ProjectTimelinePage {
   return {
     projectKey: "sba-key",
     canonicalKey: groupedProject.canonicalKey,
     label: groupedProject.label,
     limit: 250,
-    offset: 0,
+    nextBefore,
     count,
     items: items.map((item) => ({
       ...item,

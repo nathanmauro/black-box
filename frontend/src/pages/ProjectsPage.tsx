@@ -22,7 +22,7 @@ import {
   getProjectMelds,
   getProjects,
   getProjectSessions,
-  getProjectTimeline,
+  getProjectTimelinePage,
   getProjectTrajectory,
   mergeProjectAlias,
   type AgentEvent,
@@ -32,7 +32,7 @@ import {
   type ProjectScope,
   type ProjectSummary,
   type ProjectTimelineBlock,
-  type ProjectTimelineResponse,
+  type ProjectTimelinePage,
   type ProjectTrajectoryResponse,
 } from "../lib/api";
 import { createLiveBroadcasts } from "../lib/broadcasts";
@@ -112,11 +112,46 @@ function ProjectCatalog() {
     async (key) => (key ? getProjectSessions(key, SESSION_LIMIT) : []),
     { initialValue: [] },
   );
-  const [timeline, { refetch: refetchTimeline }] = createResource(
+  const [timeline, { refetch: refetchTimeline, mutate: updateTimeline }] = createResource(
     () => (storyView() === "timeline" ? selectedKey() : null),
-    async (key) => (key ? getLatestProjectTimeline(key) : emptyTimeline()),
+    async (key) => (key ? getProjectTimelinePage(key, TIMELINE_LIMIT) : emptyTimeline()),
     { initialValue: emptyTimeline() },
   );
+  const [olderRequest, setOlderRequest] = createSignal<ProjectTimelinePage>();
+  const [olderError, setOlderError] = createSignal<{
+    page: ProjectTimelinePage;
+    message: string;
+  }>();
+
+  async function loadOlder() {
+    const current = timeline();
+    const key = selectedKey();
+    if (!key || !current.nextBefore || olderRequest() === current) return;
+    setOlderRequest(current);
+    setOlderError(undefined);
+    try {
+      const older = await getProjectTimelinePage(key, TIMELINE_LIMIT, current.nextBefore);
+      if (
+        selectedKey() === key &&
+        storyView() === "timeline" &&
+        !timeline.error &&
+        timeline() === current
+      ) {
+        updateTimeline({
+          ...current,
+          items: [...current.items, ...older.items],
+          nextBefore: older.nextBefore,
+        });
+      }
+    } catch (error) {
+      if (olderRequest() === current && selectedKey() === key) {
+        setOlderError({ page: current, message: errorMessage(error) });
+      }
+    } finally {
+      if (olderRequest() === current) setOlderRequest(undefined);
+    }
+  }
+
   const [trajectory, { refetch: refetchTrajectory }] = createResource(
     () => (trajectoryNeeded() ? selectedKey() : null),
     async (key) => (key ? getProjectTrajectory(key) : emptyTrajectory()),
@@ -161,7 +196,7 @@ function ProjectCatalog() {
   const storylineCount = createMemo(() =>
     storyView() === "trajectory"
       ? `${trajectoryGraph().nodes.length.toLocaleString()} ${trajectoryGraph().nodes.length === 1 ? "node" : "nodes"}`
-      : `${timelineValue().count.toLocaleString()} ${timelineValue().count === 1 ? "block" : "blocks"}`,
+      : `${(timelineValue().count ?? 0).toLocaleString()} ${timelineValue().count === 1 ? "block" : "blocks"}`,
   );
 
   createEffect(() => {
@@ -468,6 +503,19 @@ function ProjectCatalog() {
                                   <For each={timelineValue().items}>
                                     {(block) => <TimelineBlock block={block} project={project()} />}
                                   </For>
+                                  <Show when={olderError()?.page === timelineValue()}>
+                                    <p role="alert">{olderError()?.message}</p>
+                                  </Show>
+                                  <Show when={timelineValue().nextBefore}>
+                                    <button
+                                      type="button"
+                                      class="btn"
+                                      disabled={olderRequest() === timelineValue()}
+                                      onClick={() => void loadOlder()}
+                                    >
+                                      Load older blocks
+                                    </button>
+                                  </Show>
                                 </Show>
                               </Show>
                             </Show>
@@ -1158,47 +1206,13 @@ function recallHref(project: ProjectSummary): string {
   return `/recall?${query.toString()}`;
 }
 
-function newestFirst(response: ProjectTimelineResponse): ProjectTimelineResponse {
-  return {
-    ...response,
-    items: [...response.items].sort(
-      (left, right) => timestampValue(right.observedAt) - timestampValue(left.observedAt),
-    ),
-  };
-}
-
-async function getLatestProjectTimeline(projectKey: string): Promise<ProjectTimelineResponse> {
-  const probe = await getProjectTimeline(projectKey, 1, 0);
-
-  if (probe.count <= 1) {
-    return newestFirst(probe);
-  }
-
-  let expectedCount = probe.count;
-  let page = probe;
-
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const offset = Math.max(0, expectedCount - TIMELINE_LIMIT);
-
-    page = await getProjectTimeline(projectKey, TIMELINE_LIMIT, offset);
-
-    if (page.count === expectedCount) {
-      return newestFirst(page);
-    }
-
-    expectedCount = page.count;
-  }
-
-  return newestFirst(page);
-}
-
-function emptyTimeline(): ProjectTimelineResponse {
+function emptyTimeline(): ProjectTimelinePage {
   return {
     projectKey: "",
     canonicalKey: "",
     label: "",
     limit: TIMELINE_LIMIT,
-    offset: 0,
+    nextBefore: null,
     count: 0,
     items: [],
   };
@@ -1230,10 +1244,6 @@ function saveProjectStoryView(view: ProjectStoryView): void {
   } catch {
     // Storage failures degrade to the in-memory tab state for this session.
   }
-}
-
-function timestampValue(value: string | null | undefined): number {
-  return value ? Date.parse(value) || 0 : 0;
 }
 
 function errorMessage(error: unknown, fallback = "Unable to load this project data."): string {

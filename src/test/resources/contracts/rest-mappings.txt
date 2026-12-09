@@ -30,6 +30,7 @@ GET /api/projects/{projectKey}/graph
 GET /api/projects/{projectKey}/melds
 GET /api/projects/{projectKey}/sessions
 GET /api/projects/{projectKey}/timeline
+GET /api/projects/{projectKey}/timeline/page
 GET /api/recall
 GET /api/search
 GET /api/search/compact

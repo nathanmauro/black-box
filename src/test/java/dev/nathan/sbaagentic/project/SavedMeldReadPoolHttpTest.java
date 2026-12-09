@@ -73,7 +73,6 @@ class SavedMeldReadPoolHttpTest {
     private String unassignedBraid;
 
     protected List<String> databaseArguments() throws Exception {
-
         return List.of("--spring.datasource.url=jdbc:sqlite:" + tempDir.resolve("meld-reads.db"));
     }
 
@@ -137,7 +136,6 @@ class SavedMeldReadPoolHttpTest {
     }
 
     Stream<Named<Executable>> savedMeldReads() {
-
         return Stream.of(
                 Named.of("saved meld by id", () -> {
                     JsonNode meld = get("/api/melds/" + assignedBraid);
@@ -272,8 +270,19 @@ class SavedMeldReadPoolHttpTest {
                 + " VALUES (NULL, ?, ?, 'Without an id', 'Body', 'local', 'none', 'v1', 'export_bundle', 0, NULL,"
                 + " '2026-01-01T00:00:00Z')";
         jdbc.update(insert, project, "meld");
+        jdbc.update(insert, project, "meld");
         jdbc.update(insert, null, "braid");
         try {
+            String pagePath = "/api/projects/" + key + "/timeline/page?limit=1";
+            JsonNode page = get(pagePath);
+            int anonymous = 0;
+            for (int i = 0; i < 20; i++) {
+                JsonNode block = page.path("items").get(0);
+                if (block.path("id").isNull() || block.path("id").isMissingNode()) anonymous++;
+                if (!page.path("nextBefore").isTextual()) break;
+                page = get(pagePath + "&before=" + page.path("nextBefore").asText());
+            }
+            assertThat(anonymous).isEqualTo(2);
             for (String path : List.of(
                     "/api/melds?kind=braid&scope=unassigned&limit=100",
                     "/api/projects/" + key + "/melds",
@@ -290,14 +299,12 @@ class SavedMeldReadPoolHttpTest {
     }
 
     private String seed(String project) throws Exception {
-
         return json(send("POST", "/api/events", observation(project)))
                 .path("sessionId")
                 .asText();
     }
 
     private Map<String, Object> observation(String project) {
-
         return Map.of(
                 "source",
                 "manual",
@@ -324,14 +331,12 @@ class SavedMeldReadPoolHttpTest {
     }
 
     private static List<String> ids(JsonNode sessions, String field) {
-
         return StreamSupport.stream(sessions.spliterator(), false)
                 .map(session -> session.path(field).asText())
                 .toList();
     }
 
     private static JsonNode item(JsonNode items, String field, String id) {
-
         return StreamSupport.stream(items.spliterator(), false)
                 .filter(item -> id.equals(item.path(field).asText()))
                 .findFirst()
@@ -339,7 +344,6 @@ class SavedMeldReadPoolHttpTest {
     }
 
     private JsonNode get(String path) throws Exception {
-
         return json(send("GET", path, null));
     }
 
