@@ -31,3 +31,17 @@ mvn -Dtest=StreamPayloadWorkTest,EventStreamTest,StreamReplayOrderingTest,Stream
 
 The HTTP tests exercise actual streaming connections against isolated databases, including replay,
 heartbeat, logout, and shutdown behavior. No live service or history is required.
+
+## Packaged JVM shutdown with active streams
+
+At `6fb6adf4`, three loopback SQLite fixtures received SIGTERM while one, eight and eight SSE
+clients were reading and four to eight capture requests could be in flight. A supervising process
+recorded the JVM's exit status and enforced a five-second deadline. The three JVMs exited in
+141, 134 and 198 ms. All 17 active streams reached EOF within 101 ms and Tomcat logged graceful
+shutdown in each case. All six JVM runs, including the three subsequent restarts, exited with
+status 143 after SIGTERM. The supervisor never needed SIGKILL.
+
+Across the three shutdowns, all 64 acknowledged captures after the saved cursors persisted.
+Each replacement JVM captured one additional marker while its observer was disconnected. Replaying
+the saved cursors returned all 67 expected events and excluded the anchor events themselves.
+The test used synthetic captures and the default two-second Spring shutdown phase timeout.
