@@ -103,9 +103,9 @@ public class ProjectMeldService implements ProjectMeldOperations {
                 // in a form of its own.
                 preview = exportRedactor.redactForSummary(summaryBackend.summarize(directPrompt(outbound.text())));
                 status = "preview";
-            } catch (RuntimeException ex) {
-                throw new ResponseStatusException(
-                        HttpStatus.BAD_GATEWAY, "Meld preview failed: " + ex.getMessage(), ex);
+            } catch (RuntimeException failure) {
+                // Provider and configuration errors can contain request text and private routes.
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Meld preview failed");
             }
         }
 
@@ -371,7 +371,6 @@ public class ProjectMeldService implements ProjectMeldOperations {
     }
 
     private static String directPrompt(String bundle) {
-
         return """
                 Create a Black Box project meld from this bounded context bundle.
 
@@ -386,7 +385,6 @@ public class ProjectMeldService implements ProjectMeldOperations {
 
     private static List<String> normalizedSessionIds(List<String> sessionIds) {
         if (sessionIds == null) {
-
             return List.of();
         }
         Set<String> ids = new LinkedHashSet<>();
@@ -401,7 +399,6 @@ public class ProjectMeldService implements ProjectMeldOperations {
 
     private static String executionMode(String value) {
         if (DIRECT.equalsIgnoreCase(value)) {
-
             return DIRECT;
         }
 
@@ -409,7 +406,6 @@ public class ProjectMeldService implements ProjectMeldOperations {
     }
 
     private static ProjectMeldSessionRef sessionRef(AgentSession session) {
-
         return new ProjectMeldSessionRef(
                 session.id(),
                 session.source(),
@@ -422,7 +418,6 @@ public class ProjectMeldService implements ProjectMeldOperations {
     }
 
     private static String firstNonBlank(String value, String fallback) {
-
         return value == null || value.isBlank() ? fallback : value;
     }
 
