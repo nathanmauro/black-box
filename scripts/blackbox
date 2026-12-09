@@ -5,6 +5,7 @@
 # Usage:
 #   ./scripts/blackbox demo
 #   ./scripts/blackbox start [--offline] [--port=8766]
+#   ./scripts/blackbox doctor --url=http://127.0.0.1:8766 [--check]
 #   ./scripts/blackbox status [--url=http://127.0.0.1:8766]
 #   ./scripts/blackbox init [--apply] [--url=http://127.0.0.1:8766]
 #   ./scripts/blackbox export-adr [--project=<path>] [--output=<dir>] [--apply]
@@ -65,6 +66,8 @@ Usage: ./scripts/blackbox <command> [options]
 High-level commands:
   demo                               Run the isolated quickstart demo (throwaway DB + sample recall)
   start [--offline] [--port=8766]    Start the Black Box server (--offline disables all external/model calls)
+  doctor --url=<server> [--check]    Read recorder health from a running server
+                                     --check exits 0 for ok, 1 for alert, 2 for unknown
   status [--url=http://127.0.0.1:8766]
                                      Check a running Black Box server's /api/status endpoint
 
@@ -72,7 +75,7 @@ CLI commands (run directly against the local database without starting the HTTP 
   init [--apply] [--url=...]         Preview or apply MCP commands, client hooks, and agent skill
   export-adr [--project=...] [--apply]
                                      Preview or export project Decisions to Markdown ADRs (docs/adr/)
-  doctor                             Show storage statistics and optional model/index health
+  doctor                             Show storage, model, index and local recorder health
   sessions [--limit=25]              List recent recorded sessions
   search <query> [--limit=25]        Search recorded events
   ingest [--text=<note>] [...]       Capture a manual event
@@ -120,6 +123,58 @@ start)
   else
     exec java -jar "$JAR" --server.port="$port" "${pass_args[@]+"${pass_args[@]}"}"
   fi
+  ;;
+doctor)
+  # Preserve the standalone JAR command and its Spring options unless remote mode is selected.
+  remote=0
+  check=0
+  unknown=""
+  url="${SBA_AGENTIC_URL:-http://127.0.0.1:8766}"
+  for arg in "${@:2}"; do
+    case "$arg" in
+    --help | -h)
+      usage
+      exit 0
+      ;;
+    --url=*)
+      url="${arg#--url=}"
+      remote=1
+      ;;
+    --check)
+      check=1
+      remote=1
+      ;;
+    *) unknown="$arg" ;;
+    esac
+  done
+  if [[ "$remote" -eq 0 ]]; then
+    JAR="$(ensure_jar)"
+    exec java -jar "$JAR" "$@"
+  fi
+  if [[ -n "$unknown" ]]; then
+    printf 'Unknown remote doctor option: %s\n' "$unknown" >&2
+    exit 64
+  fi
+  case "$url" in
+  http://* | https://*) ;;
+  *)
+    printf 'Expected an HTTP(S) recorder URL.\n' >&2
+    exit 64
+    ;;
+  esac
+  # Fetch separately so transport failures keep the curl exit status.
+  report="$(curl -fsS --connect-timeout 3 --max-time 15 -- "${url%/}/api/diagnostics/doctor")"
+  python3 -c '
+import json, sys
+try:
+    report = json.load(sys.stdin)
+    status = report["status"]
+    code = {"ok": 0, "alert": 1, "unknown": 2}[status]
+except (ValueError, TypeError, KeyError):
+    sys.exit(65)
+print(json.dumps(report, indent=2))
+sys.exit(code if sys.argv[1] == "1" else 0)
+' "$check" <<<"$report"
   ;;
 status)
   shift

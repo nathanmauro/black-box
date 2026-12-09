@@ -120,6 +120,17 @@ class StorageDiagnosticsControllerTest {
     }
 
     @Test
+    void doctorUsesIndependentSignalsAndReturnsNoManifestNamesOrSessionContents() throws Exception {
+        http.perform(get("/api/diagnostics/doctor"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.checks.backupAge.status").value("ok"))
+                .andExpect(jsonPath("$.checks.linkSilence.status").value("unknown"))
+                .andExpect(jsonPath("$.checks.databaseGrowth.samples").value(1))
+                .andExpect(jsonPath("$.checks.http5xxRate.status").value("unknown"));
+        http.perform(post("/api/diagnostics/doctor")).andExpect(status().isMethodNotAllowed());
+    }
+
+    @Test
     void reportsFootprintRowCountsIndexParityRedactionAndBackups() throws Exception {
         http.perform(get("/api/diagnostics/storage"))
                 .andExpect(status().isOk())

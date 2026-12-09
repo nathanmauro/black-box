@@ -55,3 +55,37 @@ The default matches the nightly job's `SBA_BACKUP_LOCAL_DIR`. If that job writes
 
 For the decision, handoff and braid trail itself, see
 [Continuity diagnostics and braid-graph export](continuity-diagnostics.md).
+
+## Recorder health
+
+Open `/api/diagnostics/doctor` in a browser signed in to the recorder, or run the live check
+from the repository.
+
+```sh
+./scripts/blackbox doctor --url=http://127.0.0.1:8766
+./scripts/blackbox doctor --url=http://127.0.0.1:8766 --check
+```
+
+Each response includes an overall status, per-check values, units, thresholds, observation
+counts, and a next action. An alert takes priority over unknown evidence. With `--check`,
+the command exits 0 for `ok`, 1 for `alert`, and 2 for `unknown`. HTTP or connection failures
+return the curl exit code. On a protected deployment, a signed-in browser or an authenticated
+API client can read the same endpoint. The command sends no credentials automatically.
+
+| Check           | When it alerts                                                                    | Evidence                                                                                                                                                                                                                            |
+| --------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Backup age      | More than 26 hours old, or the newest local SQLite backup fails structural checks | The newest sealed manifest and sibling archive for `blackbox-nightly`. The offline restore test verifies its contents and authentication. Missing or unreadable manifests and PostgreSQL backups report `unknown`.                  |
+| Link silence    | More than 7 days since the last session link                                      | The latest link creation time across all relationship types. An empty link table or future timestamp reports `unknown`.                                                                                                             |
+| HTTP 5xx rate   | More than 1% of completed requests return a 5xx, with at least 20 observations    | The current UTC minute and four preceding minutes of REST and MCP requests. Doctor reads, static assets, and Actuator traffic are excluded. Fewer observations report `unknown`.                                                    |
+| Database growth | More than 1 GiB/day                                                               | Two size readings from the same running process, at least 1 hour and at most 48 hours apart. SQLite uses committed database pages, including free pages. PostgreSQL uses the size of the current database, including other schemas. |
+
+Size readings are taken when doctor runs. A fresh server, a long gap between reads, or a
+standalone JAR process has no growth baseline. Run the live check again in 1 to 48 hours.
+The standalone `java -jar <application.jar> doctor` retains its storage, model, and index
+fields and adds the four checks under `health`. Its request window starts empty.
+
+Set `sba.diagnostics.doctor.backup-label` to select a different SQLite backup label.
+Set `sba.diagnostics.doctor.max-error-percent` and
+`sba.diagnostics.doctor.max-growth-bytes-per-day` for local thresholds. Doctor reads
+manifest structure and archive sizes without hashing archives, recomputing table counts, or
+sending alerts to an external system.

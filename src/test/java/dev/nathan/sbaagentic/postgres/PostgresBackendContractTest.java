@@ -74,6 +74,15 @@ class PostgresBackendContractTest {
         startApp();
     }
 
+    @Test
+    void doctorReadsPostgresSizeAndNeverCreditsSqliteBackupManifests() {
+        JsonNode report = http.getForObject(base + "/api/diagnostics/doctor", JsonNode.class);
+        assertThat(report.at("/checks/backupAge/status").asText()).isEqualTo("unknown");
+        assertThat(report.at("/checks/backupAge/detail").asText()).contains("PostgreSQL");
+        assertThat(report.at("/checks/databaseGrowth/samples").asLong()).isEqualTo(1);
+        assertThat(report.at("/checks/linkSilence/detail").asText()).doesNotContain("access");
+    }
+
     private Connection connection() throws Exception {
 
         return DriverManager.getConnection(

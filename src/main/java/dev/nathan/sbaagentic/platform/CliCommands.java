@@ -9,7 +9,10 @@ public final class CliCommands {
     private record Command(String name, String usage, String description) {}
 
     private static final List<Command> COMMANDS = List.of(
-            new Command("doctor", "doctor", "Show storage statistics and optional model/index health."),
+            new Command(
+                    "doctor",
+                    "doctor",
+                    "Show local storage, model and index health and recorder checks. For live request and growth windows, use scripts/blackbox doctor --url=<server>."),
             new Command("sessions", "sessions [--limit=25]", "List recent recorded sessions."),
             new Command("search", "search <query> [--limit=25] (or search --q=<query>)", "Search recorded events."),
             new Command(

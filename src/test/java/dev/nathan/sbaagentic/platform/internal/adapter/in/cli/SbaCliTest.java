@@ -12,8 +12,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectWriter;
 import dev.nathan.sbaagentic.memory.ElasticHealth;
 import dev.nathan.sbaagentic.memory.MemoryEmbeddingOperations;
+import dev.nathan.sbaagentic.memory.MemoryRecallOperations;
 import dev.nathan.sbaagentic.memory.MemorySearchOperations;
 import dev.nathan.sbaagentic.platform.CliCommands;
+import dev.nathan.sbaagentic.platform.internal.application.DoctorHealth;
+import dev.nathan.sbaagentic.platform.internal.application.DoctorHealthService;
 import dev.nathan.sbaagentic.recording.EventIngestRequest;
 import dev.nathan.sbaagentic.recording.EventRecorder;
 import dev.nathan.sbaagentic.recording.RecordingCatalog;
@@ -22,6 +25,8 @@ import dev.nathan.sbaagentic.summary.AiHealth;
 import dev.nathan.sbaagentic.summary.SummaryModelOperations;
 import dev.nathan.sbaagentic.summary.SummaryOperations;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,7 +44,17 @@ class SbaCliTest {
     private final SummaryOperations summaries = mock(SummaryOperations.class);
     private final SummaryModelOperations model = mock(SummaryModelOperations.class);
     private final ObjectMapper mapper = mock(ObjectMapper.class);
-    private final SbaCli cli = new SbaCli(recorder, catalog, search, embeddings, summaries, model, mapper);
+    private final DoctorHealthService doctor = mock(DoctorHealthService.class);
+    private final SbaCli cli = new SbaCli(
+            recorder,
+            catalog,
+            search,
+            embeddings,
+            summaries,
+            model,
+            mapper,
+            mock(MemoryRecallOperations.class),
+            doctor);
 
     // init reads ~/.claude and ~/.codex; point it here so the test never depends on the real home.
     @TempDir
@@ -62,12 +77,14 @@ class SbaCliTest {
     void everyRegisteredCommandStillDispatchesToItsExistingOperation(String command) throws Exception {
         switch (command) {
             case "doctor" -> {
+                when(doctor.snapshot()).thenReturn(new DoctorHealth(Instant.EPOCH, "unknown", Map.of()));
                 when(catalog.stats()).thenReturn(new StorageStats(0, 0));
                 when(model.health()).thenReturn(new AiHealth(false, false, "fixture", "disabled"));
                 when(search.elasticHealth()).thenReturn(new ElasticHealth(false, false, "fixture", "disabled"));
                 cli.run(new DefaultApplicationArguments(command));
                 verify(catalog).stats();
                 verify(model).health();
+                verify(doctor).snapshot();
                 verify(search).elasticHealth();
             }
             case "sessions" -> {
@@ -95,8 +112,7 @@ class SbaCliTest {
                 verify(summaries).summarizeMissing(10);
             }
             case "init" -> {
-                cli.run(new DefaultApplicationArguments(
-                        command, "--home=" + tempHome, "--repo-root=" + tempHome));
+                cli.run(new DefaultApplicationArguments(command, "--home=" + tempHome, "--repo-root=" + tempHome));
                 // The planner renders each target's before/after JSON, then the report.
                 verify(mapper, atLeastOnce()).writerWithDefaultPrettyPrinter();
             }
