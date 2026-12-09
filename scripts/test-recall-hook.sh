@@ -213,6 +213,33 @@ assert_stdout_not_jsonish() {
   fi
 }
 
+case_state() {
+  local label="bounded session-start state"
+  reset_run_env
+  jq -n '{items: 2, context: "hazard [build] Writer busy.\ninvariant [scope] Local only."}' >"$RESPONSE_FILE"
+  run_hook "$VALID_PAYLOAD" --client codex --mode state
+  assert_exit_zero "$label"
+  assert_log_field "$label" 6 "2"
+  grep -Fq '/api/broadcasts/session-start?project=%2Ftmp%2Fblack-box%20repo&subagent=false' "$REQUEST_CAPTURE" || fail_case "$label" "missing project/state parameters"
+  grep -q '^hazard ' "$STDOUT_FILE" || fail_case "$label" "missing hazard"
+
+  jq -n '{items: 1, context: ("🧪" * 30)}' >"$RESPONSE_FILE"
+  run_hook '{"session_id":"child","cwd":"/tmp/repo","agent_id":"a"}' --mode state
+  grep -q 'subagent=true' "$REQUEST_CAPTURE" || fail_case "$label" "missing subagent scope"
+  assert_stdout_empty "$label"
+  assert_log_outcome "$label" "empty"
+
+  jq -n '{items: 1, context: ("x" * 119)}' >"$RESPONSE_FILE"
+  run_hook '{"session_id":"child","cwd":"/tmp/repo","agent_id":"a"}' --mode state
+  [ "$(wc -c <"$STDOUT_FILE" | tr -d " ")" = 120 ] || fail_case "$label" "wrong child boundary"
+  jq -n '{items: 0, context: ""}' >"$RESPONSE_FILE"
+  run_hook "$VALID_PAYLOAD" --mode state
+  assert_stdout_empty "$label"
+  run_hook "$VALID_PAYLOAD" --mode unsupported
+  assert_no_request "$label"
+  pass_case "$label"
+}
+
 case_bad_payload() {
   local label="non-JSON stdin"
   reset_run_env
@@ -427,3 +454,5 @@ case_client_arg
 case_truncation
 case_log_off
 case_readonly_home
+
+case_state

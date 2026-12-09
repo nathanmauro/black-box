@@ -6,6 +6,7 @@ import dev.nathan.sbaagentic.memory.internal.application.BroadcastClearResult;
 import dev.nathan.sbaagentic.memory.internal.application.BroadcastListQuery;
 import dev.nathan.sbaagentic.memory.internal.application.BroadcastListResponse;
 import dev.nathan.sbaagentic.memory.internal.application.BroadcastService;
+import dev.nathan.sbaagentic.memory.internal.domain.SessionStartState;
 import java.time.Instant;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -45,21 +46,24 @@ public class BroadcastController {
         return broadcasts.list(query);
     }
 
+    @GetMapping("/session-start")
+    public SessionStartState sessionStart(
+            @RequestParam String project, @RequestParam(defaultValue = "false") boolean subagent) {
+        return broadcasts.sessionStart(project, subagent);
+    }
+
     @PutMapping
     public ProjectBroadcast put(@RequestBody BroadcastRequest request) {
-
         return broadcasts.set(request.toCommand());
     }
 
     @PostMapping
     public ProjectBroadcast post(@RequestBody BroadcastRequest request) {
-
         return broadcasts.set(request.toCommand());
     }
 
     @PostMapping("/clear")
     public BroadcastClearResult clear(@RequestBody BroadcastClearRequest request) {
-
         return broadcasts.clear(request.toCommand());
     }
 
@@ -67,7 +71,6 @@ public class BroadcastController {
 
     @PostMapping("/{id}/review")
     public ProjectBroadcast review(@PathVariable String id, @RequestBody Review request) {
-
         return broadcasts
                 .review(id, request.expectedUpdatedAt(), request.action())
                 .orElseThrow(() -> new ResponseStatusException(
@@ -81,7 +84,6 @@ public class BroadcastController {
             @RequestParam(required = false) String reason,
             @RequestParam(required = false) String source,
             @RequestParam(required = false) String clientSessionId) {
-
         return broadcasts.clear(new BroadcastClear(source, clientSessionId, repo, key, reason));
     }
 }

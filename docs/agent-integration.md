@@ -583,6 +583,15 @@ independent choices: registering a write hook does not enable SessionStart recal
   columns `ts`,
   `client`, `outcome`, `cwd`, `session_id`, `items`, and `chars`.
 
+For an explicitly registered SessionStart hook, add `--mode state` to the command, or set
+`SBA_RECALL_MODE=state`, to request current keyed project state. The hook queries
+`GET /api/broadcasts/session-start?project=…`. Parent sessions see active hazards, up to three
+invariants and up to three follow-ups scheduled within the next 24 hours. A spawned subagent
+receives active hazards for its project. Cleared and expired rows disappear from this view.
+An empty project produces zero output. Including its final newline, the block fits within
+300 UTF-8 bytes for a parent and 120 for a subagent. These conservative byte limits also bound
+the number of byte-level tokens. The existing `history` mode retains the decision/handoff lookback.
+
 Register recall globally in each client, alongside any existing hooks:
 
 Claude Code's user-level `settings.json`:
@@ -740,7 +749,7 @@ printf '{"hook_event_name":"SubagentStart","session_id":"hook-test","agent_type"
 ```
 
 Both bridges fail softly when the recorder is unavailable, slow, or `jq` is missing; failure does
-not stop the host session. The recall bridge skips compaction re-fires and spawned subagents.
+not stop the host session. The recall bridge skips compaction re-fires. History mode also skips spawned subagents.
 Keep its `Black Box recall:` plain-text header: output beginning with `[` or `{` can be interpreted
 as JSON by the client. The fire log contains local paths and session identifiers; it is an
 operator log, not content to publish or ingest into shared memory.
