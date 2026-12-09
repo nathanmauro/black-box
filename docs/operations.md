@@ -1057,3 +1057,8 @@ Expired output becomes unavailable to lookups at its deadline. New writes, start
 sweep remove expired payload rows. A recorder that was offline performs cleanup when it starts.
 Turning retention off stops new full-output writes. Previously retained payloads continue to
 expire. The sweep operates on the optional payload store.
+
+A database backup includes the payloads present at the time of the snapshot. After a restore,
+the recorder honors their original expiry timestamps and byte budget. Backup files keep their
+own retention schedule. Replaying an acknowledged capture after an eviction preserves its
+receipt and tail.

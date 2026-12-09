@@ -53,6 +53,9 @@ class DatabaseRestoreContractTest {
             "project_aliases",
             "human_turn_state",
             "event_capture_receipts",
+            "command_payload_budget",
+            "command_full_payloads",
+            "branch_handoffs",
             "event_stream_state",
             "event_stream_positions",
             "decision_replacements",
@@ -64,6 +67,9 @@ class DatabaseRestoreContractTest {
     private static final Path BACKUP =
             Path.of("scripts/storage/blackbox_backup.py").toAbsolutePath();
     private static final String BODY = "Stored full output\n\"quoted\" café 🧭 " + "x".repeat(8_000);
+    private static final String RAW_DECIMAL = "0.100000000000000000000000000000000000100";
+    private static final String LEGACY_HOOK = "{\"rawHook\":{\"result\":" + RAW_DECIMAL
+            + ",\"error\":false,\"duration_ms\":0,\"tool_use_id\":\"restored-history\"}}";
     private static final String INPUT = " { \"command\" : \"fixture-only\", \"empty\" : \"\" } \n";
     private static final byte[] VECTOR = ByteBuffer.allocate(12)
             .order(ByteOrder.LITTLE_ENDIAN)
@@ -112,6 +118,7 @@ class DatabaseRestoreContractTest {
             }
             verifyRestoredAndRestart(restored, fixture, before);
             verifyFreshWriteAfterRestore(restored, fixture, before);
+            verifyArchiveEvictionAfterRestore(restored, fixture);
             assertThat(manifest(anchor, source)).isEqualTo(before);
 
             Path corrupt = directory.resolve("corrupt.sqlite");
@@ -188,6 +195,7 @@ class DatabaseRestoreContractTest {
             }
             verifyRestoredAndRestart(database, fixture, before);
             verifyFreshWriteAfterRestore(database, fixture, before);
+            verifyArchiveEvictionAfterRestore(database, fixture);
         } finally {
             if (created) {
                 try (Connection connection = database.admin()) {
@@ -244,6 +252,29 @@ class DatabaseRestoreContractTest {
                 .path("sessionId")
                 .asText();
         app.put("/api/project-aliases", Map.of("aliasKey", alias, "canonicalKey", repo));
+        app.post(
+                "/api/handoffs",
+                Map.of(
+                        "source",
+                        "manual",
+                        "clientSessionId",
+                        "restore-child",
+                        "repo",
+                        alias,
+                        "contextSummary",
+                        "Branch checkpoint",
+                        "branch",
+                        "fixture/recovery",
+                        "nextAction",
+                        "Verify the restored ledger."));
+        byte[] archive = app.archive(eventId, 200);
+        String sha = java.util.HexFormat.of()
+                .formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(archive));
+        var command = app.get("/api/events/" + eventId).path("metadata").path("commandReceipt");
+        assertThat(command.path("fullAtCapture").asBoolean()).isTrue();
+        assertThat(command.path("sha256").asText()).isEqualTo(sha);
+        assertThat(command.path("outputBytes").asInt()).isEqualTo(archive.length);
+        assertThat(new String(archive, StandardCharsets.UTF_8)).contains("Stored full output");
         Map<String, Object> decision = new LinkedHashMap<>(Map.of(
                 "source",
                 "manual",
@@ -278,6 +309,22 @@ class DatabaseRestoreContractTest {
                         "savedFromPreview",
                         true));
         JdbcTemplate sql = app.context.getBean(JdbcTemplate.class);
+        var legacy = app.post(
+                "/api/events",
+                Map.of(
+                        "source",
+                        "antigravity",
+                        "clientSessionId",
+                        "legacy-restore",
+                        "eventType",
+                        "PostToolUse",
+                        "toolName",
+                        "run_command",
+                        "cwd",
+                        repo));
+        String legacyId = legacy.path("eventId").asText();
+        String legacySession = legacy.path("sessionId").asText();
+        sql.update("UPDATE agent_events SET tool_output_json=NULL, metadata_json=? WHERE id=?", LEGACY_HOOK, legacyId);
         sql.update(
                 "UPDATE agent_sessions SET summary=?, title=?, title_rank=?, spawned_by=? WHERE id=?",
                 "Stored summary, no regeneration",
@@ -355,6 +402,9 @@ class DatabaseRestoreContractTest {
                 original,
                 replacement,
                 meld.path("id").asText(),
+                archive,
+                legacySession,
+                legacyId,
                 receipt,
                 app.get("/api/events/" + eventId),
                 app.get("/api/projects/" + projectKey + "/melds"));
@@ -362,7 +412,25 @@ class DatabaseRestoreContractTest {
 
     private void verifyRestoredAndRestart(Database database, Fixture fixture, Manifest before) throws Exception {
         for (int restart = 0; restart < 2; restart++) {
-            try (App app = new App(database)) {
+            try (App app = new App(database, restart == 0)) {
+                assertThat(app.archive(fixture.eventId(), 200)).isEqualTo(fixture.archive());
+                assertThat(app.context
+                                .getBean(JdbcTemplate.class)
+                                .queryForObject(
+                                        "SELECT metadata_json FROM agent_events WHERE id=?",
+                                        String.class,
+                                        fixture.legacyId()))
+                        .isEqualTo(LEGACY_HOOK);
+                var transcript = app.get("/api/sessions/" + fixture.legacySession() + "/transcript");
+                var historical = find(transcript.path("events"), "id", fixture.legacyId());
+                assertThat(historical.path("toolOutputJson").asText()).contains(RAW_DECIMAL, "\"error\":false");
+                assertThat(historical.path("metadata").has("commandReceipt")).isFalse();
+                app.archive(fixture.legacyId(), 404);
+                assertThat(app.get("/api/broadcasts/session-start?project=" + encode(fixture.repo())
+                                        + "&branch=fixture%2Frecovery")
+                                .path("context")
+                                .asText())
+                        .contains("next Verify the restored ledger.");
                 assertThat(app.get("/api/events/" + fixture.eventId())).isEqualTo(fixture.fullEvent());
                 assertThat(app.get("/api/events/" + fixture.eventId())
                                 .path("toolInputJson")
@@ -479,6 +547,51 @@ class DatabaseRestoreContractTest {
                             .get("agent_events")
                             .rows())
                     .hasSize(before.tables().get("agent_events").rows().size() + 1);
+        }
+    }
+
+    private void verifyArchiveEvictionAfterRestore(Database database, Fixture fixture) throws Exception {
+        String latestId;
+        try (App app = new App(database)) {
+            var next = Map.of(
+                    "source",
+                    "manual",
+                    "clientSessionId",
+                    "recovery-quota",
+                    "cwd",
+                    fixture.repo(),
+                    "eventType",
+                    "PostToolUse",
+                    "toolName",
+                    "Bash",
+                    "toolOutput",
+                    Map.of("stdout", BODY + "new"));
+            latestId = app.post("/api/events", next).path("eventId").asText();
+            var latest = app.archive(latestId, 200);
+            app.archive(fixture.eventId(), 404);
+            assertThat(app.post("/api/events/idempotent", fixture.receipt())
+                            .path("replayed")
+                            .asBoolean())
+                    .isTrue();
+            app.archive(fixture.eventId(), 404);
+            var jdbc = app.context.getBean(JdbcTemplate.class);
+            assertThat(jdbc.queryForObject("SELECT used_bytes FROM command_payload_budget", Long.class))
+                    .isEqualTo((long) latest.length);
+            assertThat(jdbc.update("UPDATE command_full_payloads SET expires_at_ms = 0 WHERE event_id=?", latestId))
+                    .isEqualTo(1);
+            app.archive(latestId, 404);
+        }
+        try (App app = new App(database, false)) {
+            app.archive(latestId, 404);
+            var jdbc = app.context.getBean(JdbcTemplate.class);
+            assertThat(jdbc.queryForObject("SELECT used_bytes FROM command_payload_budget", Long.class))
+                    .isZero();
+            assertThat(app.get("/api/events/" + latestId)
+                            .path("metadata")
+                            .path("commandReceipt")
+                            .path("fullAtCapture")
+                            .asBoolean())
+                    .isTrue();
         }
     }
 
@@ -670,19 +783,15 @@ class DatabaseRestoreContractTest {
     }
 
     private static String quote(String name) {
-
         return "\"" + name.replace("\"", "\"\"") + "\"";
     }
 
     private static String encode(String value) {
-
         return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 
     private static JsonNode find(JsonNode items, String field, String value) {
-        for (JsonNode item : items) if (item.path(field).asText().equals(value))
-
-            return item;
+        for (JsonNode item : items) if (item.path(field).asText().equals(value)) return item;
 
         throw new AssertionError("Expected fixture item absent");
     }
@@ -703,33 +812,31 @@ class DatabaseRestoreContractTest {
             String original,
             String replacement,
             String meldId,
+            byte[] archive,
+            String legacySession,
+            String legacyId,
             Map<String, Object> receipt,
             JsonNode fullEvent,
             JsonNode melds) {}
 
     private record Database(Path sqlite, String schema) {
         boolean postgres() {
-
             return schema != null;
         }
 
         String username() {
-
             return System.getenv().getOrDefault("SBA_POSTGRES_TEST_USERNAME", "blackbox_test");
         }
 
         String password() {
-
             return System.getenv().getOrDefault("SBA_POSTGRES_TEST_PASSWORD", "blackbox_disposable_test");
         }
 
         URI postgresUri() {
-
             return checkedPostgresUri(System.getenv("SBA_POSTGRES_TEST_URL"));
         }
 
         Map<String, String> credentials() {
-
             return Map.of("PGPASSWORD", password());
         }
 
@@ -748,19 +855,15 @@ class DatabaseRestoreContractTest {
         }
 
         String jdbcUrl() {
-
             return "jdbc:" + postgresUri();
         }
 
         Connection admin() throws SQLException {
-
             return DriverManager.getConnection(jdbcUrl(), username(), password());
         }
 
         Connection connect() throws SQLException {
-            if (!postgres())
-
-                return DriverManager.getConnection("jdbc:sqlite:" + sqlite);
+            if (!postgres()) return DriverManager.getConnection("jdbc:sqlite:" + sqlite);
             Properties properties = new Properties();
             properties.put("user", username());
             properties.put("password", password());
@@ -783,6 +886,10 @@ class DatabaseRestoreContractTest {
         boolean closed;
 
         App(Database database) {
+            this(database, true);
+        }
+
+        App(Database database, boolean retainNewOutputs) {
             this.database = database;
             Map<String, Object> properties = new LinkedHashMap<>();
             properties.put(
@@ -800,6 +907,8 @@ class DatabaseRestoreContractTest {
             properties.put("server.port", "0");
             properties.put("server.shutdown", "immediate");
             properties.put("sba.editor.enabled", "false");
+            properties.put("sba.ingestion.command-retention.full.enabled", retainNewOutputs);
+            properties.put("sba.ingestion.command-retention.full.max-bytes", "12288");
             properties.put("sba.local-ai.enabled", "false");
             properties.put("sba.summary.backend", "local");
             properties.put("sba.elasticsearch.enabled", "false");
@@ -824,18 +933,28 @@ class DatabaseRestoreContractTest {
             base = "http://127.0.0.1:" + context.getWebServer().getPort();
         }
 
-        JsonNode get(String path) throws Exception {
+        byte[] archive(String id, int expectedStatus) throws Exception {
+            var request = HttpRequest.newBuilder(URI.create(base + "/api/events/" + id + "/command-output"))
+                    .timeout(Duration.ofSeconds(10))
+                    .header("Authorization", "Bearer " + token)
+                    .GET()
+                    .build();
+            var response = http.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            assertThat(response.statusCode()).isEqualTo(expectedStatus);
+            assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
 
+            return response.body();
+        }
+
+        JsonNode get(String path) throws Exception {
             return request("GET", path, null);
         }
 
         JsonNode post(String path, Object body) throws Exception {
-
             return request("POST", path, body);
         }
 
         JsonNode put(String path, Object body) throws Exception {
-
             return request("PUT", path, body);
         }
 
