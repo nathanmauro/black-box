@@ -141,6 +141,11 @@ function mergeEvents(recorded: AgentEvent[], transcript: AgentEvent[], matchByCo
         return order;
       }
 
+      if (!matchByContent && left.time !== undefined) {
+        // Server transcript cursors order equal instants by descending event ID.
+        return left.event.id < right.event.id ? 1 : left.event.id > right.event.id ? -1 : 0;
+      }
+
       if (left.origin !== right.origin) {
         return left.origin === "recorded" ? -1 : 1;
       }

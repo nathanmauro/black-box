@@ -28,6 +28,10 @@ outline render a window of a long session. Focus the outline and use the arrow k
 to select a turn, then press Enter to read it. In **Find in session**, Enter and Shift+Enter
 select the next and previous match. Clearing the search restores your place in the loaded history.
 
+When a live capture dates back into an already loaded page, the reader fetches the affected
+transcript rows. An expanded command stays open at the same reading position while that history
+fills in. Older history beyond the loaded cursor remains available through **Load older events**.
+
 Switch to **Commands** to see shell executions on the loaded pages. The timing summary adds the
 recorded `duration_ms` from tool completions in the current list. Search narrows the total to
 matching commands. The coverage count includes explicit zeroes and excludes missing durations.

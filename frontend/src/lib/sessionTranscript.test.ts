@@ -33,8 +33,8 @@ describe("session transcript event merging", () => {
 
     expect(mergeSessionPages([first, second], [second, repeated])).toEqual([
       repeated,
-      first,
       second,
+      first,
     ]);
   });
 

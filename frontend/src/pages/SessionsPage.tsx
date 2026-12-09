@@ -1,3 +1,8 @@
+import {
+  insideLoadedHistory,
+  readTranscriptArrivals,
+  type EventPosition,
+} from "../lib/transcriptArrivals";
 import { useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import {
   batch,
@@ -449,6 +454,8 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
     });
   };
 
+  const lateArrivals = new Map<string, EventPosition>();
+  let transcriptRequest = 0;
   const [transcript, { refetch: refetchEvents, mutate: mutateTranscript }] = createResource(
     (): SessionTranscriptRequest | undefined => {
       const sessionId = selectedId();
@@ -466,6 +473,8 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
       { sessionId, targetEventId, query, humanOnly: human },
       info,
     ): Promise<SessionTranscriptState> => {
+      const currentRequest = ++transcriptRequest;
+      const arrivals = [...lateArrivals.values()];
       try {
         const response = await getSessionTranscript(sessionId, {
           limit: TRANSCRIPT_PAGE_LIMIT,
@@ -484,9 +493,52 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
           previous.sessionId === sessionId &&
           previous.query === query &&
           previous.humanOnly === human &&
-          previous.count > TRANSCRIPT_PAGE_LIMIT &&
+          (previous.count > TRANSCRIPT_PAGE_LIMIT ||
+            (arrivals.length > 0 &&
+              !previous.nextBefore &&
+              previous.count === TRANSCRIPT_PAGE_LIMIT)) &&
           listed.some((event) => event.id === previous.events[0]?.id);
-        const events = preservePages ? mergeSessionPages(listed, previous.events) : listed;
+        let recovered: AgentEvent[] = [];
+        if (preservePages && arrivals.length) {
+          try {
+            recovered = await readTranscriptArrivals(
+              arrivals,
+              previous.events,
+              listed,
+              (before, limit) =>
+                getSessionTranscript(sessionId, {
+                  before,
+                  limit,
+                  q: query || undefined,
+                  humanOnly: human || undefined,
+                }),
+            );
+            if (currentRequest === transcriptRequest) {
+              for (const arrival of arrivals) lateArrivals.delete(arrival.id);
+            }
+          } catch {
+            // Keep the loaded window and retry unresolved notifications on the next refresh.
+          }
+        }
+        const events = preservePages
+          ? mergeSessionPages(
+              [...listed, ...recovered.map((row) => withHumanText(row, human))],
+              previous.events,
+            )
+          : listed;
+        if (
+          recovered.length &&
+          currentRequest === transcriptRequest &&
+          virtualScroll() &&
+          timelinePane
+        ) {
+          const anchor = captureReaderAnchor(timelinePane);
+          if (anchor)
+            void restoreReaderAnchor(
+              anchor,
+              () => currentRequest === transcriptRequest && selectedId() === sessionId,
+            );
+        }
 
         return {
           ...response,
@@ -751,6 +803,7 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
   createEffect(
     on([selectedId, debouncedTranscriptQuery, readerHumanOnly], () => {
       // A previous reader's response/finally must not own the new reader's page controls.
+      lateArrivals.clear();
       transcriptGeneration++;
       setOlderEventsLoading(false);
       setOlderEventsError("");
@@ -797,11 +850,19 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
     const stopEvents = live.onEventAppended((event) =>
       untrack(() => {
         if (event.sessionId === selectedId()) {
+          const loaded = transcriptData();
+          if (
+            loaded.sessionId === event.sessionId &&
+            insideLoadedHistory(event, loaded.events, loaded.nextBefore, TRANSCRIPT_PAGE_LIMIT)
+          ) {
+            lateArrivals.set(event.id, { id: event.id, observedAt: event.observedAt });
+          }
           schedule();
         }
       }),
     );
     const stopReset = live.onReset?.(() => {
+      lateArrivals.clear();
       transcriptGeneration++;
       batch(() => {
         setBaselineEvents(EMPTY_TRANSCRIPT);
