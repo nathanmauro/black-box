@@ -110,6 +110,7 @@ final class RecallQualityReplay {
         public final Grade explicitLexical = new Grade();
         public final Grade explicitSearch = new Grade();
         public final Grade projectRecencyControl = new Grade();
+        public final Grade fullPromptFtsReference = new Grade();
     }
 
     record Key(String prompt, String project, Instant at) {}
@@ -197,40 +198,40 @@ final class RecallQualityReplay {
         Instant latest =
                 original.keySet().stream().map(Key::at).max(Instant::compareTo).orElseThrow();
         jdbc.update("""
-                CREATE TEMP TABLE recorded_events AS SELECT e.* FROM source.agent_events e
-                JOIN source.agent_sessions s ON e.session_id=s.id
-                WHERE e.event_type IN ('Decision','Handoff','Observation','Idea','Evidence')
-                AND %s IN (SELECT project FROM projects) AND %s BETWEEN ? AND ?
-                """.formatted(SCOPE, EVENT_TIME), SqlInstant.key(earliest), SqlInstant.key(latest));
+            CREATE TEMP TABLE recorded_events AS SELECT e.* FROM source.agent_events e
+            JOIN source.agent_sessions s ON e.session_id=s.id
+            WHERE e.event_type IN ('Decision','Handoff','Observation','Idea','Evidence')
+            AND %s IN (SELECT project FROM projects) AND %s BETWEEN ? AND ?
+            """.formatted(SCOPE, EVENT_TIME), SqlInstant.key(earliest), SqlInstant.key(latest));
         jdbc.execute("CREATE UNIQUE INDEX temp.recorded_event_id ON recorded_events(id)");
         jdbc.execute("""
-                CREATE TEMP TABLE recorded_sessions AS SELECT id,cwd,client_session_id FROM source.agent_sessions
-                WHERE id IN (SELECT session_id FROM recorded_events)
-                """);
+            CREATE TEMP TABLE recorded_sessions AS SELECT id,cwd,client_session_id FROM source.agent_sessions
+            WHERE id IN (SELECT session_id FROM recorded_events)
+            """);
         jdbc.execute("CREATE UNIQUE INDEX temp.recorded_session_id ON recorded_sessions(id)");
         jdbc.execute("""
-                CREATE TEMP TABLE recorded_replacements AS SELECT r.*,
-                e.session_id, e.client_session_id, %s AS replacing_time FROM source.decision_replacements r
-                JOIN source.agent_events e ON e.id=r.superseding_event_id
-                WHERE r.superseded_event_id IN (SELECT id FROM recorded_events)
-                OR r.superseding_event_id IN (SELECT id FROM recorded_events)
-                """.formatted(EVENT_TIME));
+            CREATE TEMP TABLE recorded_replacements AS SELECT r.*,
+            e.session_id, e.client_session_id, %s AS replacing_time FROM source.decision_replacements r
+            JOIN source.agent_events e ON e.id=r.superseding_event_id
+            WHERE r.superseded_event_id IN (SELECT id FROM recorded_events)
+            OR r.superseding_event_id IN (SELECT id FROM recorded_events)
+            """.formatted(EVENT_TIME));
         // Verify all archived IDs exist without copying text from out-of-scope source rows.
         require(jdbc.queryForObject("""
-                SELECT count(*) FROM judged k LEFT JOIN source.agent_events e ON e.id=k.id WHERE e.id IS NULL
-                """, Integer.class) == 0);
+            SELECT count(*) FROM judged k LEFT JOIN source.agent_events e ON e.id=k.id WHERE e.id IS NULL
+            """, Integer.class) == 0);
     }
 
     private void createViews() {
         jdbc.execute("CREATE TEMP TABLE eligible(id TEXT PRIMARY KEY)");
         jdbc.execute("CREATE TEMP TABLE replay(cut TEXT, excluded TEXT)");
-        jdbc.execute(
-                "CREATE TEMP VIEW agent_events AS SELECT e.* FROM eligible k CROSS JOIN recorded_events e ON e.id=k.id");
+        jdbc.execute("CREATE TEMP VIEW agent_events AS SELECT e.* FROM eligible k CROSS JOIN recorded_events e ON"
+                + " e.id=k.id");
         jdbc.execute("CREATE TEMP VIEW agent_sessions AS SELECT * FROM recorded_sessions");
         jdbc.execute("""
-                CREATE TEMP VIEW decision_replacements AS SELECT r.* FROM recorded_replacements r CROSS JOIN replay p
-                WHERE %s <= p.cut AND r.replacing_time <= p.cut AND r.session_id<>p.excluded AND r.client_session_id<>p.excluded
-                """.formatted(REPLACEMENT_TIME));
+            CREATE TEMP VIEW decision_replacements AS SELECT r.* FROM recorded_replacements r CROSS JOIN replay p
+            WHERE %s <= p.cut AND r.replacing_time <= p.cut AND r.session_id<>p.excluded AND r.client_session_id<>p.excluded
+            """.formatted(REPLACEMENT_TIME));
     }
 
     private void evaluate(Key key, JsonNode row, JsonNode frozen, Report report) throws Exception {
@@ -243,10 +244,10 @@ final class RecallQualityReplay {
         // Use the event-specific recorded repo first, matching the explicit recall scope contract.
         // Restrict to the exact historical project; current aliases cannot establish past membership.
         String sql = """
-                INSERT INTO eligible SELECT e.id FROM recorded_events e JOIN recorded_sessions s ON s.id=e.session_id
-                WHERE e.event_type IN ('Decision','Handoff','Observation','Idea','Evidence')
-                AND e.session_id<>? AND e.client_session_id<>? AND %s=? AND %s BETWEEN ? AND ?
-                """.formatted(SCOPE, EVENT_TIME);
+            INSERT INTO eligible SELECT e.id FROM recorded_events e JOIN recorded_sessions s ON s.id=e.session_id
+            WHERE e.event_type IN ('Decision','Handoff','Observation','Idea','Evidence')
+            AND e.session_id<>? AND e.client_session_id<>? AND %s=? AND %s BETWEEN ? AND ?
+            """.formatted(SCOPE, EVENT_TIME);
         report.candidateRowsAcrossPrompts +=
                 jdbc.update(sql, session, session, key.project.replaceFirst("/+$", ""), earliest, cut);
         report.prompts++;
@@ -317,6 +318,9 @@ final class RecallQualityReplay {
             }
             gradeIndex(body, result, labels, report.explicitSearch);
             index(key.project, "", labels, report.projectRecencyControl);
+            List<String> reference = FullPromptFtsReference.firstFive(jdbc, normalized);
+            report.fullPromptFtsReference.grade(reference, labels);
+            fetch(reference, report.fullPromptFtsReference);
         }
     }
 
@@ -352,9 +356,9 @@ final class RecallQualityReplay {
             JsonNode item = fetched.path("items").get(i);
             require(id.equals(text(item, "eventId")));
             var source = jdbc.queryForMap("""
-                    SELECT e.session_id,e.source,e.event_type,e.observed_at,e.text FROM recorded_events e
-                    JOIN eligible k ON e.id=k.id WHERE e.id=?
-                    """, id);
+                SELECT e.session_id,e.source,e.event_type,e.observed_at,e.text FROM recorded_events e
+                JOIN eligible k ON e.id=k.id WHERE e.id=?
+                """, id);
             require(source.get("session_id").equals(text(item, "sessionId"))
                     && source.get("observed_at").equals(text(item, "observedAt"))
                     && source.get("event_type").equals(text(item, "eventType"))

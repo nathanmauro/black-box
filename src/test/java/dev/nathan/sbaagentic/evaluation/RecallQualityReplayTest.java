@@ -41,7 +41,8 @@ class RecallQualityReplayTest {
             for (String session : List.of("past", "current", "other")) {
                 String project = session.equals("other") ? "/fixture/other" : "/fixture/project";
                 jdbc.update(
-                        "INSERT INTO agent_sessions (id,source,client_session_id,title,cwd,started_at,last_seen_at) VALUES (?,?,?,?,?,?,?)",
+                        "INSERT INTO agent_sessions (id,source,client_session_id,title,cwd,started_at,last_seen_at)"
+                                + " VALUES (?,?,?,?,?,?,?)",
                         session,
                         "fixture",
                         session,
@@ -112,6 +113,11 @@ class RecallQualityReplayTest {
         assertEquals(1, report.explicitLexical.clippedExactPrefix);
         assertEquals(3, report.projectRecencyControl.returned);
         assertEquals(3, report.projectRecencyControl.exactIdAndText);
+        assertEquals(2, report.fullPromptFtsReference.returned);
+        assertEquals(1, report.fullPromptFtsReference.useful);
+        assertEquals(1, report.fullPromptFtsReference.unjudged);
+        assertEquals(2, report.fullPromptFtsReference.exactIdAndText);
+        assertEquals(0, report.fullPromptFtsReference.index.calls);
         assertTrue(report.explicitLexical.index.maxBytes <= 2400);
         assertTrue(report.explicitLexical.fetch.maxBytes <= 6000);
         assertTrue(report.explicitLexical.index.maxTokens > 0);
@@ -128,7 +134,9 @@ class RecallQualityReplayTest {
             String label) {
         String observed = AT.plus(day, ChronoUnit.DAYS).toString();
         jdbc.update(
-                "INSERT INTO agent_events (id,session_id,client_session_id,source,event_type,observed_at,text,metadata_json) VALUES (?,?,?,'fixture','Decision',?,?,?)",
+                "INSERT INTO agent_events"
+                        + " (id,session_id,client_session_id,source,event_type,observed_at,text,metadata_json) VALUES"
+                        + " (?,?,?,'fixture','Decision',?,?,?)",
                 id,
                 session,
                 session,
