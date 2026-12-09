@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure two JVM envelopes using synthetic SQLite fixtures and isolated process restarts."""
+"""Compare JVM settings using identical synthetic SQLite fixtures and isolated process restarts."""
 
 import argparse
 import contextlib
@@ -16,12 +16,41 @@ import sys
 import threading
 import time
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 
 from fixture import DIMENSIONS, EVENT_VECTORS, MODEL, SUMMARY_VECTORS, populate
 from workload import Client, Observer, capture, exercise, warm
 
-PROFILES = {"default512": ["-Xmx512m"], "serial256": ["-Xmx256m", "-XX:+UseSerialGC"]}
+
+@dataclass(frozen=True)
+class Profile:
+    heap_mib: int
+    collector: str | None = None
+    processors: int | None = None
+
+    def flags(self):
+        flags = [f"-Xmx{self.heap_mib}m"]
+        if self.collector:
+            flags.append(f"-XX:+Use{self.collector}GC")
+        if self.processors:
+            flags.append(f"-XX:ActiveProcessorCount={self.processors}")
+        return flags
+
+
+PROFILES = {
+    "default512": Profile(512),
+    "g1_512": Profile(512, "G1"),
+    "g1_256": Profile(256, "G1"),
+    "serial256": Profile(256, "Serial"),
+    "serial512": Profile(512, "Serial"),
+    "g1_512_cpu4": Profile(512, "G1", 4),
+}
+MATRICES = {
+    "pair": ("default512", "serial256"),
+    "crossed": ("g1_512", "serial256", "g1_512_cpu4", "g1_256", "serial512"),
+    "processors": ("g1_512", "g1_512_cpu4"),
+}
 
 
 def free_port():
@@ -146,7 +175,7 @@ def run_half(jar, db, folder, profile, model_port, phase, seconds, previous):
     gc_log = folder / (phase + "-gc.log")
     argv = [
         shutil.which("java"),
-        *PROFILES[profile],
+        *PROFILES[profile].flags(),
         f"-Xlog:gc:file={gc_log}:uptime",
         "-jar",
         str(jar),
@@ -184,6 +213,11 @@ def run_half(jar, db, folder, profile, model_port, phase, seconds, previous):
             warm(client, observer, phase)
             flags = subprocess.check_output(["jcmd", str(pid), "VM.flags"], text=True)
             heap_cap = int(re.search(r"-XX:MaxHeapSize=(\d+)", flags).group(1)) // 1048576
+            code, data, _ = client.request("/actuator/metrics/system.cpu.count")
+            if code != 200:
+                raise RuntimeError(f"JVM processor count returned {code}")
+            processors = int(data["measurements"][0]["value"])
+            load_start = os.getloadavg()[0]
             initial = memory_sample(pid, client)
             gc_start = gc_log.stat().st_size
 
@@ -218,6 +252,9 @@ def run_half(jar, db, folder, profile, model_port, phase, seconds, previous):
                     "phase": phase,
                     "ready_seconds": startup,
                     "heap_cap_mib": heap_cap,
+                    "active_processors": processors,
+                    "host_load_1m_start": load_start,
+                    "host_load_1m_end": os.getloadavg()[0],
                     "post_warmup": initial,
                     "memory_samples": len(samples),
                     "peak": {key: max(row[key] for row in [initial, *samples]) for key in initial},
@@ -281,8 +318,12 @@ def main():
         "--seconds", type=int, default=120, help="scheduled traffic per server lifetime"
     )
     parser.add_argument(
-        "--rounds", type=int, default=2, help="pairs of profiles, alternated by round"
+        "--rounds",
+        type=int,
+        default=2,
+        help="repeat the matrix, reversing order on alternate rounds",
     )
+    parser.add_argument("--matrix", choices=MATRICES, default="pair")
     args = parser.parse_args()
     if args.seconds < 2 or args.rounds < 1:
         parser.error("--seconds must be at least two and --rounds must be positive")
@@ -298,7 +339,8 @@ def main():
         folder,
     ):
         for run in range(args.rounds):
-            profiles = list(PROFILES) if run % 2 == 0 else list(reversed(PROFILES))
+            order = MATRICES[args.matrix]
+            profiles = order if run % 2 == 0 else reversed(order)
             for profile in profiles:
                 results.append(
                     run_case(
@@ -314,11 +356,13 @@ def main():
         ).stderr.splitlines()[0],
         "seconds_per_lifetime": args.seconds,
         "rounds": args.rounds,
+        "matrix": args.matrix,
+        "host_logical_processors": os.cpu_count(),
         "results": results,
     }
     (folder / "report.json").write_text(json.dumps(report, indent=2))
     for run in results:
-        expected_cap = 256 if run["profile"] == "serial256" else 512
+        expected = PROFILES[run["profile"]]
         for part in run["halves"]:
             valid = all(
                 set(route["statuses"]) <= ({"200", "304"} if name == "graph" else {"200"})
@@ -326,7 +370,12 @@ def main():
             )
             if (
                 not valid
-                or part["heap_cap_mib"] != expected_cap
+                or part["heap_cap_mib"] != expected.heap_mib
+                or (
+                    expected.collector
+                    and part["gc_lifetime"].get("collector") != expected.collector
+                )
+                or (expected.processors and part["active_processors"] != expected.processors)
                 or part["captured"] != args.seconds * 4
                 or part["sse_expected"] != part["sse_confirmed"]
                 or part["sse_error"]
