@@ -20,7 +20,7 @@ describe("readPresenter", () => {
   it("headlines the home-shortened path as a file link with a line range", () => {
     const event = readEvent({
       toolInputJson: JSON.stringify({
-        file_path: "/Users/nathan/Developer/proj/x/a.ts",
+        file_path: "/Users/sample/Developer/proj/x/a.ts",
         offset: 10,
         limit: 40,
       }),
@@ -30,9 +30,9 @@ describe("readPresenter", () => {
     expect(headlineText(presentation)).toBe("~/Developer/proj/x/a.ts:10–50");
     expect(presentation.headline[0]).toMatchObject({
       kind: "fileLink",
-      file: { path: "/Users/nathan/Developer/proj/x/a.ts", line: 10 },
+      file: { path: "/Users/sample/Developer/proj/x/a.ts", line: 10 },
     });
-    expect(presentation.refs).toEqual([{ path: "/Users/nathan/Developer/proj/x/a.ts", line: 10 }]);
+    expect(presentation.refs).toEqual([{ path: "/Users/sample/Developer/proj/x/a.ts", line: 10 }]);
     expect(presentation.kindPill).toEqual({ label: "Read", tone: "read" });
   });
 

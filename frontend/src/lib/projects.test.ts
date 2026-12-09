@@ -16,7 +16,7 @@ import {
 const projects: ProjectSummary[] = [
   {
     projectKey: "sba-key",
-    canonicalKey: "/Users/nathan/Developer/proj/sba-agentic",
+    canonicalKey: "/Users/sample/Developer/proj/sba-agentic",
     label: "~/Developer/proj/sba-agentic",
     sessionCount: 4,
     eventCount: 120,
@@ -25,22 +25,22 @@ const projects: ProjectSummary[] = [
     scopes: [
       {
         projectKey: "sba-key",
-        canonicalKey: "/Users/nathan/Developer/proj/sba-agentic",
+        canonicalKey: "/Users/sample/Developer/proj/sba-agentic",
         label: "~/Developer/proj/sba-agentic",
         primary: true,
       },
       {
         projectKey: "sba-worktree-key",
-        canonicalKey: "/Users/nathan/.codex/worktrees/abc/sba-agentic",
+        canonicalKey: "/Users/sample/.codex/worktrees/abc/sba-agentic",
         label: "~/.codex/worktrees/abc/sba-agentic",
         primary: false,
       },
     ],
   },
   {
-    projectKey: "cockpit-key",
-    canonicalKey: "/Users/nathan/Developer/proj/cockpit",
-    label: "~/Developer/proj/cockpit",
+    projectKey: "catalog-key",
+    canonicalKey: "/Users/sample/Developer/proj/catalog",
+    label: "~/Developer/proj/catalog",
     sessionCount: 2,
     eventCount: 40,
     savedMeldCount: 0,
@@ -52,30 +52,31 @@ describe("project helpers", () => {
   it("derives short names and searchable text", () => {
     expect(projectShortName(projects[0])).toBe("sba-agentic");
     expect(projectSearchText(projects[0])).toContain("sba-agentic");
-    expect(projectSearchText(projects[0])).toContain("/users/nathan/developer/proj/sba-agentic");
+    expect(projectSearchText(projects[0])).toContain("/users/sample/developer/proj/sba-agentic");
   });
 
   it("ranks recent fuzzy matches by short name and path", () => {
     expect(rankProjects(projects, "sba").map((p) => p.projectKey)).toEqual(["sba-key"]);
     expect(rankProjects(projects, "proj").map((p) => p.projectKey)).toEqual([
-      "cockpit-key",
+      "catalog-key",
       "sba-key",
     ]);
     expect(rankProjects(projects, "worktrees/abc").map((p) => p.projectKey)).toEqual(["sba-key"]);
   });
 
   it("resolves grouped identities and matches sessions through variant scopes", () => {
-    const session = { cwd: "/Users/nathan/Developer/proj/sba-agentic/" } as AgentSession;
+    const session = { cwd: "/Users/sample/Developer/proj/sba-agentic/" } as AgentSession;
+
     expect(projectMatchesSession(projects[0], session)).toBe(true);
     expect(projectMatchesSession(projects[1], session)).toBe(false);
     expect(
       projectMatchesSession(projects[0], {
-        cwd: "/Users/nathan/.codex/worktrees/abc/sba-agentic",
+        cwd: "/Users/sample/.codex/worktrees/abc/sba-agentic",
       } as AgentSession),
     ).toBe(true);
     expect(findProjectByIdentifier(projects, "sba-worktree-key")).toBe(projects[0]);
     expect(
-      findProjectByIdentifier(projects, "/Users/nathan/.codex/worktrees/abc/sba-agentic"),
+      findProjectByIdentifier(projects, "/Users/sample/.codex/worktrees/abc/sba-agentic"),
     ).toBe(projects[0]);
     expect(primaryProjectScope(projects[0]).projectKey).toBe("sba-key");
     expect(projectScopes(projects[0])).toHaveLength(2);
@@ -90,6 +91,7 @@ describe("project helpers", () => {
       eventCount: 1,
       savedMeldCount: 0,
     };
+
     expect(projectShortName(noProject)).toBe("No project / system context");
   });
 

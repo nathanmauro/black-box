@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Private, throwaway Black Box server holding one frozen corpus for the compact backend (NAT-319).
+"""Private, throwaway Black Box server holding one frozen corpus for the compact backend.
 
 PrivateCompactServer launches an explicitly supplied, hash-pinned JAR with an explicit Java 21 inside a
 fresh 0700 temporary root, captures every corpus item through the idempotent capture route, proves

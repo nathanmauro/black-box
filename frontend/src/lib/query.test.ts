@@ -34,11 +34,11 @@ describe("parseQuery", () => {
 
   it("keeps quoted text and quoted facet values together", () => {
     const parsed = parseQuery(
-      'tool:Edit "ask history" project:"/Users/nathan/Developer/proj/sba agentic"',
+      'tool:Edit "ask history" project:"/Users/sample/Developer/proj/sba agentic"',
     );
     expect(parsed.facets).toEqual({
       tool: ["Edit"],
-      project: ["/Users/nathan/Developer/proj/sba agentic"],
+      project: ["/Users/sample/Developer/proj/sba agentic"],
     });
     expect(parsed.freeTerms).toEqual(["ask history"]);
   });

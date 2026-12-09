@@ -42,28 +42,28 @@ class IdeaApiTest {
 
     static final String LANES_BOARD = """
             [Idea] A live lanes board: one lane per project, with items routed to their lane and cross-listed in others.
-            - origin: nathan-aside, 2026-09-28 ~15:20 ET, in the ~/bin session 6a060210. Verbatim: "I'm starting to visualize a live board with lanes for all my projects ...".
+            - origin: human-aside, 2030-01-15 12:00 UTC, in fixture session demo-01. Verbatim: "Show each demo project in a separate lane.".
             - What: a live board with one swimlane per project. Every incoming event ... is routed to its home lane.
             - Prior art:
-              - Constellate's idea sky ...
+              - Atlas's idea sky ...
             - legs: 8
-            - connects: Constellate/Orbit (NAT-196 In Review), Black Box project identity and routing, the Idea/Evidence kinds (which need primary and secondary lane fields)
-            - status: untouched. Nathan: "I'm just dumping it out.\"""";
+            - connects: Atlas/Tracker (TST-101 In Review), Black Box project identity and routing, the Idea/Evidence kinds (which need primary and secondary lane fields)
+            - status: untouched. Tester: "Draft for review.\"""";
 
     static final String EVIDENCE_KIND = """
             [Idea] Black Box Evidence capture kind.
-            - origin: nathan-aside, ... Verbatim: "maybe evidence should be captured too".
+            - origin: human-aside, ... Verbatim: "Keep a reference to the supporting evidence".
             - What: make Evidence a first-class capture kind next to the new Idea kind. ...
             - legs: 7
             - connects: Black Box Idea kind, human-turn-first, verification-before-completion habits
             - status: untouched. Planned for a separate Black Box "additions" session.""";
 
-    static final String COCKPIT_DIGEST = """
-            [Idea] Cockpit lane digest
+    static final String CATALOG_DIGEST = """
+            [Idea] Catalog lane digest
             - origin: joint. Verbatim: "digest the lanes every morning".
             - What: a morning digest per lane.
             - legs: 12345678901
-            - connects: Cockpit morning digest
+            - connects: Catalog morning digest
             - status: untouched""";
 
     @Autowired
@@ -90,7 +90,7 @@ class IdeaApiTest {
         JsonNode body = json(mockMvc.perform(postJson("/api/ideas", """
                         {"source":"claude","clientSessionId":"idea-http","repo":"%s",
                          "title":"Lanes board","oneLiner":"One swimlane per project.","origin":"nathan-aside",
-                         "quote":"a live board with lanes","legs":8,"connects":["Orbit (NAT-196)"],
+                         "quote":"a live board with lanes","legs":8,"connects":["Tracker (TST-101)"],
                          "resumeStep":"sketch lanes"}
                         """.formatted(repo)))
                 .andExpect(status().isOk())
@@ -231,7 +231,7 @@ class IdeaApiTest {
         // Newest observation, from a second repo: a single shared migration session would end with
         // this repo as its cwd and misfile the first repo's ideas in recall and project scoping.
         String digestId = captureOperations
-                .captureObservation("claude", "claude-other-observations", otherRepo, COCKPIT_DIGEST)
+                .captureObservation("claude", "claude-other-observations", otherRepo, CATALOG_DIGEST)
                 .eventId();
         AgentEvent digestObservation = catalog.findEventById(digestId).orElseThrow();
         // A native capture of the same idea, newer than its observation, must stay the latest state.
@@ -239,7 +239,7 @@ class IdeaApiTest {
                 "claude",
                 "claude-native-ideas",
                 otherRepo,
-                "Cockpit lane digest",
+                "Catalog lane digest",
                 "A morning digest per lane.",
                 "joint",
                 null,
@@ -310,7 +310,7 @@ class IdeaApiTest {
         assertThat(Instant.parse(listed.path("items").get(1).path("capturedAt").asText()))
                 .isEqualTo(lanesBefore.observedAt());
         assertThat(listed.path("items").get(1).path("quote").asText())
-                .isEqualTo("I'm starting to visualize a live board with lanes for all my projects ...");
+                .isEqualTo("Show each demo project in a separate lane.");
 
         JsonNode again =
                 json(mockMvc.perform(post("/api/ideas/migrate-observations").param("apply", "true"))

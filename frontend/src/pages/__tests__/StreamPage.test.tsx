@@ -37,7 +37,7 @@ const mocks = vi.hoisted(() => ({
 const getEventFeed = mocks.getEventFeed;
 const selectedProject: ProjectSummary = {
   projectKey: "sba-key",
-  canonicalKey: "/Users/nathan/Developer/proj/sba-agentic",
+  canonicalKey: "/Users/sample/Developer/proj/sba-agentic",
   label: "~/Developer/proj/sba-agentic",
   sessionCount: 1,
   eventCount: 1,
@@ -261,7 +261,7 @@ describe("StreamPage", () => {
     const row = await screen.findByRole("button", { name: /Make stream default/ });
     expect(getEventFeed).toHaveBeenCalledWith({
       limit: 100,
-      q: "project_group:/Users/nathan/Developer/proj/sba-agentic",
+      q: "project_group:/Users/sample/Developer/proj/sba-agentic",
       meaningful: true,
     });
     fireEvent.click(row);
@@ -308,28 +308,28 @@ describe("StreamPage", () => {
     ).not.toBeInTheDocument();
     expect(getEventFeed).toHaveBeenLastCalledWith({
       limit: 100,
-      q: "project_group:/Users/nathan/Developer/proj/sba-agentic",
+      q: "project_group:/Users/sample/Developer/proj/sba-agentic",
       meaningful: true,
     });
   });
 
   it("removes visible positive project facets before applying hidden project scope", async () => {
-    [params, setParams] = createStore<{ q?: string }>({ q: "project:cockpit kind:Decision" });
+    [params, setParams] = createStore<{ q?: string }>({ q: "project:catalog kind:Decision" });
     render(() => <StreamPage project={selectedProject} />);
 
     await waitFor(() => expect(params.q).toBe("kind:Decision"));
     // The stripped project facet leaves no chip anywhere — and no standing Project group exists.
-    expect(screen.queryByRole("button", { name: /cockpit/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /catalog/ })).not.toBeInTheDocument();
     expect(screen.queryByText("Project")).not.toBeInTheDocument();
     expect(getEventFeed).toHaveBeenLastCalledWith({
       limit: 100,
-      q: "kind:Decision project_group:/Users/nathan/Developer/proj/sba-agentic",
+      q: "kind:Decision project_group:/Users/sample/Developer/proj/sba-agentic",
       meaningful: true,
     });
   });
 
   it("replaces the history entry when the pinned project normalizes the URL", async () => {
-    [params, setParams] = createStore<{ q?: string }>({ q: "project:cockpit kind:Decision" });
+    [params, setParams] = createStore<{ q?: string }>({ q: "project:catalog kind:Decision" });
     render(() => <StreamPage project={selectedProject} />);
 
     // A pushed entry would trap Back: the previous URL normalizes forward again.
@@ -351,7 +351,7 @@ describe("StreamPage", () => {
     expect(params.q).toBe('"ask history');
     expect(getEventFeed).toHaveBeenLastCalledWith({
       limit: 100,
-      q: 'project_group:/Users/nathan/Developer/proj/sba-agentic "ask history',
+      q: 'project_group:/Users/sample/Developer/proj/sba-agentic "ask history',
       meaningful: true,
     });
     expect(screen.getByText(/unclosed quote/)).toBeInTheDocument();
@@ -365,7 +365,7 @@ describe("StreamPage", () => {
     // After the NOT, the scope would be negated, and the parsers read a negated
     // project_group as text, so the scope goes first.
     expect(params.q).toBe("kind:x NOT");
-    const scoped = "project_group:/Users/nathan/Developer/proj/sba-agentic kind:x NOT";
+    const scoped = "project_group:/Users/sample/Developer/proj/sba-agentic kind:x NOT";
     expect(getEventFeed).toHaveBeenLastCalledWith({ limit: 100, q: scoped, meaningful: true });
     await waitFor(() =>
       expect(mocks.getEventFacets).toHaveBeenLastCalledWith(
@@ -747,7 +747,7 @@ describe("StreamPage", () => {
     await waitFor(() => expect(getEventFeed).toHaveBeenCalledTimes(3));
     expect(getEventFeed).toHaveBeenLastCalledWith({
       limit: 100,
-      q: "kind:Decision project_group:/Users/nathan/Developer/proj/sba-agentic",
+      q: "kind:Decision project_group:/Users/sample/Developer/proj/sba-agentic",
       meaningful: true,
     });
     stalePage.resolve(feed([eventItem("stale", "Old asynchronous page")], "stale-cursor"));
@@ -1151,7 +1151,7 @@ describe("StreamPage", () => {
           sessionId: "session-1",
           source: "codex",
           clientSessionId: "client-1",
-          cwd: "/Users/nathan/Developer/proj/sba-agentic-worktree",
+          cwd: "/Users/sample/Developer/proj/sba-agentic-worktree",
         }),
       ]),
     );
@@ -1660,7 +1660,7 @@ describe("StreamPage", () => {
     await waitFor(() =>
       expect(getEventFeed).toHaveBeenLastCalledWith({
         limit: 100,
-        q: "source:codex last:2h project_group:/Users/nathan/Developer/proj/sba-agentic",
+        q: "source:codex last:2h project_group:/Users/sample/Developer/proj/sba-agentic",
         meaningful: true,
       }),
     );
@@ -2155,7 +2155,7 @@ describe("StreamPage query composition", () => {
     expect(input).toHaveValue("project:");
 
     // Submitting one anyway: the strip removes it and says so.
-    fireEvent.input(input, { target: { value: "project:cockpit kind:Decision" } });
+    fireEvent.input(input, { target: { value: "project:catalog kind:Decision" } });
     fireEvent.submit(document.querySelector(".stream-filter-bar") as HTMLFormElement);
     await waitFor(() => expect(params.q).toBe("kind:Decision"));
     expect(
@@ -2176,7 +2176,7 @@ describe("StreamPage query composition", () => {
       await waitFor(() => expect(params.q).toBe(applied));
     };
 
-    await submitQuery("project:cockpit kind:Decision", "kind:Decision");
+    await submitQuery("project:catalog kind:Decision", "kind:Decision");
     expect(screen.getByText(note)).toBeInTheDocument();
     await submitQuery("kind:Decision source:codex", "kind:Decision source:codex");
     expect(screen.queryByText(note)).not.toBeInTheDocument();
@@ -2185,7 +2185,7 @@ describe("StreamPage query composition", () => {
     expect(screen.queryByText(note)).not.toBeInTheDocument();
 
     // Unpinning retires the note, so pinning again does not bring it back.
-    await submitQuery("project:cockpit kind:Decision source:codex", "kind:Decision source:codex");
+    await submitQuery("project:catalog kind:Decision source:codex", "kind:Decision source:codex");
     expect(screen.getByText(note)).toBeInTheDocument();
     setProject(null);
     expect(screen.queryByText(note)).not.toBeInTheDocument();
@@ -2193,7 +2193,7 @@ describe("StreamPage query composition", () => {
     expect(screen.queryByText(note)).not.toBeInTheDocument();
 
     // Another pinned project did not remove the token.
-    await submitQuery("project:cockpit kind:Decision", "kind:Decision");
+    await submitQuery("project:catalog kind:Decision", "kind:Decision");
     expect(screen.getByText(note)).toBeInTheDocument();
     setProject({ ...selectedProject, projectKey: "other-key", canonicalKey: "/tmp/other" });
     expect(screen.queryByText(note)).not.toBeInTheDocument();
@@ -2310,7 +2310,7 @@ function countsPayload(total: number): EventFacetCounts {
         { value: "Bash", count: 500 },
         { value: "Read", count: 404 },
       ],
-      project: [{ value: "/Users/nathan/Developer/proj/sba-agentic", count: total }],
+      project: [{ value: "/Users/sample/Developer/proj/sba-agentic", count: total }],
     },
     reason: null,
   };
@@ -2359,8 +2359,8 @@ function eventItem(
     observedAt: observedAt ?? (id === "event-1" ? "2026-07-01T12:00:00Z" : "2026-07-01T11:59:00Z"),
     cwd:
       id === "event-1"
-        ? "/Users/nathan/Developer/proj/sba-agentic"
-        : "/Users/nathan/Developer/proj/cockpit",
+        ? "/Users/sample/Developer/proj/sba-agentic"
+        : "/Users/sample/Developer/proj/catalog",
     sessionTitle: id === "event-1" ? "Activity stream work" : "Browse regression",
     ...overrides,
   };
@@ -2383,7 +2383,7 @@ function chatterItem(
     sessionId: "session-1",
     source: "codex",
     clientSessionId: "client-1",
-    cwd: "/Users/nathan/Developer/proj/sba-agentic",
+    cwd: "/Users/sample/Developer/proj/sba-agentic",
     sessionTitle: "Activity stream work",
     eventType: "PostToolUse",
     toolName: "Bash",

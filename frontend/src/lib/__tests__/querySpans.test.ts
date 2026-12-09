@@ -29,8 +29,8 @@ const quoteEdgeCases = [
 
 const stripCases = [
   ...quoteEdgeCases,
-  "project:cockpit kind:Decision",
-  "kind:Decision project:cockpit",
+  "project:catalog kind:Decision",
+  "kind:Decision project:catalog",
   "project:a project:b kind:c",
   "cwd:/tmp/x\tkind:y",
   "NOT project:x kind:y",
@@ -151,8 +151,8 @@ describe("QUERY_FIELDS", () => {
 
 describe("stripProjectIncludes", () => {
   it("removes positive project:/cwd: tokens by span and keeps every other byte", () => {
-    expect(stripProjectIncludes("project:cockpit kind:Decision")).toBe("kind:Decision");
-    expect(stripProjectIncludes("kind:Decision project:cockpit")).toBe("kind:Decision");
+    expect(stripProjectIncludes("project:catalog kind:Decision")).toBe("kind:Decision");
+    expect(stripProjectIncludes("kind:Decision project:catalog")).toBe("kind:Decision");
     expect(stripProjectIncludes("project:a project:b kind:c")).toBe("kind:c");
     expect(stripProjectIncludes('last:2H  -kind:x project:a "a  b"')).toBe(
       'last:2H  -kind:x "a  b"',

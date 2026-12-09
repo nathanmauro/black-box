@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build a frozen history text corpus from one hash-pinned standalone Black Box SQLite snapshot.
 
-Offline development tooling (NAT-325). Dry run is the default and prints a syntactic plan only: no
+Offline development tooling. Dry run is the default and prints a syntactic plan only: no
 snapshot read, no SQLite connection, no output. --execute copies the snapshot into private staging
 while hashing it, opens only that verified copy read-only/immutable, and publishes the existing
 blackbox.history-corpus/v1 manifest and blackbox.history-items/v1 items file into a fresh directory.

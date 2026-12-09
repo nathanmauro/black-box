@@ -22,7 +22,7 @@ const sessions: AgentSession[] = [
     source: "codex",
     clientSessionId: "client-1",
     title: "Focused session",
-    cwd: "/Users/nathan/Developer/proj/sba-agentic",
+    cwd: "/Users/sample/Developer/proj/sba-agentic",
     summary: "A concise summary.",
     startedAt: "2026-06-22T20:00:00Z",
     lastSeenAt: "2026-06-22T20:10:00Z",
@@ -32,8 +32,8 @@ const sessions: AgentSession[] = [
     id: "session-2",
     source: "claude",
     clientSessionId: "client-2",
-    title: "Cockpit cleanup",
-    cwd: "/Users/nathan/Developer/proj/cockpit",
+    title: "Catalog cleanup",
+    cwd: "/Users/sample/Developer/proj/catalog",
     summary: null,
     startedAt: "2026-06-22T19:00:00Z",
     lastSeenAt: "2026-06-22T19:20:00Z",
@@ -150,7 +150,7 @@ beforeEach(() => {
   apiMocks.getProjects.mockResolvedValue([
     {
       projectKey: "sba-key",
-      canonicalKey: "/Users/nathan/Developer/proj/sba-agentic",
+      canonicalKey: "/Users/sample/Developer/proj/sba-agentic",
       label: "~/Developer/proj/sba-agentic",
       sessionCount: 1,
       eventCount: 4,
@@ -159,22 +159,22 @@ beforeEach(() => {
       scopes: [
         {
           projectKey: "sba-key",
-          canonicalKey: "/Users/nathan/Developer/proj/sba-agentic",
+          canonicalKey: "/Users/sample/Developer/proj/sba-agentic",
           label: "~/Developer/proj/sba-agentic",
           primary: true,
         },
         {
           projectKey: "sba-worktree-key",
-          canonicalKey: "/Users/nathan/.codex/worktrees/abc/sba-agentic",
+          canonicalKey: "/Users/sample/.codex/worktrees/abc/sba-agentic",
           label: "SBA worktree",
           primary: false,
         },
       ],
     },
     {
-      projectKey: "cockpit-key",
-      canonicalKey: "/Users/nathan/Developer/proj/cockpit",
-      label: "~/Developer/proj/cockpit",
+      projectKey: "catalog-key",
+      canonicalKey: "/Users/sample/Developer/proj/catalog",
+      label: "~/Developer/proj/catalog",
       sessionCount: 1,
       eventCount: 8,
       savedMeldCount: 0,
@@ -196,7 +196,7 @@ beforeEach(() => {
             eventType: "UserPromptSubmit",
             role: "user",
             text: "Open the focused session from search.",
-            cwd: "/Users/nathan/Developer/proj/sba-agentic",
+            cwd: "/Users/sample/Developer/proj/sba-agentic",
             observedAt: "2026-06-22T20:04:00Z",
           },
         ]
@@ -238,20 +238,20 @@ describe("ActivityPage", () => {
       await within(detail).findByRole("heading", { name: "Focused session" }),
     ).toBeInTheDocument();
 
-    fireEvent.click(within(rail).getByRole("button", { name: /Cockpit cleanup/ }));
+    fireEvent.click(within(rail).getByRole("button", { name: /Catalog cleanup/ }));
     await waitFor(() =>
-      expect(within(detail).getByRole("heading", { name: "Cockpit cleanup" })).toBeInTheDocument(),
+      expect(within(detail).getByRole("heading", { name: "Catalog cleanup" })).toBeInTheDocument(),
     );
     expect(navigate).not.toHaveBeenCalled();
     expect(params.session).toBe("session-2");
 
     fireEvent.input(screen.getByLabelText("Find sessions"), {
-      target: { value: "project:cockpit" },
+      target: { value: "project:catalog" },
     });
     await waitFor(() =>
       expect(within(rail).queryByText("Focused session")).not.toBeInTheDocument(),
     );
-    expect(within(rail).getByText("Cockpit cleanup")).toBeInTheDocument();
+    expect(within(rail).getByText("Catalog cleanup")).toBeInTheDocument();
 
     fireEvent.click(within(modes).getByRole("tab", { name: "Ask" }));
     expect(
@@ -332,7 +332,7 @@ describe("ActivityPage", () => {
     render(() => <ActivityPage />);
 
     expect(await screen.findByRole("button", { name: /All projects/ })).toBeInTheDocument();
-    expect(await screen.findByRole("heading", { name: "Cockpit cleanup" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Catalog cleanup" })).toBeInTheDocument();
     expect(params.project).toBe("");
     expect(params.session).toBe("session-2");
     expect(params.event).toBe("event-old");
@@ -351,7 +351,7 @@ describe("ActivityPage", () => {
     await waitFor(() =>
       expect(apiMocks.getEventFeed).toHaveBeenLastCalledWith({
         limit: 100,
-        q: "project_group:/Users/nathan/Developer/proj/sba-agentic",
+        q: "project_group:/Users/sample/Developer/proj/sba-agentic",
         meaningful: true,
       }),
     );

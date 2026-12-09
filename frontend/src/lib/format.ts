@@ -5,20 +5,11 @@ const SOURCE_COLORS: Record<string, string> = {
   codex: "#26c054",
   cursor: "#6581e6",
   raycast: "#ec9369",
-  cockpit: "#e78dc3",
   cli: "#858585",
   manual: "#636363",
 };
 
-export const SOURCES = [
-  "claude",
-  "codex",
-  "cursor",
-  "raycast",
-  "cockpit",
-  "cli",
-  "manual",
-] as const;
+export const SOURCES = ["claude", "codex", "cursor", "raycast", "cli", "manual"] as const;
 
 export type SourceName = (typeof SOURCES)[number];
 

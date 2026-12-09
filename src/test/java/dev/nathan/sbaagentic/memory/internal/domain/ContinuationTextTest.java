@@ -86,7 +86,7 @@ class ContinuationTextTest {
         "Reproduce the recovery path, Reproduce the recovery path before shared access, 0.5714285714285714",
         "Ship the parser, Write the docs, 0.2",
         "Ship parser, Write docs, 0.0",
-        "Close NAT-231, Close NAT-232, 0.3333333333333333",
+        "Close TST-102, Close TST-103, 0.3333333333333333",
         "Merge the worktree slice 93cb26eb-b67d-48e7-bb68-16733cdad90d, "
                 + "Reproduce the recovery path 93cb26eb-b67d-48e7-bb68-16733cdad90d, 0.25",
         "Add tests for src/main/java/dev/app/RecallService.java, "

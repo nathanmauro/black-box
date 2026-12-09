@@ -184,7 +184,7 @@ describe("Phase 2 API helpers", () => {
   });
 
   it("builds the recall query from scope, window, and selected kinds", async () => {
-    const scope = "/Users/nathan/Developer/proj/sba-agentic";
+    const scope = "/Users/sample/Developer/proj/sba-agentic";
     const payload: RecallResult = {
       scope,
       withinHours: 168,
@@ -247,7 +247,7 @@ describe("Phase 2 API helpers", () => {
   it("passes limit and offset to the project timeline endpoint", async () => {
     const payload: ProjectTimelineResponse = {
       projectKey: "proj-key",
-      canonicalKey: "/Users/nathan/Developer/proj/sba-agentic",
+      canonicalKey: "/Users/sample/Developer/proj/sba-agentic",
       label: "sba-agentic",
       limit: 125,
       offset: 25,
@@ -320,7 +320,7 @@ describe("Phase 2 API helpers", () => {
       provider: "codex",
       model: "default",
       projectKey: "proj-key",
-      canonicalKey: "/Users/nathan/Developer/proj/sba-agentic",
+      canonicalKey: "/Users/sample/Developer/proj/sba-agentic",
       title: "Meld preview",
       preview: "Preview text",
       bundle: "Bundle text",
@@ -358,7 +358,7 @@ describe("Phase 2 API helpers", () => {
     const payload: ProjectSavedMeld = {
       id: "meld-1",
       projectKey: "proj-key",
-      canonicalKey: "/Users/nathan/Developer/proj/sba-agentic",
+      canonicalKey: "/Users/sample/Developer/proj/sba-agentic",
       title: "Saved meld",
       body: "Saved synthesis",
       provider: "local",

@@ -338,7 +338,7 @@ describe("applyCompletion", () => {
       ["since:to| kind:Decision", "today"],
       ["session:ab| kind:Decision", "abc-123"],
       ["is:a| source:codex", "all"],
-      ["project:sba| kind:Decision", "/Users/nathan/Developer/proj/sba-agentic"],
+      ["project:sba| kind:Decision", "/Users/sample/Developer/proj/sba-agentic"],
       ["kind: source:x|", "codex"],
     ];
     for (const [marked, insert] of table) {
@@ -486,12 +486,12 @@ describe("valueOptions", () => {
 
   it("matches project: by substring and project_exact: by exact prefix from the catalog", () => {
     const catalog = [
-      project("/Users/nathan/Developer/proj/sba-agentic", {
+      project("/Users/sample/Developer/proj/sba-agentic", {
         lastSeenAt: "2026-10-15T00:00:00Z",
         scopes: [
           {
             projectKey: "sba",
-            canonicalKey: "/Users/nathan/Developer/proj/sba-agentic",
+            canonicalKey: "/Users/sample/Developer/proj/sba-agentic",
             label: "sba",
             primary: true,
           },
@@ -507,7 +507,7 @@ describe("valueOptions", () => {
     ];
     const substring = valueOptions(valueAt("project:SBA|"), sources({ projects: catalog }));
     expect(substring.map((option) => [option.label, option.detail])).toEqual([
-      ["/Users/nathan/Developer/proj/sba-agentic", "recorded"],
+      ["/Users/sample/Developer/proj/sba-agentic", "recorded"],
       ["/tmp/sba-worktree", "recorded"],
     ]);
     expect(
@@ -544,7 +544,7 @@ describe("valueOptions", () => {
   });
 
   it("shows one note instead of project values while a project is pinned", () => {
-    const pinned = project("/Users/nathan/Developer/proj/sba-agentic");
+    const pinned = project("/Users/sample/Developer/proj/sba-agentic");
     const options = valueOptions(
       valueAt("cwd:|"),
       sources({ pinnedProject: pinned, projects: [pinned, project("/tmp/other")] }),
@@ -558,7 +558,7 @@ describe("valueOptions", () => {
         valueAt("-project:|"),
         sources({ pinnedProject: pinned, projects: [pinned, project("/tmp/other")] }),
       ).map((option) => option.label),
-    ).toEqual(["/Users/nathan/Developer/proj/sba-agentic"]);
+    ).toEqual(["/Users/sample/Developer/proj/sba-agentic"]);
   });
 
   it("offers recent sessions by title, inserting the server id", () => {
@@ -566,7 +566,7 @@ describe("valueOptions", () => {
       session("session-1", {
         title: "Stream work",
         lastSeenAt: "2026-10-15T09:00:00Z",
-        cwd: "/Users/nathan/Developer/proj/sba-agentic",
+        cwd: "/Users/sample/Developer/proj/sba-agentic",
       }),
       session("session-2", { title: "Browse fix", cwd: "/tmp/other" }),
       session("session-3", { title: "", clientSessionId: "client-untitled" }),
@@ -581,7 +581,7 @@ describe("valueOptions", () => {
     expect(
       valueOptions(valueAt("session:brow|"), sources({ sessions })).map((o) => o.insert),
     ).toEqual(["session-2"]);
-    const pinned = project("/Users/nathan/Developer/proj/sba-agentic");
+    const pinned = project("/Users/sample/Developer/proj/sba-agentic");
     expect(
       valueOptions(valueAt("session:|"), sources({ sessions, pinnedProject: pinned })).map(
         (option) => option.insert,

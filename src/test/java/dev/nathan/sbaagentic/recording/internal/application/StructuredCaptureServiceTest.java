@@ -186,7 +186,7 @@ class StructuredCaptureServiceTest {
                         "session-9",
                         8,
                         "Partially_Built",
-                        List.of(" Orbit (NAT-196) ", " ", "project identity"),
+                        List.of(" Tracker (TST-101) ", " ", "project identity"),
                         "sketch the lanes",
                         "obsidian://open?vault=obsidian&file=Ideas%2Flanes",
                         "Prior art: the idea sky.",
@@ -209,7 +209,7 @@ class StructuredCaptureServiceTest {
                 .containsEntry("legs", 8)
                 .containsEntry("quote", "a live board with lanes")
                 .containsEntry("sourceRef", "session-9")
-                .containsEntry("connects", List.of("Orbit (NAT-196)", "project identity"))
+                .containsEntry("connects", List.of("Tracker (TST-101)", "project identity"))
                 .containsEntry("resumeStep", "sketch the lanes")
                 .containsEntry("link", "obsidian://open?vault=obsidian&file=Ideas%2Flanes")
                 .containsEntry("notes", "Prior art: the idea sky.")
@@ -225,7 +225,7 @@ class StructuredCaptureServiceTest {
                 .contains("Legs: 8/10")
                 .contains("Quote: \"a live board with lanes\"")
                 .contains("Source: session-9")
-                .contains("Connects: Orbit (NAT-196); project identity")
+                .contains("Connects: Tracker (TST-101); project identity")
                 .contains("Resume: sketch the lanes")
                 .contains("Idea key: sba-agentic-lanes-board")
                 .contains("Project: Board")

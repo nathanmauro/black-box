@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => ({
 const search = mocks.search;
 const selectedProject: ProjectSummary = {
   projectKey: "sba-key",
-  canonicalKey: "/Users/nathan/Developer/proj/sba-agentic",
+  canonicalKey: "/Users/sample/Developer/proj/sba-agentic",
   label: "~/Developer/proj/sba-agentic",
   sessionCount: 1,
   eventCount: 1,
@@ -140,7 +140,7 @@ describe("SearchPage", () => {
 
     await waitFor(() =>
       expect(search).toHaveBeenLastCalledWith(
-        "kind:Decision project_group:/Users/nathan/Developer/proj/sba-agentic",
+        "kind:Decision project_group:/Users/sample/Developer/proj/sba-agentic",
         120,
       ),
     );
@@ -149,7 +149,7 @@ describe("SearchPage", () => {
   it("keeps a failed project search scoped and retries without crashing the route", async () => {
     [params, setParams] = createStore<{ q?: string }>({ q: "kind:Decision" });
     search.mockRejectedValueOnce(new Error("search backend offline")).mockResolvedValueOnce({
-      query: "kind:Decision project_group:/Users/nathan/Developer/proj/sba-agentic",
+      query: "kind:Decision project_group:/Users/sample/Developer/proj/sba-agentic",
       local: [],
       elastic: [],
       elasticHealth: {},
@@ -184,7 +184,7 @@ describe("SearchPage", () => {
   });
 
   it("removes visible positive project facets before applying hidden project scope", async () => {
-    [params, setParams] = createStore<{ q?: string }>({ q: "project:cockpit kind:Decision" });
+    [params, setParams] = createStore<{ q?: string }>({ q: "project:catalog kind:Decision" });
 
     render(() => <SearchPage project={selectedProject} />);
 
@@ -192,15 +192,15 @@ describe("SearchPage", () => {
     const projectGroup = Array.from(document.querySelectorAll(".facet-group")).find((element) =>
       within(element as HTMLElement).queryByText("Project"),
     ) as HTMLElement;
-    expect(within(projectGroup).queryByRole("button", { name: /cockpit/ })).not.toBeInTheDocument();
+    expect(within(projectGroup).queryByRole("button", { name: /catalog/ })).not.toBeInTheDocument();
     expect(search).toHaveBeenLastCalledWith(
-      "kind:Decision project_group:/Users/nathan/Developer/proj/sba-agentic",
+      "kind:Decision project_group:/Users/sample/Developer/proj/sba-agentic",
       120,
     );
   });
 
   it("replaces the history entry when the pinned project normalizes the URL", async () => {
-    [params, setParams] = createStore<{ q?: string }>({ q: "project:cockpit kind:Decision" });
+    [params, setParams] = createStore<{ q?: string }>({ q: "project:catalog kind:Decision" });
     render(() => <SearchPage project={selectedProject} />);
 
     // A pushed entry would trap Back: the previous URL normalizes forward again.
@@ -246,7 +246,7 @@ describe("SearchPage", () => {
   });
 
   it("keeps file actions independent from the explicit result session link", async () => {
-    const path = "/Users/nathan/Developer/proj/opensource/t3code/src/service.ts";
+    const path = "/Users/sample/Developer/proj/samples/widget/src/service.ts";
     const event: AgentEvent = {
       id: "evt-read",
       sessionId: "session-read",
@@ -273,7 +273,7 @@ describe("SearchPage", () => {
           scopes: () => [
             {
               projectKey: "t3-key",
-              root: "/Users/nathan/Developer/proj/opensource/t3code",
+              root: "/Users/sample/Developer/proj/samples/widget",
             },
           ],
           catalogStatus: () => "ready",

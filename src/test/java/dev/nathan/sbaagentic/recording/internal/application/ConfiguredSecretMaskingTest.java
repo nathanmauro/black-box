@@ -39,7 +39,7 @@ class ConfiguredSecretMaskingTest {
     private final ConfiguredSecretMasker masker = ConfiguredSecretMasker.ofValues(List.of(SECRET, AWKWARD));
     private final RedactionService redactor = new RedactionService(new IngestionProperties(), masker);
 
-    /** The shapes NAT-388 lists as open, plus the ones the display rules already cover. */
+    /** Configured secrets in rendered output, including forms covered by display rules. */
     static Stream<Arguments> displayShapes() {
 
         return Stream.of(

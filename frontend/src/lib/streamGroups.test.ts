@@ -27,7 +27,7 @@ function item(
     clientSessionId: `client-${sessionId}`,
     eventType: "PostToolUse",
     observedAt,
-    cwd: "/Users/nathan/Developer/proj/sba-agentic",
+    cwd: "/Users/sample/Developer/proj/sba-agentic",
     sessionTitle: `Title ${sessionId}`,
     ...overrides,
   };

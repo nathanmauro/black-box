@@ -59,7 +59,7 @@ vi.mock("../../lib/api", async (importOriginal) => {
 
 const groupedProject: ProjectSummary = {
   projectKey: "sba-key",
-  canonicalKey: "/Users/nathan/Developer/proj/sba-agentic",
+  canonicalKey: "/Users/sample/Developer/proj/sba-agentic",
   label: "~/Developer/proj/sba-agentic",
   sessionCount: 310,
   eventCount: 4_200,
@@ -68,20 +68,20 @@ const groupedProject: ProjectSummary = {
   scopes: [
     {
       projectKey: "sba-key",
-      canonicalKey: "/Users/nathan/Developer/proj/sba-agentic",
+      canonicalKey: "/Users/sample/Developer/proj/sba-agentic",
       label: "~/Developer/proj/sba-agentic",
       primary: true,
     },
     {
       projectKey: "sba-worktree-key",
-      canonicalKey: "/Users/nathan/.codex/worktrees/abc/sba-agentic",
+      canonicalKey: "/Users/sample/.codex/worktrees/abc/sba-agentic",
       label: "SBA worktree",
       primary: false,
       source: "manual",
     },
     {
       projectKey: "sba-auto-worktree-key",
-      canonicalKey: "/Users/nathan/Developer/proj/sba-agentic/.worktrees/feature",
+      canonicalKey: "/Users/sample/Developer/proj/sba-agentic/.worktrees/feature",
       label: "Feature worktree",
       primary: false,
       source: "nested-worktree",
@@ -90,9 +90,9 @@ const groupedProject: ProjectSummary = {
 };
 
 const otherProject: ProjectSummary = {
-  projectKey: "cockpit-key",
-  canonicalKey: "/Users/nathan/Developer/proj/cockpit",
-  label: "~/Developer/proj/cockpit",
+  projectKey: "catalog-key",
+  canonicalKey: "/Users/sample/Developer/proj/catalog",
+  label: "~/Developer/proj/catalog",
   sessionCount: 10,
   eventCount: 80,
   savedMeldCount: 0,
@@ -285,7 +285,7 @@ describe("ProjectsPage", () => {
     expect(within(panel).getByText("Broadcasts")).toBeInTheDocument();
     expect(within(panel).getByText("release-lock")).toBeInTheDocument();
     expect(getBroadcasts).toHaveBeenCalledWith({
-      project: "/Users/nathan/Developer/proj/sba-agentic",
+      project: "/Users/sample/Developer/proj/sba-agentic",
     });
   });
 
@@ -348,13 +348,13 @@ describe("ProjectsPage", () => {
     await screen.findByText("Current handoff");
     expect(getProjectTimeline).not.toHaveBeenCalled();
 
-    setParams("projectKey", "cockpit-key");
-    await waitFor(() => expect(getProjectTrajectory).toHaveBeenLastCalledWith("cockpit-key"));
+    setParams("projectKey", "catalog-key");
+    await waitFor(() => expect(getProjectTrajectory).toHaveBeenLastCalledWith("catalog-key"));
     expect(getProjectTrajectory).toHaveBeenCalledTimes(2);
     expect(getProjectTimeline).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
     await waitFor(() =>
-      expect(getProjectTimeline).toHaveBeenLastCalledWith("cockpit-key", 250, 150),
+      expect(getProjectTimeline).toHaveBeenLastCalledWith("catalog-key", 250, 150),
     );
     expect(getProjectTimeline).toHaveBeenCalledTimes(2);
 
@@ -524,7 +524,7 @@ describe("ProjectsPage", () => {
     expect(screen.getByText("Recent sessions")).toBeInTheDocument();
     expect(screen.getByText("Saved melds")).toBeInTheDocument();
     expect(document.querySelector(".project-stat-strip")).toHaveTextContent("1 meld");
-    expect(screen.getByText("/Users/nathan/.codex/worktrees/abc/sba-agentic")).toBeInTheDocument();
+    expect(screen.getByText("/Users/sample/.codex/worktrees/abc/sba-agentic")).toBeInTheDocument();
     expect(screen.getByText("Automatic · nested worktree")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /Undo merge for/ })).toHaveLength(1);
 
@@ -545,7 +545,7 @@ describe("ProjectsPage", () => {
     expect(screen.queryByRole("link", { name: "Board" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Resume this project" })).toHaveAttribute(
       "href",
-      "/recall?project=%2FUsers%2Fnathan%2FDeveloper%2Fproj%2Fsba-agentic&withinHours=8760&run=1",
+      "/recall?project=%2FUsers%2Fsample%2FDeveloper%2Fproj%2Fsba-agentic&withinHours=8760&run=1",
     );
     expect(await screen.findByText("Project integration synthesis")).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "Finish project integration" })[0]).toHaveAttribute(
@@ -576,16 +576,16 @@ describe("ProjectsPage", () => {
     });
     expect(within(identityPanel).getByText("No projects match.")).toBeInTheDocument();
     fireEvent.input(within(identityPanel).getByLabelText("Search projects"), {
-      target: { value: "cockpit" },
+      target: { value: "catalog" },
     });
-    fireEvent.click(await within(identityPanel).findByRole("option", { name: /cockpit/ }));
+    fireEvent.click(await within(identityPanel).findByRole("option", { name: /catalog/ }));
     expect(screen.getByText(/raw sessions and event history stay untouched/i)).toBeInTheDocument();
     fireEvent.click(within(identityPanel).getByRole("button", { name: "Merge into this project" }));
 
     await waitFor(() =>
       expect(mergeProjectAlias).toHaveBeenCalledWith(
-        "/Users/nathan/Developer/proj/cockpit",
-        "/Users/nathan/Developer/proj/sba-agentic",
+        "/Users/sample/Developer/proj/catalog",
+        "/Users/sample/Developer/proj/sba-agentic",
       ),
     );
     await waitFor(() => expect(getProjects).toHaveBeenCalledTimes(2));

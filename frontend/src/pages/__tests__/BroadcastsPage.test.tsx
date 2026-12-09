@@ -42,7 +42,7 @@ function broadcast(overrides: Partial<ProjectBroadcast>): ProjectBroadcast {
 const HAZARD = broadcast({});
 const TENTACLE = broadcast({
   id: "b-2",
-  projectScope: "/work/cockpit",
+  projectScope: "/work/catalog",
   key: "worktree:broadcasts-ui",
   kind: "tentacle",
   severity: "info",
@@ -99,10 +99,10 @@ describe("BroadcastsPage", () => {
     expect(within(blackBox).getByText(HAZARD.message)).toBeTruthy();
     expect(within(blackBox).getByText("warn")).toBeTruthy();
 
-    const cockpit = screen.getByRole("region", { name: "/work/cockpit" });
+    const catalog = screen.getByRole("region", { name: "/work/catalog" });
 
-    expect(within(cockpit).getByText("stale")).toBeTruthy();
-    expect(within(cockpit).getByText(/follow-up due/)).toBeTruthy();
+    expect(within(catalog).getByText("stale")).toBeTruthy();
+    expect(within(catalog).getByText(/follow-up due/)).toBeTruthy();
     expect(getBroadcasts).toHaveBeenCalledWith(
       expect.objectContaining({ staleOnly: false, includeCleared: false }),
     );

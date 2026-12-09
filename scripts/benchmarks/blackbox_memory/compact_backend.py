@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Canonical compact-search backend for the offline history_search session (NAT-319).
+"""Canonical compact-search backend for the offline history_search session.
 
 Development infrastructure. It serves the frozen history_search delivery contract from
 GET /api/search/compact?mode=canonical over a corpus that a private, controller-owned server holds.

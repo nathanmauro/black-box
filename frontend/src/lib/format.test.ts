@@ -13,7 +13,7 @@ describe("timeAgo", () => {
 
 describe("truncatePath", () => {
   it("replaces a macOS user home prefix with tilde", () => {
-    expect(truncatePath("/Users/nathan/Developer/proj/x")).toBe("~/Developer/proj/x");
+    expect(truncatePath("/Users/sample/Developer/proj/x")).toBe("~/Developer/proj/x");
   });
 });
 

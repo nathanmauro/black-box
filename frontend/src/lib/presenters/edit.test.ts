@@ -22,7 +22,7 @@ describe("editPresenter", () => {
     const event = toolEvent(
       "Edit",
       JSON.stringify({
-        file_path: "/Users/nathan/Developer/proj/x/a.ts",
+        file_path: "/Users/sample/Developer/proj/x/a.ts",
         old_string: "const a = 1;",
         new_string: "const a = 2;",
       }),
@@ -33,13 +33,13 @@ describe("editPresenter", () => {
     expect(presentation.blocks).toEqual([
       {
         kind: "diff",
-        file: { path: "/Users/nathan/Developer/proj/x/a.ts" },
+        file: { path: "/Users/sample/Developer/proj/x/a.ts" },
         oldText: "const a = 1;",
         newText: "const a = 2;",
         label: "Diff (12 → 12 chars)",
       },
     ]);
-    expect(presentation.refs).toEqual([{ path: "/Users/nathan/Developer/proj/x/a.ts" }]);
+    expect(presentation.refs).toEqual([{ path: "/Users/sample/Developer/proj/x/a.ts" }]);
   });
 
   it("falls back to generic when old or new strings are missing", () => {

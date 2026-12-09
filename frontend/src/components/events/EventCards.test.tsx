@@ -45,7 +45,7 @@ describe("EventRow", () => {
       toolName: "Bash",
       toolInputJson: JSON.stringify({
         command: "npm test\nnpm run build",
-        cwd: "/Users/nathan/Developer/proj/sba-agentic/frontend",
+        cwd: "/Users/sample/Developer/proj/sba-agentic/frontend",
         timeout: 30_000,
       }),
       toolOutputJson: JSON.stringify(
@@ -80,7 +80,7 @@ describe("EventRow", () => {
       toolName: "apply_patch",
       toolInputJson: JSON.stringify({
         command:
-          "*** Begin Patch\n*** Update File: /Users/nathan/Developer/proj/sba-agentic/README.md\n*** End Patch",
+          "*** Begin Patch\n*** Update File: /Users/sample/Developer/proj/sba-agentic/README.md\n*** End Patch",
       }),
       observedAt: "2026-06-16T20:00:00Z",
     };
@@ -91,7 +91,7 @@ describe("EventRow", () => {
           scopes: () => [
             {
               projectKey: "sba-key",
-              root: "/Users/nathan/Developer/proj/sba-agentic",
+              root: "/Users/sample/Developer/proj/sba-agentic",
             },
           ],
           catalogStatus: () => "ready",
@@ -106,7 +106,7 @@ describe("EventRow", () => {
     expect(container.querySelector(".tone-pill")?.textContent).toBe("Patch");
     expect(
       screen.getByRole("button", {
-        name: "Open /Users/nathan/Developer/proj/sba-agentic/README.md in editor",
+        name: "Open /Users/sample/Developer/proj/sba-agentic/README.md in editor",
       }),
     ).toBeInTheDocument();
     expect(eventHeadline(event)).toBe("Patch ~/Developer/proj/sba-agentic/README.md");
@@ -192,7 +192,7 @@ describe("Idea events", () => {
       kind: "idea",
       title: "Evidence kind",
       oneLiner: "Capture evidence separately.",
-      origin: "nathan-aside",
+      origin: "human-aside",
       status: "tracked",
       link: "obsidian://open?vault=obsidian&file=Ideas%2FEvidence",
     }),

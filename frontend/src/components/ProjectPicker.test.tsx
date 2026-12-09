@@ -6,7 +6,7 @@ import ProjectPicker from "./ProjectPicker";
 const projects: ProjectSummary[] = [
   {
     projectKey: "sba-key",
-    canonicalKey: "/Users/nathan/Developer/proj/sba-agentic",
+    canonicalKey: "/Users/sample/Developer/proj/sba-agentic",
     label: "~/Developer/proj/sba-agentic",
     sessionCount: 4,
     eventCount: 120,
@@ -15,22 +15,22 @@ const projects: ProjectSummary[] = [
     scopes: [
       {
         projectKey: "sba-key",
-        canonicalKey: "/Users/nathan/Developer/proj/sba-agentic",
+        canonicalKey: "/Users/sample/Developer/proj/sba-agentic",
         label: "~/Developer/proj/sba-agentic",
         primary: true,
       },
       {
         projectKey: "sba-worktree-key",
-        canonicalKey: "/Users/nathan/.codex/worktrees/abc/sba-agentic",
+        canonicalKey: "/Users/sample/.codex/worktrees/abc/sba-agentic",
         label: "SBA worktree",
         primary: false,
       },
     ],
   },
   {
-    projectKey: "cockpit-key",
-    canonicalKey: "/Users/nathan/Developer/proj/cockpit",
-    label: "~/Developer/proj/cockpit",
+    projectKey: "catalog-key",
+    canonicalKey: "/Users/sample/Developer/proj/catalog",
+    label: "~/Developer/proj/catalog",
     sessionCount: 2,
     eventCount: 40,
     savedMeldCount: 0,
@@ -55,7 +55,7 @@ describe("ProjectPicker", () => {
     const listbox = screen.getByRole("listbox", { name: "Project results" });
     expect(within(listbox).getByText("sba-agentic")).toBeInTheDocument();
     expect(
-      within(listbox).getByText("/Users/nathan/Developer/proj/sba-agentic"),
+      within(listbox).getByText("/Users/sample/Developer/proj/sba-agentic"),
     ).toBeInTheDocument();
     expect(within(listbox).getByText(/2 scopes/)).toBeInTheDocument();
 
@@ -78,7 +78,7 @@ describe("ProjectPicker", () => {
     ));
 
     const trigger = screen.getByRole("button", { name: /sba-agentic/ });
-    expect(trigger).toHaveTextContent("/Users/nathan/Developer/proj/sba-agentic");
+    expect(trigger).toHaveTextContent("/Users/sample/Developer/proj/sba-agentic");
     fireEvent.click(trigger);
     fireEvent.input(screen.getByLabelText("Search projects"), {
       target: { value: "worktrees/abc" },

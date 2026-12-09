@@ -448,7 +448,7 @@ class ContextServiceHybridRecallTest {
         IngestResponse outOfScope = captureOperations.captureDecision(new CaptureDecisionRequest(
                 "codex",
                 "hybrid-bare-scope-b",
-                "/repos/cockpit",
+                "/repos/catalog",
                 "Move Spring test databases off shared-cache memory onto temp files",
                 "Shared-cache SQLite locking can surface SQLITE_LOCKED during concurrent test writers.",
                 List.of(),

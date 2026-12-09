@@ -781,7 +781,7 @@ class JournalRaceRepositoryFixtureTests(unittest.TestCase):
 
 
 class JournalRaceGraderClassificationTests(unittest.TestCase):
-    """NAT-324: grader-owned failures are infrastructure; only a proved race yields behavior.
+    """Grader-owned failures are infrastructure; only a proved race yields behavior.
 
     Runs single grader tests in-process against the repository's current outbox (which carries
     the reviewed fix) with one injected fault, then classifies the result like the qualifier.

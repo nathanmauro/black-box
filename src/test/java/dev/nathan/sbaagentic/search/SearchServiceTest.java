@@ -36,8 +36,8 @@ class SearchServiceTest {
         SearchService service = new SearchService(repository, elastic, projectScopes);
 
         SearchResponse exact =
-                service.search("kind:Decision project_exact:\"/Users/nathan/Developer/proj/sba-agentic\"", 25);
-        SearchResponse grouped = service.search("project_group:\"/Users/nathan/Developer/proj/sba-agentic\"", 25);
+                service.search("kind:Decision project_exact:\"/Users/sample/Developer/proj/sba-agentic\"", 25);
+        SearchResponse grouped = service.search("project_group:\"/Users/sample/Developer/proj/sba-agentic\"", 25);
         SearchResponse negative = service.search("NOT kind:PostToolUse project:sba-agentic", 25);
         SearchResponse session = service.search("session:abc failing", 25);
         SearchResponse timed = service.search("since:2026-08-01 deploy", 25);
@@ -49,13 +49,13 @@ class SearchServiceTest {
         assertThat(timed.elastic()).isEmpty();
         verify(repository)
                 .searchEvents(
-                        "kind:Decision project_exact:\"/Users/nathan/Developer/proj/sba-agentic\"",
+                        "kind:Decision project_exact:\"/Users/sample/Developer/proj/sba-agentic\"",
                         List.of(),
                         25,
                         false);
         verify(repository)
                 .searchEvents(
-                        "project_group:\"/Users/nathan/Developer/proj/sba-agentic\"", List.of("/project"), 25, false);
+                        "project_group:\"/Users/sample/Developer/proj/sba-agentic\"", List.of("/project"), 25, false);
         verify(repository).searchEvents("NOT kind:PostToolUse project:sba-agentic", List.of(), 25, false);
         verify(repository).searchEvents("session:abc failing", List.of(), 25, false);
         verify(repository).searchEvents("since:2026-08-01 deploy", List.of(), 25, false);

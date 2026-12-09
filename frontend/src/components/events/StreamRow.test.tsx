@@ -24,7 +24,7 @@ function feedItem(overrides: Partial<EventFeedItem>): EventFeedItem {
     clientSessionId: "client-1",
     eventType: "PostToolUse",
     observedAt: "2026-08-20T12:00:00Z",
-    cwd: "/Users/nathan/Developer/proj/sba-agentic",
+    cwd: "/Users/sample/Developer/proj/sba-agentic",
     sessionTitle: "Ink slice work",
     ...overrides,
   };

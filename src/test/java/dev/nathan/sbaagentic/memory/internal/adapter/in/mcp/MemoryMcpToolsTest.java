@@ -348,7 +348,7 @@ class MemoryMcpToolsTest {
                 {"source":"claude","clientSessionId":"c1","repo":"/tmp/repo",
                  "title":"Lanes board","oneLiner":"One swimlane per project.","origin":"human-aside",
                  "quote":"a live board with lanes","sourceRef":"session-9","legs":8,"status":"untouched",
-                 "connects":["Orbit (NAT-196)","project identity"],"resumeStep":"sketch lanes",
+                 "connects":["Tracker (TST-101)","project identity"],"resumeStep":"sketch lanes",
                  "link":"https://example.com/idea","notes":"Prior art","ideaKey":"repo-lanes-board"}
                 """);
 
@@ -367,7 +367,7 @@ class MemoryMcpToolsTest {
                         "session-9",
                         8,
                         "untouched",
-                        List.of("Orbit (NAT-196)", "project identity"),
+                        List.of("Tracker (TST-101)", "project identity"),
                         "sketch lanes",
                         "https://example.com/idea",
                         "Prior art",

@@ -31,7 +31,7 @@ import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 class BroadcastSqlStoreTest {
 
     private static final String BLACK_BOX = "/work/black-box";
-    private static final String COCKPIT = "/work/cockpit";
+    private static final String CATALOG = "/work/catalog";
 
     private final MovableClock clock = new MovableClock(Instant.parse("2026-11-21T12:00:00Z"));
 
@@ -181,9 +181,9 @@ class BroadcastSqlStoreTest {
     void staleTentaclesAreListedAcrossProjectsLongestNeglectedFirst() {
         service.set(broadcast(BLACK_BOX, "old-spike", "tentacle", "Vector spike never merged.", null));
         clock.advance(Duration.ofHours(10));
-        service.set(broadcast(COCKPIT, "hook-tangent", "tentacle", "Hook rewrite paused.", null));
-        service.set(broadcast(COCKPIT, "dirty-tree", "hazard", "Not a tentacle.", null));
-        service.set(broadcast(COCKPIT, "later", "tentacle", "Resume next week.", "2026-12-01"));
+        service.set(broadcast(CATALOG, "hook-tangent", "tentacle", "Hook rewrite paused.", null));
+        service.set(broadcast(CATALOG, "dirty-tree", "hazard", "Not a tentacle.", null));
+        service.set(broadcast(CATALOG, "later", "tentacle", "Resume next week.", "2026-12-01"));
         clock.advance(Duration.ofHours(75));
         service.set(broadcast(BLACK_BOX, "fresh", "tentacle", "Just started.", null));
 
@@ -197,7 +197,7 @@ class BroadcastSqlStoreTest {
         assertThat(stale.broadcasts()).extracting(ProjectBroadcast::key).containsExactly("old-spike", "hook-tangent");
         assertThat(stale.broadcasts())
                 .extracting(ProjectBroadcast::projectScope)
-                .containsExactly(BLACK_BOX, COCKPIT);
+                .containsExactly(BLACK_BOX, CATALOG);
         assertThat(stale.staleAfterHours()).isEqualTo(72);
         // The explicit follow-up keeps "later" quiet even under a one-hour threshold.
         assertThat(staleSooner.broadcasts())
@@ -227,7 +227,7 @@ class BroadcastSqlStoreTest {
         for (int i = 0; i < 6; i++) {
             service.set(broadcast(BLACK_BOX, "fact-" + i, "invariant", "Fact " + i + ".", null));
         }
-        service.set(broadcast(COCKPIT, "elsewhere", "hazard", "Other project.", null));
+        service.set(broadcast(CATALOG, "elsewhere", "hazard", "Other project.", null));
 
         BroadcastDigest digest = service.digestFor(List.of(BLACK_BOX));
 

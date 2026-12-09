@@ -309,7 +309,7 @@ class ContextLoopTest {
                     null,
                     8,
                     null,
-                    List.of("Orbit"),
+                    List.of("Tracker"),
                     "Sketch the lanes",
                     null,
                     null,

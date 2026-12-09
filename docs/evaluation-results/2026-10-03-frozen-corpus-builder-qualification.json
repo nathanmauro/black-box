@@ -1,7 +1,6 @@
 {
   "schema": "blackbox.frozen-corpus-builder-qualification/v1",
   "date": "2026-10-03",
-  "issue": "NAT-325",
   "scope": "Synthetic standalone SQLite snapshots through the builder and both existing adapters; no authentic history or model comparison.",
   "python": "3.9.6",
   "integrated_tests": 239,

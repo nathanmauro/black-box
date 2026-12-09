@@ -464,7 +464,7 @@ class SnapshotSafetyTests(Fixture):
 
 
 class ReviewRegressionTests(Fixture):
-    """Root-reproduced NAT-325 review findings: FIFO input, staging ownership, deadline, cleanup."""
+    """Regression cases for FIFO input, staging ownership, deadline, cleanup."""
 
     def test_fifo_or_symlink_exclusions_fail_fast_and_valid_exclusions_are_kept(self):
         fifo = self.root / "exclusions.fifo"

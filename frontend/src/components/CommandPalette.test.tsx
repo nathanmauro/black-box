@@ -22,7 +22,7 @@ vi.mock("../lib/api", async (importOriginal) => {
         source: "codex",
         clientSessionId: "client-1",
         title: "Focused session",
-        cwd: "/Users/nathan/Developer/proj/sba-agentic",
+        cwd: "/Users/sample/Developer/proj/sba-agentic",
         summary: null,
         startedAt: "2026-07-01T12:00:00Z",
         lastSeenAt: "2026-07-01T12:05:00Z",

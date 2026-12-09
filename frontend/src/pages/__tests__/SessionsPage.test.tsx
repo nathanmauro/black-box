@@ -41,7 +41,7 @@ const sessions: AgentSession[] = [
     source: "codex",
     clientSessionId: "client-1",
     title: "Focused session",
-    cwd: "/Users/nathan/Developer/proj/sba-agentic",
+    cwd: "/Users/sample/Developer/proj/sba-agentic",
     summary: "A concise summary.",
     startedAt: "2026-06-22T20:00:00Z",
     lastSeenAt: "2026-06-22T20:10:00Z",
@@ -51,8 +51,8 @@ const sessions: AgentSession[] = [
     id: "session-2",
     source: "claude",
     clientSessionId: "client-2",
-    title: "Cockpit cleanup",
-    cwd: "/Users/nathan/Developer/proj/cockpit",
+    title: "Catalog cleanup",
+    cwd: "/Users/sample/Developer/proj/catalog",
     summary: null,
     startedAt: "2026-06-22T19:00:00Z",
     lastSeenAt: "2026-06-22T19:20:00Z",
@@ -70,7 +70,7 @@ const events: AgentEvent[] = [
     role: "tool",
     toolName: "Read",
     toolInputJson:
-      '{"file_path":"/Users/nathan/Developer/proj/sba-agentic/src/hidden-tool-output.ts"}',
+      '{"file_path":"/Users/sample/Developer/proj/sba-agentic/src/hidden-tool-output.ts"}',
     toolOutputJson: '{"ok":true}',
     observedAt: "2026-06-22T20:03:00Z",
   },
@@ -261,7 +261,7 @@ describe("SessionsPage", () => {
     render(() => <SessionsPage />);
     await screen.findByRole("button", { name: "Subagent: session-1 child" });
     setRouteSessionId("session-2");
-    await screen.findByRole("heading", { name: "Cockpit cleanup" });
+    await screen.findByRole("heading", { name: "Catalog cleanup" });
     await screen.findByText("Reader session-2");
     expect(screen.queryByRole("navigation", { name: "Agent lineage" })).not.toBeInTheDocument();
     finishSecond(dag("session-2"));
@@ -538,7 +538,7 @@ describe("SessionsPage", () => {
     await screen.findByRole("heading", { name: "Loading linked session…" });
     expect(screen.queryByText("Reader for session-1")).not.toBeInTheDocument();
     resolveSecond(sessions[1]);
-    await screen.findByRole("heading", { name: "Cockpit cleanup" });
+    await screen.findByRole("heading", { name: "Catalog cleanup" });
     await screen.findByText("Reader for session-2");
     expect(humanOnly()).toBe(true);
     expect(navigate).not.toHaveBeenCalled();
@@ -582,7 +582,7 @@ describe("SessionsPage", () => {
     render(() => (
       <SessionsPage selectedSessionId="session-1" defaultToFirst onSelectSession={selected} />
     ));
-    await screen.findByRole("heading", { name: "Cockpit cleanup" });
+    await screen.findByRole("heading", { name: "Catalog cleanup" });
     expect(selected).toHaveBeenCalledWith("session-2");
     expect(
       screen.queryByText(
@@ -612,9 +612,9 @@ describe("SessionsPage", () => {
           project={
             scope === "project"
               ? {
-                  projectKey: "cockpit",
+                  projectKey: "catalog",
                   canonicalKey: human.cwd!,
-                  label: "Cockpit",
+                  label: "Catalog",
                   sessionCount: 1,
                   eventCount: 8,
                   savedMeldCount: 0,
@@ -623,7 +623,7 @@ describe("SessionsPage", () => {
           }
         />
       ));
-      await screen.findByRole("heading", { name: "Cockpit cleanup" });
+      await screen.findByRole("heading", { name: "Catalog cleanup" });
       expect(selected).not.toHaveBeenCalled();
     },
   );
@@ -678,13 +678,13 @@ describe("SessionsPage", () => {
     ));
     await screen.findByRole("heading", { name: "Focused session" });
     setHumanOnly(true);
-    await screen.findByRole("heading", { name: "Cockpit cleanup" });
+    await screen.findByRole("heading", { name: "Catalog cleanup" });
     expect(getSessions).toHaveBeenLastCalledWith(120, false, true);
     expect(document.querySelector(".session-list-pane")).not.toHaveTextContent("Focused session");
     setTarget("evt-tool");
     await screen.findByRole("heading", { name: "Focused session" });
     setTarget(undefined);
-    await screen.findByRole("heading", { name: "Cockpit cleanup" });
+    await screen.findByRole("heading", { name: "Catalog cleanup" });
     setHumanOnly(false);
     await screen.findByRole("heading", { name: "Focused session" });
     expect(getSessions).toHaveBeenLastCalledWith(120, false, false);
@@ -710,7 +710,7 @@ describe("SessionsPage", () => {
     ));
     await screen.findByRole("heading", { name: "Focused session" });
     setHumanOnly(true);
-    await screen.findByRole("heading", { name: "Cockpit cleanup" });
+    await screen.findByRole("heading", { name: "Catalog cleanup" });
     expect(getProjectSessions).toHaveBeenLastCalledWith("sba-key", 120, true);
     expect(getSessions).not.toHaveBeenCalled();
   });
@@ -756,9 +756,9 @@ describe("SessionsPage", () => {
     compact = true;
     listeners.forEach((listener) => listener());
     fireEvent.click(chooser);
-    fireEvent.input(screen.getByLabelText("Find sessions"), { target: { value: "Cockpit" } });
-    fireEvent.click(await within(list).findByRole("button", { name: /Cockpit cleanup/ }));
-    const nextHeading = await screen.findByRole("heading", { name: "Cockpit cleanup" });
+    fireEvent.input(screen.getByLabelText("Find sessions"), { target: { value: "Catalog" } });
+    fireEvent.click(await within(list).findByRole("button", { name: /Catalog cleanup/ }));
+    const nextHeading = await screen.findByRole("heading", { name: "Catalog cleanup" });
     await waitFor(() => expect(nextHeading).toHaveFocus());
     expect(list).not.toBeVisible();
     expect(selected()).toBe("session-2");
@@ -951,27 +951,27 @@ describe("SessionsPage", () => {
 
     const rail = document.querySelector(".session-list-pane") as HTMLElement;
     expect(await within(rail).findByText("Focused session")).toBeInTheDocument();
-    expect(within(rail).getByText("Cockpit cleanup")).toBeInTheDocument();
+    expect(within(rail).getByText("Catalog cleanup")).toBeInTheDocument();
     expect(rail.querySelector(".virtual-spacer")).not.toBeInTheDocument();
 
     fireEvent.input(screen.getByLabelText("Find sessions"), {
-      target: { value: "project:cockpit" },
+      target: { value: "project:catalog" },
     });
     await waitFor(() =>
       expect(within(rail).queryByText("Focused session")).not.toBeInTheDocument(),
     );
-    expect(within(rail).getByText("Cockpit cleanup")).toBeInTheDocument();
+    expect(within(rail).getByText("Catalog cleanup")).toBeInTheDocument();
 
     fireEvent.input(screen.getByLabelText("Find sessions"), {
       target: { value: "source:codex focused" },
     });
     await waitFor(() =>
-      expect(within(rail).queryByText("Cockpit cleanup")).not.toBeInTheDocument(),
+      expect(within(rail).queryByText("Catalog cleanup")).not.toBeInTheDocument(),
     );
     expect(within(rail).getByText("Focused session")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Clear session filters" }));
-    expect(await within(rail).findByText("Cockpit cleanup")).toBeInTheDocument();
+    expect(await within(rail).findByText("Catalog cleanup")).toBeInTheDocument();
   });
 
   it("applies negative source and project facets to the session rail", async () => {
@@ -979,19 +979,19 @@ describe("SessionsPage", () => {
 
     const rail = document.querySelector(".session-list-pane") as HTMLElement;
     expect(await within(rail).findByText("Focused session")).toBeInTheDocument();
-    expect(within(rail).getByText("Cockpit cleanup")).toBeInTheDocument();
+    expect(within(rail).getByText("Catalog cleanup")).toBeInTheDocument();
 
     fireEvent.input(screen.getByLabelText("Find sessions"), { target: { value: "-source:codex" } });
     await waitFor(() =>
       expect(within(rail).queryByText("Focused session")).not.toBeInTheDocument(),
     );
-    expect(within(rail).getByText("Cockpit cleanup")).toBeInTheDocument();
+    expect(within(rail).getByText("Catalog cleanup")).toBeInTheDocument();
 
     fireEvent.input(screen.getByLabelText("Find sessions"), {
-      target: { value: "NOT project:cockpit" },
+      target: { value: "NOT project:catalog" },
     });
     await waitFor(() =>
-      expect(within(rail).queryByText("Cockpit cleanup")).not.toBeInTheDocument(),
+      expect(within(rail).queryByText("Catalog cleanup")).not.toBeInTheDocument(),
     );
     expect(within(rail).getByText("Focused session")).toBeInTheDocument();
   });
@@ -1374,7 +1374,7 @@ describe("SessionsPage", () => {
       <SessionsPage
         project={{
           projectKey: "sba-key",
-          canonicalKey: "/Users/nathan/Developer/proj/sba-agentic",
+          canonicalKey: "/Users/sample/Developer/proj/sba-agentic",
           label: "~/Developer/proj/sba-agentic",
           sessionCount: 1,
           eventCount: 4,
@@ -1386,7 +1386,7 @@ describe("SessionsPage", () => {
 
     const rail = document.querySelector(".session-list-pane") as HTMLElement;
     expect(await within(rail).findByText("Focused session")).toBeInTheDocument();
-    expect(within(rail).queryByText("Cockpit cleanup")).not.toBeInTheDocument();
+    expect(within(rail).queryByText("Catalog cleanup")).not.toBeInTheDocument();
     expect(rail.querySelector(".session-group")).not.toBeInTheDocument();
     expect(getProjectSessions).toHaveBeenCalledWith("sba-key", 120, false);
     expect(createSessionsResource).not.toHaveBeenCalled();
@@ -1399,7 +1399,7 @@ describe("SessionsPage", () => {
       source: "codex",
       clientSessionId: "client-old",
       title: "Older exact session",
-      cwd: "/Users/nathan/Developer/proj/sba-agentic",
+      cwd: "/Users/sample/Developer/proj/sba-agentic",
       summary: "Loaded directly by id.",
       startedAt: "2026-05-01T20:00:00Z",
       lastSeenAt: "2026-05-01T20:10:00Z",
@@ -1499,7 +1499,7 @@ describe("SessionsPage", () => {
   it("clears previous project sessions while the next project is loading", async () => {
     const [project, setProject] = createSignal({
       projectKey: "project-a",
-      canonicalKey: "/Users/nathan/Developer/proj/sba-agentic",
+      canonicalKey: "/Users/sample/Developer/proj/sba-agentic",
       label: "~/Developer/proj/sba-agentic",
       sessionCount: 1,
       eventCount: 4,
@@ -1521,8 +1521,8 @@ describe("SessionsPage", () => {
 
     setProject({
       projectKey: "project-b",
-      canonicalKey: "/Users/nathan/Developer/proj/cockpit",
-      label: "~/Developer/proj/cockpit",
+      canonicalKey: "/Users/sample/Developer/proj/catalog",
+      label: "~/Developer/proj/catalog",
       sessionCount: 1,
       eventCount: 8,
       savedMeldCount: 0,
@@ -1543,7 +1543,7 @@ describe("SessionsPage", () => {
       <SessionsPage
         project={{
           projectKey: "sba-key",
-          canonicalKey: "/Users/nathan/Developer/proj/sba-agentic",
+          canonicalKey: "/Users/sample/Developer/proj/sba-agentic",
           label: "~/Developer/proj/sba-agentic",
           sessionCount: 2,
           eventCount: 12,
@@ -1556,7 +1556,7 @@ describe("SessionsPage", () => {
     const rail = document.querySelector(".session-list-pane") as HTMLElement;
     expect(await within(rail).findByText("Focused session")).toBeInTheDocument();
     await waitFor(() => expect(sourceFilter.matches).toHaveBeenCalledWith(sessions));
-    expect(within(rail).queryByText("Cockpit cleanup")).not.toBeInTheDocument();
+    expect(within(rail).queryByText("Catalog cleanup")).not.toBeInTheDocument();
   });
 
   it("falls back from a stale selected session to the first project-scoped session", async () => {
@@ -1565,7 +1565,7 @@ describe("SessionsPage", () => {
         selectedSessionId="session-2"
         project={{
           projectKey: "sba-key",
-          canonicalKey: "/Users/nathan/Developer/proj/sba-agentic",
+          canonicalKey: "/Users/sample/Developer/proj/sba-agentic",
           label: "~/Developer/proj/sba-agentic",
           sessionCount: 1,
           eventCount: 4,
@@ -1714,7 +1714,7 @@ describe("SessionsPage", () => {
 
     const rail = document.querySelector(".session-list-pane") as HTMLElement;
     expect(await within(rail).findByText("Focused session")).toBeInTheDocument();
-    expect(within(rail).getByText("Cockpit cleanup")).toBeInTheDocument();
+    expect(within(rail).getByText("Catalog cleanup")).toBeInTheDocument();
     expect(
       within(rail).queryByRole("button", { name: /subagent sessions/ }),
     ).not.toBeInTheDocument();
@@ -1731,11 +1731,11 @@ describe("SessionsPage", () => {
     ).toHaveAttribute("aria-expanded", "false");
     expect(getSessionChildCounts).toHaveBeenCalledWith(["session-1", "session-2"]);
     expect(getSessions).toHaveBeenCalledWith(120, false, false);
-    const cockpitRow = within(rail)
-      .getByText("Cockpit cleanup")
+    const catalogRow = within(rail)
+      .getByText("Catalog cleanup")
       .closest(".session-row-block") as HTMLElement;
     expect(
-      within(cockpitRow).queryByRole("button", { name: /subagent sessions/ }),
+      within(catalogRow).queryByRole("button", { name: /subagent sessions/ }),
     ).not.toBeInTheDocument();
     expect(getSessionLinks).not.toHaveBeenCalled();
   });

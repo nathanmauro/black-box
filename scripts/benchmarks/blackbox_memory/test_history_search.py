@@ -235,16 +235,16 @@ class DeliveryTests(CorpusFixture):
     def test_filename_and_identifier_queries_stay_whole(self):
         session, _ = self.session([
             item("ref-only", "Patched the writer.", ref="src/export/SummaryWriter.java"),
-            item("ident", "Tracked as NAT-315 in the plan."),
+            item("ident", "Tracked as TST-104 in the plan."),
             item("split", "NAT and 315 separately; SummaryWriter mentioned.")])
         by_file = decode(session.search("src/export/summarywriter.java"))
         self.assertEqual([r["id"] for r in by_file["results"]], ["ref-only"])
         self.assertEqual(by_file["results"][0]["match"]["fields"], ["source_ref"])
         self.assertIsNone(by_file["results"][0]["match"]["anchor"])
-        by_id = decode(session.search("nat-315"))
+        by_id = decode(session.search("tst-104"))
         self.assertEqual([r["id"] for r in by_id["results"]], ["ident"])
         anchor = by_id["results"][0]["match"]["anchor"]
-        self.assertEqual("Tracked as NAT-315 in the plan."[anchor[0]:anchor[1]], "NAT-315")
+        self.assertEqual("Tracked as TST-104 in the plan."[anchor[0]:anchor[1]], "TST-104")
 
     def test_casefold_expansion_keeps_original_offsets(self):
         text = "Die Straße führt nach İstanbul; ﬁnal ǅ check."
@@ -435,11 +435,11 @@ class CliJourneyTests(CorpusFixture):
         items = [item("h-1", "Resume: export writer still drops symlinked notes.", kind="handoff",
                       observed="2026-09-29T10:00:00.25Z"),
                  item("h-0", "Older handoff, superseded.", kind="handoff", observed="2026-09-29T10:00:00.2499Z"),
-                 item("e-1", "Failure in Straße fixture for NAT-315.", ref="src/export/SummaryWriter.java",
+                 item("e-1", "Failure in Straße fixture for TST-104.", ref="src/export/SummaryWriter.java",
                       observed="2026-09-29T09:00:00Z"),
-                 item("e-2", "Failure in Straße fixture for NAT-315.", session="s2", ref="transcript:s2#e-2",
+                 item("e-2", "Failure in Straße fixture for TST-104.", session="s2", ref="transcript:s2#e-2",
                       observed="2026-09-29T09:00:00Z")]
-        lines = [b'{"query": "SummaryWriter.java"}', b'{"query": "strasse nat-315"}', b'{"query": "strasse nat-315"}',
+        lines = [b'{"query": "SummaryWriter.java"}', b'{"query": "strasse tst-104"}', b'{"query": "strasse tst-104"}',
                  b'{"query": "missing-term"}', b"{bad json", b"x" * 5000, b'{"query": "seventh request"}',
                  b'{"query": "unread after close"}']
         bodies, accounting = self.check_stream(*self.serve(items, lines))
@@ -501,7 +501,7 @@ class CliJourneyTests(CorpusFixture):
 
 # Pinned from the pre-seam literal adapter (commit ab6084fc): every delivery byte and the host
 # accounting of seven scripted sessions. A backend seam change must not move this digest.
-GOLDEN_LITERAL_SHA256 = "5478ad77282bc68c205bcadbd11e10b45b0b9d1fc475ed92c0bf154bff6fe2ac"
+GOLDEN_LITERAL_SHA256 = "801432ea01c8efd0b778ea3434d520a94bba0209ffae17f563e5f5ca72c618fd"
 GOLDEN_LITERAL_BYTES = 101838
 GOLDEN_SCRIPTS = {
     "rich": [("q", "export SummaryWriter.java"), ("q", "STRASSE file"), ("q", "naïve İstanbul"),
@@ -518,7 +518,7 @@ GOLDEN_SCRIPTS = {
 
 
 def golden_items():
-    words = ["export", "SummaryWriter.java", "NAT-315", "Straße", "ﬁle", "İstanbul", "naïve", "naïve",
+    words = ["export", "SummaryWriter.java", "TST-104", "Straße", "ﬁle", "İstanbul", "naïve", "naïve",
              "50%_off", "snake_case_name", "cache-miss", "{brace}", "emoji 🙂 token", "retry budget"]
     items = []
     for n in range(48):

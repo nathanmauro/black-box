@@ -22,7 +22,7 @@ class FakeCanonicalApi:
     """In-process model of GET /api/search/compact?mode=canonical over stored event rows.
 
     Rows: dicts with id, session_id, client_session_id, cwd, text, tool_name, metadata_json and
-    observed_at (stored Instant text). Mirrors the NAT-320 contract closely enough to exercise the
+    observed_at (stored Instant text). Mirrors the compact-search contract closely enough to exercise the
     adapter: AND of case-sensitive literal terms over text/tool name/metadata JSON, inclusive cutoff,
     (observed, id) descending keyset pages, byte fitting that may return fewer than limit hits.
     `fault(page_number, status, page)` may rewrite any response for failure tests.

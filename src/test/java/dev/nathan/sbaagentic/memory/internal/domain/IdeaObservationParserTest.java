@@ -9,17 +9,17 @@ class IdeaObservationParserTest {
 
     static final String LANES_BOARD = """
             [Idea] A live lanes board: one lane per project, with items routed to their lane and cross-listed in others.
-            - origin: nathan-aside, 2026-09-28 ~15:20 ET, in the ~/bin session 6a060210. Verbatim: "I'm starting to visualize a live board with lanes for all my projects ...".
+            - origin: human-aside, 2030-01-15 12:00 UTC, in fixture session demo-01. Verbatim: "Show each demo project in a separate lane.".
             - What: a live board with one swimlane per project. Every incoming event ... is routed to its home lane.
             - Prior art:
-              - Constellate's idea sky ...
+              - Atlas's idea sky ...
             - legs: 8
-            - connects: Constellate/Orbit (NAT-196 In Review), Black Box project identity and routing, the Idea/Evidence kinds (which need primary and secondary lane fields)
-            - status: untouched. Nathan: "I'm just dumping it out.\"""";
+            - connects: Atlas/Tracker (TST-101 In Review), Black Box project identity and routing, the Idea/Evidence kinds (which need primary and secondary lane fields)
+            - status: untouched. Tester: "Draft for review.\"""";
 
     static final String EVIDENCE_KIND = """
             [Idea] Black Box Evidence capture kind.
-            - origin: nathan-aside, ... Verbatim: "maybe evidence should be captured too".
+            - origin: human-aside, ... Verbatim: "Keep a reference to the supporting evidence".
             - What: make Evidence a first-class capture kind next to the new Idea kind. ...
             - legs: 7
             - connects: Black Box Idea kind, human-turn-first, verification-before-completion habits
@@ -34,12 +34,12 @@ class IdeaObservationParserTest {
                         + "cross-listed in others.");
         assertThat(idea.oneLiner()).isEqualTo("a live board with one swimlane per project.");
         assertThat(idea.origin()).isEqualTo("human-aside");
-        assertThat(idea.quote()).isEqualTo("I'm starting to visualize a live board with lanes for all my projects ...");
+        assertThat(idea.quote()).isEqualTo("Show each demo project in a separate lane.");
         assertThat(idea.legs()).isEqualTo(8);
         assertThat(idea.status()).isEqualTo("untouched");
         assertThat(idea.connects())
                 .containsExactly(
-                        "Constellate/Orbit (NAT-196 In Review)",
+                        "Atlas/Tracker (TST-101 In Review)",
                         "Black Box project identity and routing",
                         "the Idea/Evidence kinds (which need primary and secondary lane fields)");
         assertThat(idea.warnings()).isEmpty();
@@ -52,7 +52,7 @@ class IdeaObservationParserTest {
         assertThat(idea.title()).isEqualTo("Black Box Evidence capture kind.");
         assertThat(idea.oneLiner()).isEqualTo("make Evidence a first-class capture kind next to the new Idea kind.");
         assertThat(idea.origin()).isEqualTo("human-aside");
-        assertThat(idea.quote()).isEqualTo("maybe evidence should be captured too");
+        assertThat(idea.quote()).isEqualTo("Keep a reference to the supporting evidence");
         assertThat(idea.legs()).isEqualTo(7);
         assertThat(idea.status()).isEqualTo("untouched");
         assertThat(idea.connects())

@@ -191,11 +191,11 @@ describe("interpretQuery", () => {
 
   it("notes project tokens stripped because a project is pinned", () => {
     const notes = interpretQuery("kind:Decision", {
-      strippedProjectTokens: ["project:cockpit"],
+      strippedProjectTokens: ["project:catalog"],
       pinnedProjectName: "sba-agentic",
     });
     expect(notes).toHaveLength(1);
-    expect(notes[0]).toMatchObject({ token: "project:cockpit", recovery: false });
+    expect(notes[0]).toMatchObject({ token: "project:catalog", recovery: false });
     expect(notes[0].text).toContain("pinned project sba-agentic");
   });
 

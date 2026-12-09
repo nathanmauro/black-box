@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Serve the history_search contract from a private canonical compact-search server (NAT-319).
+"""Serve the history_search contract from a private canonical compact-search server.
 
 Loads one hash-pinned frozen corpus, launches the explicitly supplied hash-pinned JAR inside a
 private temporary root (compact_server.PrivateCompactServer), proves stored-row fidelity, then runs

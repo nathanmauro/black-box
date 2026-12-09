@@ -24,7 +24,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * Throughput and edge-case stress for the redaction entry points, extending the NAT-388
+ * Throughput and edge-case stress for the redaction entry points, extending the
  * configured-secret masking. Synthetic values only; none has a real provider's shape.
  *
  * <p>Timing gates are deliberately loose (an order of magnitude under the measured rate) so they
@@ -50,7 +50,7 @@ class RedactionStressTest {
                 redactor::redactJsonForSummary);
     }
 
-    // ---------------------------------------------------------------- Base64 alignment (NAT-388)
+    // ---------------------------------------------------------------- Base64 alignment
 
     /** Every alignment a value can land on inside a longer Base64 stream, with bytes on both sides. */
     static Stream<Arguments> base64Displays() {

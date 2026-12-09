@@ -42,7 +42,7 @@ class HumanTurnsTest {
                 .isEmpty();
         assertThat(HumanTurns.extract(
                         "UserPromptSubmit",
-                        "<cross-session-message from-name=\"other\">\nNathan asked for this\n</cross-session-message>"))
+                        "<cross-session-message from-name=\"other\">\nA teammate asked for this\n</cross-session-message>"))
                 .isEmpty();
         assertThat(HumanTurns.extract(
                         "UserPromptSubmit", "<heartbeat>\n  <automation_id>nightly</automation_id>\n</heartbeat>"))

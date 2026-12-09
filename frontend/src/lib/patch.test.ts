@@ -3,7 +3,7 @@ import { parseApplyPatch, patchFileStubs } from "./patch";
 
 const UPDATE_PATCH = [
   "*** Begin Patch",
-  "*** Update File: /Users/nathan/Developer/proj/sba-agentic/README.md",
+  "*** Update File: /Users/sample/Developer/proj/sba-agentic/README.md",
   "@@",
   " intro line",
   "-old line",
@@ -34,7 +34,7 @@ describe("parseApplyPatch", () => {
     expect(files).toHaveLength(1);
     expect(files![0]).toMatchObject({
       op: "update",
-      path: "/Users/nathan/Developer/proj/sba-agentic/README.md",
+      path: "/Users/sample/Developer/proj/sba-agentic/README.md",
     });
     const kinds = files![0].hunks[0].lines.map((line) => `${line.kind}:${line.text}`);
     expect(kinds).toEqual(["context:intro line", "del:old line", "add:new line"]);
