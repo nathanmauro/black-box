@@ -169,11 +169,15 @@ class EventFacetCountsTest {
             seedUserPrompt(key, noisy, key + "-noise", "/fixture/" + key + "-noise", time);
         }
         var all = repository.facetCounts(null, false);
-        assertThat(all.fields().source()).extracting(EventFacetCounts.ValueCount::value).contains(noisy);
+        assertThat(all.fields().source())
+                .extracting(EventFacetCounts.ValueCount::value)
+                .contains(noisy);
         var meaningful = repository.facetCounts(null, true);
         var reference = repository.facetCounts("since:1970-01-01", true);
         assertThat(meaningful).isEqualTo(reference);
-        assertThat(meaningful.fields().source()).extracting(EventFacetCounts.ValueCount::value).doesNotContain(noisy);
+        assertThat(meaningful.fields().source())
+                .extracting(EventFacetCounts.ValueCount::value)
+                .doesNotContain(noisy);
     }
 
     @Test
@@ -237,6 +241,48 @@ class EventFacetCountsTest {
 
         assertThat(counts.total()).isEqualTo(1);
         assertThat(counts.fields().source()).containsExactly(new EventFacetCounts.ValueCount("codex-" + key, 1));
+    }
+
+    @Test
+    void twoIncludesKeepDatabaseTieOrderAcrossTheLimitAndDropOnlyTheirOwnField() {
+        String key = uniqueKey("rank");
+        String source = "main-" + key;
+        Instant time = Instant.parse("2026-07-01T12:00:00Z");
+        var tools = new java.util.ArrayList<String>();
+        for (int i = 0; i < 24; i++) {
+            String tool = "ascii-" + String.format("%02d", i);
+            tools.add(tool);
+            seed(key, source, key + "-" + i, "Observation", "/fixture/p/", tool, time);
+        }
+        // UTF-16 sorts the supplementary character first. SQLite BINARY puts the BMP label first.
+        String bmp = Character.toString(0xe000);
+        tools.add(bmp);
+        seed(key, source, key + "-bmp", "Observation", "/fixture/p", bmp, time);
+        seed(key, source, key + "-supp", "Observation", null, Character.toString(0x10000), time);
+        seed(key, source, key + "-null", "Observation", "/", null, time);
+        seed(key, source, key + "-excluded", "Observation", "/", "excluded", time);
+        seed(key, source, key + "-decision", "Decision", "/", "other", time);
+        seed(key, "other-" + key, key + "-other", "Observation", "/", "other", time);
+
+        var counts = repository.facetCounts("source:" + source + " kind:Observation -tool:excluded " + key, false);
+
+        assertThat(counts.total()).isEqualTo(27);
+        assertThat(counts.fields().tool())
+                .extracting(EventFacetCounts.ValueCount::value)
+                .containsExactlyElementsOf(tools);
+        assertThat(counts.fields().kind())
+                .containsExactly(
+                        new EventFacetCounts.ValueCount("Observation", 27),
+                        new EventFacetCounts.ValueCount("Decision", 1));
+        assertThat(counts.fields().source())
+                .containsExactly(
+                        new EventFacetCounts.ValueCount(source, 27),
+                        new EventFacetCounts.ValueCount("other-" + key, 1));
+        assertThat(counts.fields().project())
+                .containsExactly(
+                        new EventFacetCounts.ValueCount("/fixture/p", 25),
+                        new EventFacetCounts.ValueCount("/", 1),
+                        new EventFacetCounts.ValueCount("__no_project__", 1));
     }
 
     private void seed(

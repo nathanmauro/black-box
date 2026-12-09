@@ -177,7 +177,7 @@ public class FacetTupleProbe {
         return new Timed(ms, body, Map.copyOf(jdbc.buckets));
     }
 
-    private static Map<String, Double> stats(List<Double> times) {
+    static Map<String, Double> stats(List<Double> times) {
         Collections.sort(times);
 
         return Map.of(
@@ -187,7 +187,7 @@ public class FacetTupleProbe {
                 times.get((int) Math.ceil(times.size() * 0.95) - 1));
     }
 
-    private static Connection open(Path folder, boolean pg) throws Exception {
+    static Connection open(Path folder, boolean pg) throws Exception {
         if (!pg) {
             return DriverManager.getConnection(
                     "jdbc:sqlite:" + folder.resolve("fixture.db").toAbsolutePath());
@@ -218,7 +218,7 @@ public class FacetTupleProbe {
         return cx;
     }
 
-    private static AutoCloseable isolate(Connection cx, boolean pg) throws Exception {
+    static AutoCloseable isolate(Connection cx, boolean pg) throws Exception {
         if (!pg) {
             return () -> {};
         }
@@ -242,7 +242,11 @@ public class FacetTupleProbe {
         };
     }
 
-    private static void seed(Connection cx, boolean pg) throws Exception {
+    static void seed(Connection cx, boolean pg) throws Exception {
+        seed(cx, pg, false);
+    }
+
+    static void seed(Connection cx, boolean pg, boolean captureIndexes) throws Exception {
         try (Statement s = cx.createStatement()) {
             if (pg) {
                 s.execute("SET statement_timeout TO '15s'");
@@ -278,6 +282,12 @@ public class FacetTupleProbe {
                 s.execute("INSERT INTO event_fts(rowid,text) SELECT rowid,text FROM agent_events");
             }
             s.execute("CREATE INDEX fixture_session ON agent_events(session_id)");
+            if (captureIndexes) {
+                s.execute("CREATE INDEX fixture_source ON agent_events(source, event_type, observed_at DESC)");
+                s.execute("CREATE INDEX fixture_tool ON agent_events(tool_name, observed_at DESC)");
+                s.execute("CREATE INDEX fixture_type ON agent_events(event_type, observed_at DESC)");
+                s.execute("CREATE INDEX fixture_client_session ON agent_sessions(client_session_id)");
+            }
             s.execute("ANALYZE agent_events");
             s.execute("ANALYZE agent_sessions");
             cx.commit();
