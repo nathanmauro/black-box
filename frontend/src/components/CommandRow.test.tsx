@@ -23,6 +23,7 @@ function show(receipt?: Record<string, unknown>, fields: Partial<AgentEvent> = {
 
   return render(() => {
     const [expanded, setExpanded] = createSignal(false);
+
     return (
       <CommandRow
         row={{
@@ -31,6 +32,7 @@ function show(receipt?: Record<string, unknown>, fields: Partial<AgentEvent> = {
           command: "pwd",
           result,
           durationMs: null,
+          toolFailure: false,
         }}
         expanded={expanded()}
         onToggle={() => setExpanded((value) => !value)}
@@ -78,6 +80,7 @@ describe("command output receipts", () => {
   it("copies text-only sender receipts verbatim", async () => {
     const text = '"12345678901234567890"\r\n';
     const writeText = vi.fn().mockResolvedValue(undefined);
+
     vi.stubGlobal("navigator", { clipboard: { writeText } });
     show({ version: 1, outputBytes: 3072, truncated: true }, { toolOutputJson: null, text });
     fireEvent.click(screen.getByRole("button", { name: "pwd" }));

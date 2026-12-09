@@ -26,11 +26,13 @@ Overlapping commands each contribute their recorded duration to the sum.
 
 Turns and Commands recognize Bash, Shell, `exec_command`, `run_command`, `run_terminal_command`
 and `shell_command` captures. Turns keeps extra alias options and structured diagnostics
-available alongside the command. An identified tool call and its matching completion share
-one row. Open a command to see up to twelve final output
+available alongside the command. An identified tool call and its matching completion share one row.
+Open a command to see up to twelve final output
 lines and its recorded exit code. Expanded commands stay open across searches and live updates.
-**Copy command** keeps the captured shell text, including
-line breaks. For a complete recording, **Copy output** preserves the recorded output. When stdout
+When a tool reports a failure, its call ID can associate the failure with a single pending command.
+An ambiguous or unidentified failure gets its own row. If the recorder has no command text, the
+row shows the recorded failure and its available output. **Copy command** keeps the captured shell
+text, including line breaks. For a complete recording, **Copy output** preserves the recorded output. When stdout
 and stderr were captured separately, it copies their recorded JSON envelope.
 
 A compact command receipt shows the SHA-256 and byte count of the redacted JSON at capture.
