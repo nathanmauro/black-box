@@ -918,6 +918,14 @@ can see its pending changes. Each reader has an 8 MiB page-cache target, and the
 defaults to `synchronous=FULL`. Set `SBA_SQLITE_SYNCHRONOUS=NORMAL` to trade some durability for
 lower commit latency in WAL mode. A power loss or operating-system crash can then lose recent acknowledged writes.
 
+Read-only SQLite transactions have a two-second wall-clock budget beginning at the first
+physical reader checkout. SQLite checks it every 4,096 virtual-machine instructions. A query
+that crosses the budget stops, and the HTTP API returns 503 with error type
+`sqlite_read_timeout` and `Retry-After: 2`. The deadline applies to SQLite computation.
+Connection-pool acquisition and SQLite lock waits have separate timeouts. Writer transactions,
+startup migrations and PostgreSQL use their own timeout settings.
+
+
 ### Saved braid ownership upgrade
 
 Startup now upgrades saved-meld ownership on both database profiles to support explicitly unassigned

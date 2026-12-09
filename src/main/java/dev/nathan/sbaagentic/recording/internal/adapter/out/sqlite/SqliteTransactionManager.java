@@ -3,9 +3,14 @@ package dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Duration;
 import javax.sql.DataSource;
+import org.springframework.jdbc.datasource.JdbcTransactionObjectSupport;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionSystemException;
+import org.sqlite.ProgressHandler;
+import org.sqlite.SQLiteConnection;
 
 /**
  * Opens every read-write transaction with {@code BEGIN IMMEDIATE}, so it takes SQLite's single
@@ -32,6 +37,9 @@ import org.springframework.transaction.TransactionDefinition;
  */
 class SqliteTransactionManager extends JdbcTransactionManager {
 
+    private static final long READ_BUDGET_NANOS = Duration.ofSeconds(2).toNanos();
+    private static final int PROGRESS_INTERVAL = 4096;
+
     SqliteTransactionManager(DataSource dataSource) {
         super(dataSource);
     }
@@ -41,6 +49,15 @@ class SqliteTransactionManager extends JdbcTransactionManager {
             throws SQLException {
         super.prepareTransactionalConnection(con, definition);
         if (definition.isReadOnly()) {
+            SQLiteConnection sqlite = con.unwrap(SQLiteConnection.class);
+            long started = System.nanoTime();
+            ProgressHandler.setHandler(sqlite, PROGRESS_INTERVAL, new ProgressHandler() {
+                @Override
+                protected int progress() {
+
+                    return System.nanoTime() - started >= READ_BUDGET_NANOS ? 1 : 0;
+                }
+            });
 
             return;
         }
@@ -59,6 +76,34 @@ class SqliteTransactionManager extends JdbcTransactionManager {
                 }
                 throw busy;
             }
+        }
+    }
+
+    @Override
+    protected void doCleanupAfterCompletion(Object transaction) {
+        try {
+            JdbcTransactionObjectSupport tx = (JdbcTransactionObjectSupport) transaction;
+            if (tx.isReadOnly()) {
+                Connection pooled = tx.getConnectionHolder().getConnection();
+                clearReadDeadline(pooled);
+            }
+        } finally {
+            super.doCleanupAfterCompletion(transaction);
+        }
+    }
+
+    private static void clearReadDeadline(Connection pooled) {
+        try {
+            SQLiteConnection sqlite = pooled.unwrap(SQLiteConnection.class);
+            try {
+                ProgressHandler.clearHandler(sqlite);
+            } catch (SQLException failure) {
+                // A pooled physical connection must never carry a failed lease's deadline forward.
+                sqlite.close();
+                throw failure;
+            }
+        } catch (SQLException failure) {
+            throw new TransactionSystemException("Could not reset SQLite read deadline", failure);
         }
     }
 }

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.zaxxer.hikari.HikariDataSource;
 import java.sql.Connection;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -69,6 +70,61 @@ class SqliteReadPoolHttpTest {
         assertThat(jdbc.queryForObject(
                         "SELECT count(*) FROM sqlite_master WHERE name='rollback_marker'", Integer.class))
                 .isZero();
+    }
+
+    @Test
+    void slowSessionQueryReturnsRetryableErrorAndTheSameReaderIsReusable() throws Exception {
+        HikariDataSource pool = app.getBean("sqliteReader", HikariDataSource.class);
+        List<Connection> held = new ArrayList<>();
+        var event =
+                Map.of("source", "cli", "clientSessionId", "deadline", "eventType", "Observation", "text", "fixture");
+        assertThat(http.postForEntity("/api/events", event, String.class).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+        try {
+            while (held.size() < pool.getMaximumPoolSize() - 1) {
+                held.add(pool.getConnection());
+            }
+            // Replace only this disposable DB's session read with a deterministic, CPU-bound scan.
+            jdbc.execute("ALTER TABLE agent_sessions RENAME TO deadline_sessions");
+            try {
+                jdbc.execute("""
+                    CREATE VIEW agent_sessions AS
+                    SELECT s.* FROM deadline_sessions s WHERE (
+                        WITH RECURSIVE counts(n) AS (
+                            VALUES(0) UNION ALL SELECT n + 1 FROM counts WHERE n < 50000000
+                        ) SELECT max(n) FROM counts
+                    ) IS NOT NULL
+                    """);
+                long started = System.nanoTime();
+                var response = http.getForEntity("/api/sessions", String.class);
+                Duration elapsed = Duration.ofNanos(System.nanoTime() - started);
+                assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+                assertThat(response.getHeaders().getFirst("Retry-After")).isEqualTo("2");
+                assertThat(response.getBody()).contains("sqlite_read_timeout");
+                assertThat(elapsed).isBetween(Duration.ofMillis(1750), Duration.ofSeconds(6));
+            } finally {
+                jdbc.execute("DROP VIEW IF EXISTS agent_sessions");
+                jdbc.execute("ALTER TABLE deadline_sessions RENAME TO agent_sessions");
+            }
+            // Bypass transaction setup: an uncleared native handler would interrupt this next
+            // borrow after 4,096 VM instructions, even though it has no deadline of its own.
+            try (var raw = pool.getConnection();
+                    var statement = raw.createStatement();
+                    var result = statement.executeQuery("""
+                        WITH RECURSIVE counts(n) AS (
+                            VALUES(0) UNION ALL SELECT n + 1 FROM counts WHERE n < 10000
+                        ) SELECT max(n) FROM counts
+                        """)) {
+                assertThat(result.next()).isTrue();
+                assertThat(result.getInt(1)).isEqualTo(10000);
+            }
+            assertThat(http.getForEntity("/api/sessions", String.class).getStatusCode())
+                    .isEqualTo(HttpStatus.OK);
+        } finally {
+            for (Connection connection : held) {
+                connection.close();
+            }
+        }
     }
 
     @Test

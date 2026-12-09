@@ -20,6 +20,8 @@ import org.springframework.web.context.request.async.AsyncRequestNotUsableExcept
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import org.sqlite.SQLiteErrorCode;
+import org.sqlite.SQLiteException;
 
 /**
  * Turns every API failure into a small, typed JSON envelope instead of a raw stack trace. This
@@ -163,6 +165,16 @@ public class ApiExceptionHandler {
 
             return ResponseEntity.noContent().build();
         }
+        if (causedBySqliteInterrupt(ex)) {
+            log.warn("SQLite read exceeded its time budget");
+
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .header("Retry-After", "2")
+                    .body(ApiError.of(
+                            HttpStatus.SERVICE_UNAVAILABLE,
+                            "sqlite_read_timeout",
+                            "The database read exceeded its time budget."));
+        }
         // Deliberately generic: the detail is logged server-side, never returned to the caller.
         log.error("Unhandled API exception", ex);
 
@@ -171,6 +183,17 @@ public class ApiExceptionHandler {
                         HttpStatus.INTERNAL_SERVER_ERROR,
                         "internal_error",
                         "The recorder hit an unexpected error handling this request."));
+    }
+
+    private static boolean causedBySqliteInterrupt(Throwable ex) {
+        for (int depth = 0; ex != null && depth < MAX_CAUSE_DEPTH; depth++, ex = ex.getCause()) {
+            if (ex instanceof SQLiteException sqlite && sqlite.getResultCode() == SQLiteErrorCode.SQLITE_INTERRUPT) {
+
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
