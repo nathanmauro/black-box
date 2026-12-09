@@ -5,8 +5,8 @@ import dev.nathan.sbaagentic.memory.MemoryEmbeddingBackfillRequest;
 import dev.nathan.sbaagentic.memory.MemoryEmbeddingOperations;
 import dev.nathan.sbaagentic.memory.MemoryRecallOperations;
 import dev.nathan.sbaagentic.memory.MemorySearchOperations;
-import dev.nathan.sbaagentic.memory.RecallResult;
 import dev.nathan.sbaagentic.platform.CliCommands;
+import dev.nathan.sbaagentic.platform.internal.application.DoctorHealthService;
 import dev.nathan.sbaagentic.recording.EventIngestRequest;
 import dev.nathan.sbaagentic.recording.EventRecorder;
 import dev.nathan.sbaagentic.recording.RecordingCatalog;
@@ -21,7 +21,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
@@ -43,47 +42,8 @@ public class SbaCli implements ApplicationRunner {
     private final ObjectMapper objectMapper;
     private final MemoryRecallOperations memoryRecallOperations;
 
-    public SbaCli(
-            EventRecorder ingestService,
-            RecordingCatalog repository,
-            MemorySearchOperations searchService,
-            MemoryEmbeddingOperations memoryEmbeddingOperations,
-            SummaryOperations summaryService,
-            SummaryModelOperations localAiClient,
-            ObjectMapper objectMapper) {
-        this(
-                ingestService,
-                repository,
-                searchService,
-                memoryEmbeddingOperations,
-                summaryService,
-                localAiClient,
-                objectMapper,
-                new MemoryRecallOperations() {
-                    @Override
-                    public RecallResult recall(String scope, int withinHours, List<String> kinds, Integer limit) {
+    private final DoctorHealthService doctorHealth;
 
-                        return new RecallResult(
-                                scope == null ? "" : scope, withinHours, kinds, 0, List.of(), "lexical", false);
-                    }
-
-                    @Override
-                    public RecallResult recall(
-                            String scope,
-                            String project,
-                            String query,
-                            int withinHours,
-                            List<String> kinds,
-                            Integer limit,
-                            boolean includeSuperseded) {
-
-                        return new RecallResult(
-                                project == null ? "" : project, withinHours, kinds, 0, List.of(), "lexical", false);
-                    }
-                });
-    }
-
-    @Autowired
     public SbaCli(
             EventRecorder ingestService,
             RecordingCatalog repository,
@@ -92,7 +52,8 @@ public class SbaCli implements ApplicationRunner {
             SummaryOperations summaryService,
             SummaryModelOperations localAiClient,
             ObjectMapper objectMapper,
-            MemoryRecallOperations memoryRecallOperations) {
+            MemoryRecallOperations memoryRecallOperations,
+            DoctorHealthService doctorHealth) {
         this.ingestService = ingestService;
         this.repository = repository;
         this.searchService = searchService;
@@ -101,6 +62,7 @@ public class SbaCli implements ApplicationRunner {
         this.localAiClient = localAiClient;
         this.objectMapper = objectMapper;
         this.memoryRecallOperations = memoryRecallOperations;
+        this.doctorHealth = doctorHealth;
     }
 
     @Override
@@ -135,7 +97,8 @@ public class SbaCli implements ApplicationRunner {
         writeJson(Map.of(
                 "storage", repository.stats(),
                 "localAi", localAiClient.health(),
-                "elasticsearch", searchService.elasticHealth()));
+                "elasticsearch", searchService.elasticHealth(),
+                "health", doctorHealth.snapshot()));
     }
 
     private void sessions(ApplicationArguments args) throws IOException {
