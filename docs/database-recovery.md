@@ -404,3 +404,38 @@ That snapshot contained zero tombstones. A synthetic fixture covers deleted anch
 physical rowids. A future vertical split still needs a destination-side proof of exact original
 hook reconstruction or verbatim quarantine, coverage for the other canonical stores, and a
 rehearsal of the final delta and cutover interval.
+
+### Rehearse hook reconstruction from stored parts
+
+The bounded hook rehearsal writes a **private temporary candidate**, closes it, and verifies the
+persisted values against the closed original. Supply a scratch filesystem suitable for captured
+content via `TMPDIR`. The candidate file is private to the caller and the rehearsal removes it on
+normal completion. An existing closed candidate in the same scratch schema can be checked with
+`--candidate /path/to/candidate.db` in place of `--rehearse`. Both inputs in that mode are read-only.
+
+```bash
+python3 -B scripts/storage/verify_hook_projection.py --source /path/to/closed-original.db \
+  --rehearse --after-position 0 --limit 256
+```
+
+A scratch origin row binds the stream generation. Each hook record binds its position and event ID
+to the surrounding metadata, the remaining raw hook fields, explicit lifts and references to exact
+input/output aliases in a separate payload row. The reader rejects an ambiguous or overlapping
+reference. It reassembles the **whole metadata object**, compares its canonical SHA-256 with the
+original and checks the original input/output storage types and bytes. This preserves conflicts
+between outer metadata and nested fields, null, false, empty values, array order and original JSON
+number spellings. Object order, whitespace and equivalent string escapes are normalized.
+
+Malformed or duplicate-key JSON, non-object hooks and inputs above the 16 MiB parsing bound require
+a quarantine row carrying the exact original metadata bytes and storage type. The same event's input
+and output bytes must still be available. Absent hooks retain their original metadata, and deleted
+anchors retain their identity. The published command emits counts, generation agreement and pass/fail.
+Each run accepts at most 2,048 source positions. The candidate allocation is capped at 256 MiB, and
+an unreadable row or exhausted limit leaves the comparison incomplete.
+
+Four windows of 256 positions starting at successive quarters of the same closed snapshot verified
+1,001 reconstructed metadata objects and 23 originals without hooks. This sample contained zero
+quarantines. Synthetic fixtures cover ambiguous data, missing or swapped components, conflicting
+outer fields, Antigravity `result` and `error`, and Claude `duration_ms` and `prompt_id`. This
+schema is a scratch proof. A production projection needs its own persisted adapter, full-corpus
+comparison, final delta, and cutover rehearsal.
