@@ -11,6 +11,7 @@ import {
 } from "solid-js";
 import ProjectPicker from "../components/ProjectPicker";
 import { getProjects } from "../lib/api";
+import { lazyRoute } from "../lib/lazyRoute";
 import {
   findProjectByIdentifier,
   readRememberedProjectKey,
@@ -25,9 +26,12 @@ import {
   type StreamLayout,
   type WindowSpan,
 } from "../lib/projectWindows";
-import SessionsPage from "./SessionsPage";
+
 import SearchPage from "./SearchPage";
+import type { SessionsPageProps } from "./SessionsPage";
 import StreamPage from "./StreamPage";
+
+const SessionsPage = lazyRoute<SessionsPageProps>(() => import("./SessionsPage"));
 
 type ActivityMode = "stream" | "browse" | "ask";
 
