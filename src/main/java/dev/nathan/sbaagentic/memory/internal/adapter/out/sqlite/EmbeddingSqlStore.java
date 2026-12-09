@@ -77,7 +77,8 @@ public class EmbeddingSqlStore implements EmbeddingStore {
     @Override
     public boolean hasCurrentEmbedding(
             String targetKind, String targetId, String contentHash, String model, int dimensions) {
-        Long count = jdbcTemplate.queryForObject("""
+        Long count = jdbcTemplate.queryForObject(
+                """
                 SELECT COUNT(*)
                   FROM memory_embeddings
                  WHERE target_kind = ?
@@ -85,7 +86,8 @@ public class EmbeddingSqlStore implements EmbeddingStore {
                    AND content_hash = ?
                    AND model = ?
                    AND dimensions = ?
-                """, Long.class, targetKind, targetId, contentHash, model, dimensions);
+                   AND length(vector) = ?
+                """, Long.class, targetKind, targetId, contentHash, model, dimensions, (long) dimensions * Float.BYTES);
 
         return count != null && count > 0;
     }

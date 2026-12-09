@@ -6,7 +6,6 @@ import dev.nathan.sbaagentic.memory.internal.application.port.TextEmbedder;
 import dev.nathan.sbaagentic.memory.internal.domain.EmbeddableText;
 import dev.nathan.sbaagentic.memory.internal.domain.EmbeddingVector;
 import dev.nathan.sbaagentic.recording.AgentEvent;
-import dev.nathan.sbaagentic.recording.EventRecorded;
 import dev.nathan.sbaagentic.recording.EventTypes;
 import dev.nathan.sbaagentic.recording.SessionSummaryRecorded;
 import java.time.Instant;
@@ -37,16 +36,6 @@ public class EmbeddingIndexer {
 
     @EventListener
     @Order(30)
-    public void indexRecordedEvent(EventRecorded recorded) {
-        if (recorded == null || !embeddableEventType(recorded.event())) {
-
-            return;
-        }
-        indexEvent(recorded.event());
-    }
-
-    @EventListener
-    @Order(30)
     public void indexSessionSummary(SessionSummaryRecorded recorded) {
         if (recorded == null || recorded.session() == null) {
 
@@ -56,7 +45,7 @@ public class EmbeddingIndexer {
     }
 
     IndexOutcome indexEvent(AgentEvent event) {
-        if (!embeddableEventType(event)) {
+        if (event == null || !embeddableType(event.eventType())) {
 
             return IndexOutcome.SKIPPED;
         }
@@ -91,9 +80,25 @@ public class EmbeddingIndexer {
             var vector = automatic ? background.attempt(() -> embedIfAvailable(text)) : embedIfAvailable(text);
             if (vector.isEmpty()) {
 
-                return IndexOutcome.SKIPPED;
+                return automatic ? IndexOutcome.DEFERRED : IndexOutcome.SKIPPED;
             }
-            store.upsert(new StoredEmbedding(targetKind, targetId, vector.orElseThrow(), contentHash, Instant.now()));
+            EmbeddingVector received = vector.orElseThrow();
+            float[] values = received.values();
+            if (!embedder.model().equals(received.model()) || values.length != embedder.dimensions()) {
+                throw new IllegalStateException("Embedding provider returned an unexpected model or dimension");
+            }
+            for (float value : values) {
+                if (!Float.isFinite(value)) {
+                    throw new IllegalStateException("Embedding provider returned a nonfinite vector");
+                }
+            }
+            store.upsert(new StoredEmbedding(targetKind, targetId, received, contentHash, Instant.now()));
+
+            if (automatic
+                    && !store.hasCurrentEmbedding(
+                            targetKind, targetId, contentHash, embedder.model(), embedder.dimensions())) {
+                throw new IllegalStateException("Canonical embedding was not persisted");
+            }
 
             return IndexOutcome.EMBEDDED;
         } catch (Exception ex) {
@@ -125,13 +130,9 @@ public class EmbeddingIndexer {
 
     void shutdown() {}
 
-    private static boolean embeddableEventType(AgentEvent event) {
-        if (event == null) {
+    static boolean embeddableType(String eventType) {
 
-            return false;
-        }
-
-        return switch (EventTypes.normalize(event.eventType())) {
+        return switch (EventTypes.normalize(eventType)) {
             case "decision", "handoff", "observation", "idea", "evidence" -> true;
             default -> false;
         };
@@ -140,6 +141,7 @@ public class EmbeddingIndexer {
     enum IndexOutcome {
         EMBEDDED,
         SKIPPED,
+        DEFERRED,
         FAILED
     }
 }

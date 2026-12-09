@@ -44,7 +44,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
             "sba.summary.backend=local",
             "sba.elasticsearch.enabled=false",
             "sba.ask.embedding-enabled=false",
-            "sba.memory.embedding.enabled=false",
+            "sba.memory.embedding.enabled=true",
             "sba.judge.enabled=false"
         })
 @DisplayName("Recall quality benchmark: precision, MRR, NDCG, and latency over a synthetic corpus")
@@ -76,6 +76,11 @@ class RecallQualityBenchmarkTest {
         RecallBenchmarkHarness harness =
                 new RecallBenchmarkHarness(captures, recall, search, braids, melds, jdbc, embedder);
         Fixture fixture = harness.seed();
+        org.awaitility.Awaitility.await()
+                .atMost(java.time.Duration.ofSeconds(10))
+                .until(() -> jdbc.queryForObject(
+                                "SELECT count(*) FROM memory_embeddings WHERE target_kind='event'", Integer.class)
+                        == fixture.events());
         int iterations = Integer.getInteger("sba.bench.iterations", 3);
 
         Report report = harness.run(fixture, iterations);
