@@ -151,7 +151,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
         }
         List<Map<String, Object>> columns = jdbcTemplate.queryForList("PRAGMA table_info(agent_sessions)");
         if (columns.isEmpty()) {
-
             return;
         }
         boolean hasTitleRank =
@@ -179,7 +178,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
         }
         List<Map<String, Object>> eventColumns = jdbcTemplate.queryForList("PRAGMA table_info(agent_events)");
         if (eventColumns.isEmpty()) {
-
             return;
         }
         boolean hasHumanText = eventColumns.stream()
@@ -380,12 +378,10 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     private static String spawnedByFrom(EventIngestRequest request) {
         String type = EventTypes.normalize(request.eventType());
         if (!"subagentstart".equals(type) && !"subagentstop".equals(type)) {
-
             return null;
         }
         Object parent = request.metadata() == null ? null : request.metadata().get("parentClientSessionId");
         if (parent instanceof String value && !value.isBlank()) {
-
             return value.trim();
         }
 
@@ -453,7 +449,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
 
     public Optional<AgentSession> findSession(String source, String clientSessionId) {
         try {
-
             return Optional.ofNullable(jdbcTemplate.queryForObject("""
                 SELECT id, source, client_session_id, title, cwd, summary, started_at, last_seen_at, event_count, spawned_by,
                        first_human_turn
@@ -461,14 +456,12 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
                  WHERE source = ? AND client_session_id = ?
                 """, this::mapSession, source, clientSessionId));
         } catch (EmptyResultDataAccessException ex) {
-
             return Optional.empty();
         }
     }
 
     public Optional<AgentSession> findSessionById(String id) {
         try {
-
             return Optional.ofNullable(jdbcTemplate.queryForObject("""
                 SELECT id, source, client_session_id, title, cwd, summary, started_at, last_seen_at, event_count, spawned_by,
                        first_human_turn
@@ -476,7 +469,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
                  WHERE id = ?
                 """, this::mapSession, id));
         } catch (EmptyResultDataAccessException ex) {
-
             return Optional.empty();
         }
     }
@@ -484,7 +476,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     @Override
     public Map<String, SessionHeader> sessionHeaders(List<String> sessionIds) {
         if (sessionIds == null || sessionIds.isEmpty()) {
-
             return Map.of();
         }
         List<String> ids =
@@ -510,7 +501,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     @Transactional(readOnly = true)
     public Map<String, EventTextExcerpt> eventTextExcerpts(List<String> ids, int maxCodePoints) {
         if (ids.isEmpty()) {
-
             return Map.of();
         }
         if (ids.size() > 5 || maxCodePoints < 1 || maxCodePoints > 6001) {
@@ -546,7 +536,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
 
     private static String limitCodePoints(String value, int max) {
         if (value == null || value.length() <= max || value.codePointCount(0, value.length()) <= max) {
-
             return value;
         }
 
@@ -555,7 +544,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
 
     public Optional<AgentEvent> findEventById(String id) {
         try {
-
             return Optional.ofNullable(jdbcTemplate.queryForObject("""
                 SELECT id, session_id, source, client_session_id, turn_id, event_type, role, text,
                        tool_name, tool_input_json, tool_output_json, metadata_json, observed_at, human_text
@@ -563,7 +551,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
                  WHERE id = ?
                 """, this::mapEvent, id));
         } catch (EmptyResultDataAccessException ex) {
-
             return Optional.empty();
         }
     }
@@ -575,7 +562,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
 
     @Transactional(readOnly = true)
     public List<AgentSession> recentSessions(int limit) {
-
         return recentSessions(limit, false);
     }
 
@@ -609,7 +595,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     }
 
     public List<AgentSession> recentSessionsMissingSummary(int limit) {
-
         return jdbcTemplate.query(
                 """
                 SELECT id, source, client_session_id, title, cwd, summary, started_at, last_seen_at, event_count, spawned_by,
@@ -623,7 +608,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
 
     @Override
     public List<AgentEvent> eventsForSession(String sessionId, int limit, boolean humanOnly) {
-
         return jdbcTemplate.query(
                 """
                         SELECT id, session_id, source, client_session_id, turn_id, event_type, role, text,
@@ -645,7 +629,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     public Optional<TurnFollowup> turnFollowup(String eventId, int limit) {
         Optional<AgentEvent> anchor = findEventById(eventId);
         if (anchor.isEmpty()) {
-
             return Optional.empty();
         }
 
@@ -673,11 +656,9 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
         List<AgentEvent> events = new ArrayList<>();
         for (AgentEvent event : fetched) {
             if (event.humanText() != null) {
-
                 return Optional.of(new TurnFollowup(eventId, events, true));
             }
             if (events.size() == limit) {
-
                 return Optional.of(new TurnFollowup(eventId, events, false));
             }
             events.add(event);
@@ -690,7 +671,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     @Transactional(readOnly = true)
     public EventFeedResponse feedForSession(
             String sessionId, String query, String before, int limit, boolean humanOnly) {
-
         return feed(query, false, before, null, List.of(), limit, humanOnly, sessionId);
     }
 
@@ -732,7 +712,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
 
     @Override
     public List<AgentEvent> conversationEventsForSession(String sessionId) {
-
         return jdbcTemplate.query(
                 """
                 SELECT id, session_id, source, client_session_id, turn_id, event_type, role, text, observed_at
@@ -776,7 +755,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
             List<String> projectScopes,
             int limit,
             boolean humanOnly) {
-
         return feed(query, meaningfulOnly, before, since, projectScopes, limit, humanOnly, null);
     }
 
@@ -856,7 +834,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
             String query, boolean meaningfulOnly, List<String> projectScopes, boolean humanOnly) {
         EventQuery facets = EventQuery.parse(query);
         if (!facets.freeTerms().isEmpty() && !ftsIndex.ready()) {
-
             return EventFacetCounts.skipped("backfill");
         }
         try {
@@ -864,8 +841,10 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
             // group-bys plus the total can share one scan (the meaningful predicate makes each
             // scan ~250ms on the live corpus — paying it once instead of four times matters).
             // With includes set, drop-own-field makes the predicates genuinely differ per field.
+            if (!postgres && !humanOnly && (!meaningfulOnly || facets.includeAll()) && facets.matchesAllRows()) {
+                return wholeCorpusCounts();
+            }
             if (!hasCountedIncludes(facets)) {
-
                 return onePassCounts(facets, meaningfulOnly, humanOnly, projectScopes);
             }
             Long total = queryTotal(facets, meaningfulOnly, humanOnly, projectScopes);
@@ -903,11 +882,33 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     }
 
     private static boolean hasCountedIncludes(EventQuery facets) {
-
         return !facets.values(Field.SOURCE).isEmpty()
                 || !facets.values(Field.KIND).isEmpty()
                 || !facets.values(Field.TOOL).isEmpty()
                 || !facets.values(Field.PROJECT).isEmpty();
+    }
+
+    /** The existing source/kind, tool and session indexes cover a count of all events. */
+    private EventFacetCounts wholeCorpusCounts() {
+        String sql = """
+            WITH types AS MATERIALIZED (
+                SELECT source, event_type, COUNT(*) AS cnt FROM agent_events GROUP BY source, event_type
+            )
+            SELECT 'total' AS field, '' AS value, COALESCE(SUM(cnt), 0) AS cnt FROM types
+            UNION ALL
+            SELECT 'source', source, SUM(cnt) FROM types GROUP BY source
+            UNION ALL
+            SELECT 'kind', event_type, SUM(cnt) FROM types GROUP BY event_type
+            UNION ALL
+            SELECT 'tool', tool_name, COUNT(*) FROM agent_events WHERE tool_name IS NOT NULL GROUP BY tool_name
+            UNION ALL
+            SELECT 'project', %s, SUM(t.cnt)
+              FROM (SELECT session_id, COUNT(*) AS cnt FROM agent_events GROUP BY session_id) t
+              JOIN agent_sessions s ON s.id = t.session_id
+             GROUP BY 2
+            """.formatted(SESSION_CANONICAL_CWD_SQL);
+
+        return readFacetCounts(sql, List.of());
     }
 
     /**
@@ -943,6 +944,10 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
              GROUP BY 2
             """.formatted(matched, SESSION_CANONICAL_CWD_SQL);
 
+        return readFacetCounts(sql, args);
+    }
+
+    private EventFacetCounts readFacetCounts(String sql, List<Object> args) {
         long[] total = {0};
         Map<String, List<EventFacetCounts.ValueCount>> byField = new java.util.HashMap<>();
         jdbcTemplate.query(
@@ -972,7 +977,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     /** Count-desc / value-asc, capped — the same order and cap the SQL path applies. */
     private static List<EventFacetCounts.ValueCount> topValues(List<EventFacetCounts.ValueCount> values) {
         if (values == null) {
-
             return List.of();
         }
 
@@ -1051,7 +1055,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     }
 
     private EventFacetCounts.ValueCount mapValueCount(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {
-
         return new EventFacetCounts.ValueCount(rs.getString("value"), rs.getLong("cnt"));
     }
 
@@ -1255,7 +1258,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     }
 
     private List<DashboardStats.BreakdownCount> countBy(String sql, Object... args) {
-
         return jdbcTemplate.query(
                 sql,
                 (rs, rowNum) -> new DashboardStats.BreakdownCount(rs.getString("name"), rs.getLong("count")),
@@ -1263,7 +1265,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     }
 
     private List<DashboardStats.DailyCount> dailyCounts(String sql, Object... args) {
-
         return jdbcTemplate.query(
                 sql, (rs, rowNum) -> new DashboardStats.DailyCount(rs.getString("day"), rs.getLong("count")), args);
     }
@@ -1271,7 +1272,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     private void appendProjectGroup(
             StringBuilder sql, List<Object> args, List<String> projectGroups, List<String> projectScopes) {
         if (projectGroups.isEmpty()) {
-
             return;
         }
         List<String> scopes = projectScopes == null ? List.of() : projectScopes;
@@ -1291,7 +1291,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     private static void appendInList(
             StringBuilder sql, List<Object> args, String columnExpr, List<String> values, boolean negated) {
         if (values.isEmpty()) {
-
             return;
         }
         sql.append("   AND ")
@@ -1304,7 +1303,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
 
     private static void appendCwdLikes(StringBuilder sql, List<Object> args, List<String> values, boolean negated) {
         if (values.isEmpty()) {
-
             return;
         }
         if (negated) {
@@ -1325,7 +1323,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     }
 
     private AgentSession mapSession(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {
-
         return new AgentSession(
                 rs.getString("id"),
                 rs.getString("source"),
@@ -1385,7 +1382,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
 
     private static FeedCursor parseBefore(String before) {
         if (before == null || before.isBlank()) {
-
             return null;
         }
         String[] parts = before.split("\\|", 2);
@@ -1393,7 +1389,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
             throw new IllegalArgumentException("Invalid before cursor. Expected '<observedAt>|<id>'.");
         }
         try {
-
             return new FeedCursor(Instant.parse(parts[0]), parts[1]);
         } catch (DateTimeParseException ex) {
             throw new IllegalArgumentException("Invalid before cursor. Expected '<observedAt>|<id>'.", ex);
@@ -1402,11 +1397,9 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
 
     private static Instant parseSince(String since) {
         if (since == null || since.isBlank()) {
-
             return null;
         }
         try {
-
             return Instant.parse(since);
         } catch (DateTimeParseException ex) {
             throw new IllegalArgumentException("Invalid since timestamp.", ex);
@@ -1414,7 +1407,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     }
 
     private static String cursorFor(EventFeedItem item) {
-
         return item.observedAt() + "|" + item.id();
     }
 
@@ -1424,11 +1416,9 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
 
     private String toJson(Object value) {
         if (value == null) {
-
             return null;
         }
         try {
-
             return objectMapper.writeValueAsString(value);
         } catch (JsonProcessingException ex) {
             throw new IllegalArgumentException("Unable to serialize event payload", ex);
@@ -1437,14 +1427,11 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
 
     private Map<String, Object> fromJsonMap(String json) {
         if (json == null || json.isBlank()) {
-
             return Map.of();
         }
         try {
-
             return objectMapper.readValue(json, MAP_TYPE);
         } catch (JsonProcessingException ex) {
-
             return Map.of("unparsed", json);
         }
     }
@@ -1459,7 +1446,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
                 // Only the historical hook is re-read: lifted output must retain its stored precision.
                 metadata.put("rawHook", exactLegacyHookReader.readValue(json));
             } catch (JsonProcessingException ex) {
-
                 // Preserve the original parsed envelope if a legacy value exceeds the decimal reader's limits.
                 return metadata;
             }
@@ -1478,7 +1464,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     }
 
     private static String blankToNull(String value) {
-
         return value == null || value.isBlank() ? null : value;
     }
 }
