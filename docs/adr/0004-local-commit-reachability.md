@@ -29,9 +29,34 @@ Git support for those flags, a stable filesystem identity and a normal worktree 
 Shallow repositories, promisor or partial repositories, object alternates, grafts, indirect refs,
 missing objects, removed refs and target histories diverging from the baseline are ineligible.
 
-Any persisted resolution must compare-and-set the same open tentacle ID and version, and store
-the observed tip in the same database transaction. A repeated check can return that proof. A
-refresh, new row with the same key or change to the armed condition requires a fresh generation.
-An incoming receipt could wake a verifier, but only an independent Git observation establishes
-the local fact. The fixture exercises two temporary worktrees without reading a configured
-operator repository.
+The operator can enable two explicit HTTP actions through Spring configuration. The default
+keeps both routes and their proof table uninstalled on a fresh database. Use the stored
+broadcast project scope as the map key, including Spring's brackets around keys containing a
+slash. The worktree value is a path on the recorder host. For example:
+
+```yaml
+sba:
+  broadcasts:
+    local-ref:
+      enabled: true
+      repositories:
+        '[/projects/example]': /srv/repos/example
+```
+
+First create a tentacle through `POST /api/broadcasts` and keep its returned `id` and `updatedAt`.
+Send `POST /api/broadcasts/{id}/local-ref/arm` with `expectedUpdatedAt`, the exact `ref` and a full
+`sourceCommit`. The response includes `projectScope`, an opaque `repositoryId` and the pinned
+`baselineCommit`. A repeat returns the same arm.
+A second source or ref for the same version returns 409. Sensitive refs that the configured
+ingestion redactor would change are ineligible.
+
+Send `POST /api/broadcasts/{id}/local-ref/check` with just `expectedUpdatedAt`. An eligible tip
+that still excludes the source returns 200 with null `observedTip` and `resolvedAt`. Once the
+source is reachable, both fields identify the recorded proof. An unavailable repository or stale
+generation returns 409. Both actions inherit the configured API authentication and browser
+write protections. The proof response uses `Cache-Control: no-store`.
+
+The closure and proof commit together on SQLite and PostgreSQL. A repeat returns the original
+observed tip. A refreshed tentacle needs a new arm. Reopening a cleared key creates a new
+tentacle ID and leaves the earlier proof attached to its original row. Captures and background
+jobs never trigger checks. The fixtures use only temporary repositories.

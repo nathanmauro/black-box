@@ -432,6 +432,10 @@ mutable set per project of what every concurrent or newly started session there 
 now. Agents add one with a stable `key`, refresh it by setting the same key again, and clear it
 when the condition ends. Cleared rows stay as history.
 
+An operator can also arm an exact tentacle version with a pinned commit and a local branch ref.
+An explicit HTTP check closes that version when the registered repository proves reachability.
+See [local commit reachability](adr/0004-local-commit-reachability.md) for setup and receipt fields.
+
 | Kind        | Meaning                                                  | Default severity | Default TTL |
 | ----------- | -------------------------------------------------------- | ---------------- | ----------- |
 | `hazard`    | Active lock, dirty tree, live server, or warning         | `warn`           | 48 hours    |
