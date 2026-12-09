@@ -759,6 +759,19 @@ summary vectors are stored but not returned by recall, and the full event corpus
 semantically indexed. Elasticsearch is independent of memory embeddings. The floor is a dated
 measurement, not a universal relevance guarantee; remeasure when the model or corpus changes.
 
+### Conditional project graph and idea reads
+
+The default JSON representations of `GET /api/projects/{projectKey}/graph` and `GET /api/ideas`
+return weak entity tags. Other media types and explicit charsets use normal MVC negotiation.
+A client can send the previous tag in `If-None-Match` and receive HTTP 304 with an empty body.
+Authentication still applies to conditional requests.
+
+For file-backed SQLite, the server retains up to 128 serialized responses and 16 MiB across
+these routes. One read-only SQLite connection checks `PRAGMA data_version` in autocommit mode
+to detect changes committed by the server, CLI or another process. It holds no read transaction
+between checks. A commit during query execution prevents that result from entering the cache.
+With PostgreSQL or private in-memory SQLite, the server computes each response directly.
+
 ### Ask
 
 Ask is a separate retrieval path, and it is off under the shipped defaults. It requires

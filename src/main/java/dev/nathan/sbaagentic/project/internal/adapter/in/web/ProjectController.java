@@ -16,8 +16,8 @@ import dev.nathan.sbaagentic.project.ProjectOperations;
 import dev.nathan.sbaagentic.project.ProjectSavedMeld;
 import dev.nathan.sbaagentic.project.ProjectSummary;
 import dev.nathan.sbaagentic.project.ProjectTimelineResponse;
-import dev.nathan.sbaagentic.project.ProjectTrajectoryResponse;
 import dev.nathan.sbaagentic.project.internal.application.CodeNavigationException;
+import dev.nathan.sbaagentic.query.SnapshotCache;
 import dev.nathan.sbaagentic.recording.AgentSession;
 import java.util.List;
 import java.util.Set;
@@ -31,6 +31,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -44,16 +45,19 @@ public class ProjectController {
     private final ProjectMeldOperations projectMeldService;
     private final ProjectGraphOperations projectGraphService;
     private final CodeNavigationOperations codeNavigationService;
+    private final SnapshotCache snapshots;
 
     public ProjectController(
             ProjectOperations projectService,
             ProjectMeldOperations projectMeldService,
             ProjectGraphOperations projectGraphService,
-            CodeNavigationOperations codeNavigationService) {
+            CodeNavigationOperations codeNavigationService,
+            SnapshotCache snapshots) {
         this.projectService = projectService;
         this.projectMeldService = projectMeldService;
         this.projectGraphService = projectGraphService;
         this.codeNavigationService = codeNavigationService;
+        this.snapshots = snapshots;
     }
 
     @GetMapping("/projects")
@@ -112,9 +116,10 @@ public class ProjectController {
     }
 
     @GetMapping("/projects/{projectKey}/graph")
-    public ProjectTrajectoryResponse projectGraph(@PathVariable String projectKey) {
+    public ResponseEntity<?> projectGraph(
+            @PathVariable String projectKey, @RequestHeader(value = "Accept", required = false) String accept) {
 
-        return projectGraphService.graph(projectKey);
+        return snapshots.json(projectKey, accept, () -> projectGraphService.graph(projectKey));
     }
 
     @GetMapping("/projects/{projectKey}/melds")

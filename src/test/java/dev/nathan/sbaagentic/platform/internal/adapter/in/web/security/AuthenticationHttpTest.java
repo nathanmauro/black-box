@@ -60,6 +60,10 @@ class AuthenticationHttpTest {
                         .followRedirects(HttpClient.Redirect.NEVER)
                         .build()) {
             assertUnauthorized(send(agent, get("/api/status")));
+            var privateIdeas = send(agent, get("/api/ideas").header("Authorization", "Bearer " + TOKEN));
+            assertThat(privateIdeas.statusCode()).isEqualTo(200);
+            String privateTag = privateIdeas.headers().firstValue("ETag").orElseThrow();
+            assertUnauthorized(send(agent, get("/api/ideas").header("If-None-Match", privateTag)));
             assertUnauthorized(send(agent, get("/actuator/metrics")));
             assertUnauthorized(send(agent, get("/mcp")));
             assertUnauthorized(send(agent, postEvent("anonymous", null)));
