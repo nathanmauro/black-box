@@ -1,6 +1,7 @@
 package dev.nathan.sbaagentic.search;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -17,12 +18,94 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
 class ElasticIndexClientTest {
+    @Test
+    void concurrentFirstCapturesShareOneProbeAndEachWriteIsAcknowledged() throws Exception {
+        var heads = new AtomicInteger();
+        var writes = new AtomicInteger();
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            if ("HEAD".equals(exchange.getRequestMethod())) {
+                heads.incrementAndGet();
+            } else {
+                writes.incrementAndGet();
+                readBody(exchange);
+            }
+            exchange.sendResponseHeaders(200, -1);
+            exchange.close();
+        });
+        server.start();
+        try (var threads = Executors.newFixedThreadPool(8)) {
+            var client = client(server, true);
+            var start = new CyclicBarrier(8);
+            Callable<Boolean> task = () -> {
+                start.await(5, TimeUnit.SECONDS);
+
+                return client.index(session(), event());
+            };
+            for (var write : threads.invokeAll(java.util.Collections.nCopies(8, task))) {
+                assertThat(write.get()).isTrue();
+            }
+            assertThat(heads.get()).isOne();
+            assertThat(writes.get()).isEqualTo(8);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void captureTimeoutLeavesTheExplicitSearchTimeoutAndRecoveryIntact() throws Exception {
+        var slowWrites = new java.util.concurrent.atomic.AtomicBoolean(true);
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        try (var remote = Executors.newVirtualThreadPerTaskExecutor()) {
+            server.setExecutor(remote);
+            server.createContext("/", exchange -> {
+                if ("HEAD".equals(exchange.getRequestMethod())) {
+                    exchange.sendResponseHeaders(200, -1);
+                    exchange.close();
+
+                    return;
+                }
+                readBody(exchange);
+                boolean search = exchange.getRequestURI().getPath().endsWith("/_search");
+                if (search || slowWrites.get()) {
+                    try {
+                        Thread.sleep(300);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+                respondJson(exchange, search ? "{\"hits\":{\"hits\":[{\"_id\":\"test\",\"_source\":{}}]}}" : "{}");
+            });
+            server.start();
+            var settings = new ElasticsearchProperties();
+            settings.setEnabled(true);
+            settings.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
+            settings.setTimeout(Duration.ofSeconds(2));
+            settings.setCaptureTimeout(Duration.ofMillis(80));
+            var client = new ElasticIndexClient(settings);
+            assertThat(client.index(session(), event())).isFalse();
+            assertThat(client.search("fixture", 1)).hasSize(1);
+            slowWrites.set(false);
+            assertThat(client.index(session(), event())).isTrue();
+            settings.setTimeout(Duration.ofMillis(40));
+            assertThat(settings.getCaptureTimeout()).isEqualTo(Duration.ofMillis(40));
+            assertThatThrownBy(() -> settings.setCaptureTimeout(Duration.ZERO))
+                    .isInstanceOf(IllegalArgumentException.class);
+        } finally {
+            server.stop(0);
+        }
+    }
+
     @Test
     void failingIndexProbeDoesNotAttemptToCreateOrWriteTheIndex() throws Exception {
         var methods = new CopyOnWriteArrayList<String>();

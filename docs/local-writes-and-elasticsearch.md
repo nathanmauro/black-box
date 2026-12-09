@@ -2,6 +2,17 @@
 
 This project accepts captured agent events through HTTP, CLI, hooks, and MCP. The selected relational database is canonical (SQLite by default, or a separate PostgreSQL profile). When Elasticsearch is enabled, the ingest path also attempts to index each new event into Elasticsearch. Capture commits to the canonical database before indexing, so an Elasticsearch failure never rolls back or blocks a recorded event.
 
+Stream subscribers receive the canonical event before Elasticsearch indexing. A capture response
+that includes `indexed: true` confirms a successful Elasticsearch document PUT. A false value
+means capture returned without that confirmation. Concurrent first writes share one index probe.
+Only a confirmed 404 triggers index creation, and the next new event can retry after a failed probe.
+
+Automatic indexing uses `SBA_ELASTICSEARCH_CAPTURE_TIMEOUT` (default `250ms`) for each HTTP
+connect and read. A shorter general timeout of at least 1 ms also applies to captures.
+Once the index is ready, each capture sends one document PUT. A cold process first sends a HEAD
+and creates the index if it is missing. Explicit searches use `sba.elasticsearch.timeout`
+(default `5s`).
+
 ## Runtime setup
 
 [`compose.elasticsearch.yml`](../compose.elasticsearch.yml) runs a loopback-only Elasticsearch

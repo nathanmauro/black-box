@@ -6,11 +6,13 @@ import dev.nathan.sbaagentic.memory.internal.application.port.SearchIndex;
 import dev.nathan.sbaagentic.recording.AgentEvent;
 import dev.nathan.sbaagentic.recording.AgentSession;
 import dev.nathan.sbaagentic.recording.EventRecorded;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.MediaType;
@@ -37,15 +39,22 @@ public class ElasticIndexClient implements SearchIndex {
 
     private final ElasticsearchProperties properties;
     private final RestClient restClient;
-    private final AtomicBoolean indexReady = new AtomicBoolean();
+    private final RestClient captureClient;
+    private final AtomicReference<CompletableFuture<Boolean>> initialization = new AtomicReference<>();
 
     public ElasticIndexClient(ElasticsearchProperties properties) {
         this.properties = properties;
+        this.restClient = client(properties.getBaseUrl(), properties.getTimeout());
+        this.captureClient = client(properties.getBaseUrl(), properties.getCaptureTimeout());
+    }
+
+    private static RestClient client(String baseUrl, Duration timeout) {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
-        requestFactory.setConnectTimeout(this.properties.getTimeout());
-        requestFactory.setReadTimeout(this.properties.getTimeout());
-        this.restClient = RestClient.builder()
-                .baseUrl(this.properties.getBaseUrl())
+        requestFactory.setConnectTimeout(timeout);
+        requestFactory.setReadTimeout(timeout);
+
+        return RestClient.builder()
+                .baseUrl(baseUrl)
                 .requestFactory(requestFactory)
                 .build();
     }
@@ -55,16 +64,19 @@ public class ElasticIndexClient implements SearchIndex {
             return false;
         }
         try {
-            ensureIndex();
-            restClient
+            if (!ensureIndex()) {
+                return false;
+            }
+
+            return captureClient
                     .put()
                     .uri("/{index}/_doc/{id}", properties.getIndexName(), event.id())
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(document(session, event))
                     .retrieve()
-                    .toBodilessEntity();
-
-            return true;
+                    .toBodilessEntity()
+                    .getStatusCode()
+                    .is2xxSuccessful();
         } catch (RestClientException ex) {
             return false;
         }
@@ -352,19 +364,40 @@ public class ElasticIndexClient implements SearchIndex {
         return result;
     }
 
-    private void ensureIndex() {
-        if (indexReady.get()) {
-            return;
+    private boolean ensureIndex() {
+        var existing = initialization.get();
+        if (existing != null) {
+            return existing.join();
         }
+        var attempt = new CompletableFuture<Boolean>();
+        existing = initialization.compareAndExchange(null, attempt);
+        if (existing != null) {
+            return existing.join();
+        }
+        boolean ready = false;
         try {
-            restClient
+            ready = probeOrCreateIndex();
+
+            return ready;
+        } finally {
+            // Concurrent captures share one cold probe. A later capture can retry immediately
+            // after an outage without dropping an event behind an arbitrary cooldown.
+            attempt.complete(ready);
+            if (!ready) {
+                initialization.compareAndSet(attempt, null);
+            }
+        }
+    }
+
+    private boolean probeOrCreateIndex() {
+        try {
+            return captureClient
                     .head()
                     .uri("/{index}", properties.getIndexName())
                     .retrieve()
-                    .toBodilessEntity();
-            indexReady.set(true);
-
-            return;
+                    .toBodilessEntity()
+                    .getStatusCode()
+                    .is2xxSuccessful();
         } catch (HttpClientErrorException.NotFound missing) {
             // A timeout, outage or permissions error provides no evidence that the index is missing.
         }
@@ -385,14 +418,16 @@ public class ElasticIndexClient implements SearchIndex {
                                         "toolName", Map.of("type", "keyword"),
                                         "text", Map.of("type", "text"),
                                         "observedAt", Map.of("type", "date"))));
-        restClient
+
+        return captureClient
                 .put()
                 .uri("/{index}", properties.getIndexName())
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(indexDefinition)
                 .retrieve()
-                .toBodilessEntity();
-        indexReady.set(true);
+                .toBodilessEntity()
+                .getStatusCode()
+                .is2xxSuccessful();
     }
 
     private static Map<String, Object> document(AgentSession session, AgentEvent event) {
