@@ -15,6 +15,7 @@ import {
   untrack,
 } from "solid-js";
 import CommandRow from "../components/CommandRow";
+import CommandDurationDistribution from "../components/CommandDurationDistribution";
 import {
   commandTiming,
   formatCommandDuration,
@@ -1537,6 +1538,7 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                       </span>
                     </Show>
                   </div>
+                  <CommandDurationDistribution commands={commands()} />
                 </Show>
 
                 <Show when={transcriptStatusNote()}>
