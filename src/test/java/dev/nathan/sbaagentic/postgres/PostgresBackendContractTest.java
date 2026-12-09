@@ -132,6 +132,54 @@ class PostgresBackendContractTest {
     }
 
     @Test
+    void statusCountsCommittedSessionsAndTheirFirstEventsTogether() throws Exception {
+        String run = UUID.randomUUID().toString();
+        var initial = http.getForObject(base + "/api/status", JsonNode.class).path("storage");
+        long sessions = initial.path("sessions").asLong();
+        long events = initial.path("events").asLong();
+        var start = new CyclicBarrier(2);
+        int captures = 96;
+        int inconsistent = 0;
+        try (var workers = Executors.newSingleThreadExecutor()) {
+            var writer = workers.submit(() -> {
+                start.await(10, TimeUnit.SECONDS);
+                for (int i = 0; i < captures; i++) {
+                    post(
+                            "/api/events",
+                            Map.of(
+                                    "source",
+                                    "manual",
+                                    "clientSessionId",
+                                    run + i,
+                                    "eventType",
+                                    "Observation",
+                                    "text",
+                                    "Paired count fixture"));
+                }
+
+                return null;
+            });
+            start.await(10, TimeUnit.SECONDS);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+            do {
+                var snapshot =
+                        http.getForObject(base + "/api/status", JsonNode.class).path("storage");
+                if (snapshot.path("sessions").asLong() - sessions
+                        != snapshot.path("events").asLong() - events) {
+                    inconsistent++;
+                }
+            } while (!writer.isDone() && System.nanoTime() < deadline);
+            writer.get(30, TimeUnit.SECONDS);
+        }
+        var last = http.getForObject(base + "/api/status", JsonNode.class).path("storage");
+        assertThat(last.path("sessions").asLong() - sessions).isEqualTo(captures);
+        assertThat(last.path("events").asLong() - events).isEqualTo(captures);
+        assertThat(inconsistent)
+                .as("mixed snapshots during paired session and event commits")
+                .isZero();
+    }
+
+    @Test
     void reviewsTheObservedBroadcastWithoutLosingItsAgentAuthorship() {
         var body = Map.of(
                 "repo",
