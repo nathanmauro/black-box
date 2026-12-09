@@ -25,6 +25,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
 
 @SpringBootTest(
@@ -117,6 +118,7 @@ class ProjectContinuityTest {
     }
 
     @Test
+    @DirtiesContext // The offline provider opens the automatic indexing circuit in this recorder.
     void explicitQueryUsesLiteralLikeCharactersAndDoesNotMatchDirectory() {
         embedder.available = false;
         String literal = decision("/fixture/percent", "Keep 100%_literal", null).eventId();
@@ -203,8 +205,8 @@ class ProjectContinuityTest {
     @Test
     void failedEventInsertRollsBackReservedRelationAndSession() {
         String target = decision("/fixture/rollback", "Target", null).eventId();
-        jdbc.execute(
-                "CREATE TRIGGER reject_replacement BEFORE INSERT ON agent_events WHEN new.client_session_id = 'rollback-replacement' BEGIN SELECT RAISE(FAIL, 'fixture rejected'); END");
+        jdbc.execute("CREATE TRIGGER reject_replacement BEFORE INSERT ON agent_events WHEN new.client_session_id ="
+                + " 'rollback-replacement' BEGIN SELECT RAISE(FAIL, 'fixture rejected'); END");
         try {
             assertThatThrownBy(() -> captures.captureDecision(
                             request("rollback-replacement", "/fixture/rollback", "Will fail", target)))
