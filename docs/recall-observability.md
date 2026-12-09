@@ -3,8 +3,10 @@
 > **Audience:** operators and contributors. This describes shipped logging and metrics; nothing here
 > needs to be configured to use recall.
 
-Black Box emits one privacy-limited `blackbox.recall.completed` JSON log record for each
-`ContextService.recall` invocation. Micrometer records bounded process-local counters and timers.
+Micrometer counts and times every `ContextService.recall` invocation. Black Box also emits a
+privacy-limited `blackbox.recall.completed` JSON record. Successful routine HTTP sidebar refreshes
+with an empty query contribute only to the metrics. Typed queries, failures, explicit audit and
+test requests, and calls from other clients retain their completion records.
 These signals begin when this version is activated; stored session/event totals cannot reconstruct
 historical recall usage. Previous hook fire logs may provide partial evidence, but they are not
 complete server invocation counts and contain private data. Do not ingest those raw logs.
@@ -93,27 +95,27 @@ only the fields below, and drop original message/file-path fields. Do not forwar
 keys or the surrounding source log line. Reuse the existing log ingestion path once; do not ingest
 these completions both as raw logs and as separately synthesized request events.
 
-| Fields | Meaning / allowed values |
-| --- | --- |
-| `event`, `schema_version` | `blackbox.recall.completed`, integer `1` |
-| `occurred_at`, `request_id` | UTC ISO completion timestamp; server-generated UUID |
-| `transport` | `http`, `mcp`, `internal` |
-| `client`, `purpose`, `project` | Bounded declarations described above |
-| `scope_category` | `blank`, `path_or_id`, `topic`; no raw scope |
-| `outcome`, `mode` | `success`/`error`; `lexical`/`hybrid` |
-| `duration_ms` | Core service elapsed time, excluding telemetry emission, HTTP overhead, MCP text clamp, and serialization |
-| `lexical_duration_ms`, `lexical_candidates` | Lexical repository duration and number of candidates (at most 50) |
-| `semantic_attempted`, `semantic_completed`, `semantic_contributed` | Boolean states described above |
-| `fallback_reason` | `none`, `blank_scope`, `path_or_id_scope`, `embedding_unavailable`, `embedding_error`, `candidates_error`, `vector_error` |
-| `embedding_probe_outcome` | `skipped`, `success`, `unavailable`, `error` |
-| `embedding_outcome`, `vector_outcome`, `vector_fetch_outcome` | `skipped`, `success`, `error` |
-| `embedding_probe_duration_ms`, `embedding_duration_ms`, `vector_duration_ms`, `vector_fetch_duration_ms` | Nonnegative stage elapsed milliseconds. Vector duration includes semantic admission. Zero is usual for skipped stages. |
-| `semantic_candidates` | Eligible event metadata pool before scope/vector filtering, not the count returned by KNN |
-| `gate_admitted`, `gate_rejected` | KNN candidates admitted/rejected by score; their sum is the KNN result size after a successful scan |
-| `semantic_hits`, `semantic_returned` | Resolvable admitted hits entering fusion, and their overlap with the final service page |
-| `relevance_floor` | Configured score floor (default 0.61); values <=0 disable it; nonfinite values serialize as null |
-| `result_count`, `result_scope`, `no_results` | Final service page count; fixed `service`; true only for a successful empty result |
-| `error_category` | `none`, `recall_error`; no error text or class name |
+| Fields                                                                                                   | Meaning / allowed values                                                                                                  |
+| -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `event`, `schema_version`                                                                                | `blackbox.recall.completed`, integer `1`                                                                                  |
+| `occurred_at`, `request_id`                                                                              | UTC ISO completion timestamp; server-generated UUID                                                                       |
+| `transport`                                                                                              | `http`, `mcp`, `internal`                                                                                                 |
+| `client`, `purpose`, `project`                                                                           | Bounded declarations described above                                                                                      |
+| `scope_category`                                                                                         | `blank`, `path_or_id`, `topic`; no raw scope                                                                              |
+| `outcome`, `mode`                                                                                        | `success`/`error`; `lexical`/`hybrid`                                                                                     |
+| `duration_ms`                                                                                            | Core service elapsed time, excluding telemetry emission, HTTP overhead, MCP text clamp, and serialization                 |
+| `lexical_duration_ms`, `lexical_candidates`                                                              | Lexical repository duration and number of candidates (at most 50)                                                         |
+| `semantic_attempted`, `semantic_completed`, `semantic_contributed`                                       | Boolean states described above                                                                                            |
+| `fallback_reason`                                                                                        | `none`, `blank_scope`, `path_or_id_scope`, `embedding_unavailable`, `embedding_error`, `candidates_error`, `vector_error` |
+| `embedding_probe_outcome`                                                                                | `skipped`, `success`, `unavailable`, `error`                                                                              |
+| `embedding_outcome`, `vector_outcome`, `vector_fetch_outcome`                                            | `skipped`, `success`, `error`                                                                                             |
+| `embedding_probe_duration_ms`, `embedding_duration_ms`, `vector_duration_ms`, `vector_fetch_duration_ms` | Nonnegative stage elapsed milliseconds. Vector duration includes semantic admission. Zero is usual for skipped stages.    |
+| `semantic_candidates`                                                                                    | Eligible event metadata pool before scope/vector filtering, not the count returned by KNN                                 |
+| `gate_admitted`, `gate_rejected`                                                                         | KNN candidates admitted/rejected by score; their sum is the KNN result size after a successful scan                       |
+| `semantic_hits`, `semantic_returned`                                                                     | Resolvable admitted hits entering fusion, and their overlap with the final service page                                   |
+| `relevance_floor`                                                                                        | Configured score floor (default 0.61); values <=0 disable it; nonfinite values serialize as null                          |
+| `result_count`, `result_scope`, `no_results`                                                             | Final service page count; fixed `service`; true only for a successful empty result                                        |
+| `error_category`                                                                                         | `none`, `recall_error`; no error text or class name                                                                       |
 
 `result_count` and `semantic_returned` are measured before the MCP text-budget clamp. The wire result
 may contain fewer items and set `truncated=true`. Durations use a monotonic clock; timestamps use UTC
@@ -125,14 +127,14 @@ process, so count completion records rather than generic access logs to avoid do
 Actuator's existing `/actuator/metrics` surface exposes these process-local instruments without
 adding an exporter or changing security settings:
 
-| Instrument | Tags / interpretation |
-| --- | --- |
-| `blackbox.recall.requests` | Counter by `transport`, `client`, `purpose`, `mode`, `outcome` |
-| `blackbox.recall.duration` | Timer with the same tags; core elapsed seconds in Micrometer |
-| `blackbox.recall.results` | Result-count distribution by `mode`, successful service results only |
-| `blackbox.recall.empty` | Successful empty-result counter by `mode` |
-| `blackbox.recall.semantic` | One count per call, `outcome=contributed`, `completed_empty`, or its fallback reason (`none` if recall failed before the semantic branch) |
-| `blackbox.recall.gate.candidates` | Candidate counter, `disposition=admitted` or `rejected` |
+| Instrument                        | Tags / interpretation                                                                                                                     |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `blackbox.recall.requests`        | Counter by `transport`, `client`, `purpose`, `mode`, `outcome`                                                                            |
+| `blackbox.recall.duration`        | Timer with the same tags; core elapsed seconds in Micrometer                                                                              |
+| `blackbox.recall.results`         | Result-count distribution by `mode`, successful service results only                                                                      |
+| `blackbox.recall.empty`           | Successful empty-result counter by `mode`                                                                                                 |
+| `blackbox.recall.semantic`        | One count per call, `outcome=contributed`, `completed_empty`, or its fallback reason (`none` if recall failed before the semantic branch) |
+| `blackbox.recall.gate.candidates` | Candidate counter, `disposition=admitted` or `rejected`                                                                                   |
 
 Request IDs, project aliases, paths, queries, timestamps, and error strings are never metric labels.
 Counters reset on restart. The log's time-bucketed event count gives an observed invocation rate
