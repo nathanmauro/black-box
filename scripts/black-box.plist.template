@@ -1,3 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
 <!--
   Black Box launchd template.
 
@@ -19,6 +20,9 @@
     <string>-jar</string>
     <string>@JAR_PATH@</string>
   </array>
+
+  <key>WorkingDirectory</key>
+  <string>@WORKING_DIRECTORY@</string>
 
   <key>RunAtLoad</key>
   <true/>

@@ -82,8 +82,9 @@ can discover a new bundle.
 
 The deployment script updates an **existing healthy installation**. For initial setup, render and install
 [`scripts/black-box.plist.template`](../scripts/black-box.plist.template) with the actual Java,
-JAR, database, log, and service-label settings, build the initial JAR while no service uses it,
-bootstrap the service, and verify `/api/status`. For subsequent updates, use:
+JAR, database, log, service-label and working-directory settings. Use the canonical absolute
+checkout path for `@WORKING_DIRECTORY@` when rebuilding in place. Build the initial JAR while no
+service uses it, bootstrap the service, and verify `/api/status`. For subsequent updates, use:
 
 ```bash
 ./scripts/deploy-local.sh
