@@ -2,6 +2,7 @@ package dev.nathan.sbaagentic.recording;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.nathan.sbaagentic.TemporarySqliteDatabase;
 import dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite.EventFtsIndex;
 import dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite.RecordingSqlStore;
 import java.time.Instant;
@@ -10,6 +11,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ContextConfiguration;
 
 /**
  * Pins the query-scoped facet-counts contract (spec §6.5, D10): totals under the full predicate,
@@ -17,11 +19,11 @@ import org.springframework.boot.test.context.SpringBootTest;
  * {@code is:all}-beats-{@code meaningful} precedence, and the degraded envelope while free text
  * cannot be counted through FTS.
  */
+@ContextConfiguration(initializers = TemporarySqliteDatabase.class)
 @SpringBootTest(
         properties = {
             // A temp file DB takes the production WAL + busy_timeout path; cache=shared
             // memory throws SQLITE_LOCKED on writer collisions, ignoring busy_timeout.
-            "spring.datasource.url=jdbc:sqlite:${java.io.tmpdir}/bb-event-facet-counts-test-${random.uuid}.db",
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
             "sba.elasticsearch.enabled=false",

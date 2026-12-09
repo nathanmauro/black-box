@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zaxxer.hikari.HikariDataSource;
+import dev.nathan.sbaagentic.TemporarySqliteDatabase;
 import dev.nathan.sbaagentic.project.ProjectKey;
 import dev.nathan.sbaagentic.query.internal.adapter.out.sqlite.SqliteReadEpoch;
 import java.io.ByteArrayInputStream;
@@ -25,11 +26,13 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ContextConfiguration;
 
+@ContextConfiguration(initializers = TemporarySqliteDatabase.class)
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
-            "spring.datasource.url=jdbc:sqlite:${java.io.tmpdir}/black-box-snapshot-${random.uuid}.db",
+
             "spring.datasource.hikari.connection-timeout=1000",
             "sba.memory.embedding.enabled=false",
             "sba.elasticsearch.enabled=false",

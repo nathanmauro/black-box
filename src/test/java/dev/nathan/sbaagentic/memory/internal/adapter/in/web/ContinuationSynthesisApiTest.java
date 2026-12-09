@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.nathan.sbaagentic.TemporarySqliteDatabase;
 import dev.nathan.sbaagentic.memory.internal.domain.ContinuationSynthesisPrompt;
 import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
@@ -15,14 +16,15 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 /** Synthesis enabled against a loopback fake model: one call per POST, whole-reply validation, fixed reasons. */
+@ContextConfiguration(initializers = TemporarySqliteDatabase.class)
 @SpringBootTest(
         properties = {
-            "spring.datasource.url=jdbc:sqlite:${java.io.tmpdir}/bb-continuation-synthesis-on-${random.uuid}.db",
             "sba.continuation.synthesis.enabled=true",
             "sba.local-ai.enabled=true",
             "sba.local-ai.timeout=1s",

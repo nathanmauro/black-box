@@ -3,6 +3,7 @@ package dev.nathan.sbaagentic.recording;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import dev.nathan.sbaagentic.TemporarySqliteDatabase;
 import dev.nathan.sbaagentic.memory.MemoryEventReader;
 import dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite.RecordingSqlStore;
 import java.time.Duration;
@@ -13,14 +14,15 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ContextConfiguration;
 
+@ContextConfiguration(initializers = TemporarySqliteDatabase.class)
 @SpringBootTest(
         properties = {
             // A real temp *file* DB, not cache=shared memory: shared-cache table locks ignore
             // busy_timeout and throw SQLITE_LOCKED the instant an async summary/link listener
             // collides with an ingest UPSERT. A file DB takes the production WAL + busy_timeout
             // path, so contention waits instead of erroring. ${random.uuid} keeps runs fresh.
-            "spring.datasource.url=jdbc:sqlite:${java.io.tmpdir}/bb-event-ingest-test-${random.uuid}.db",
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
             "sba.elasticsearch.enabled=false",
