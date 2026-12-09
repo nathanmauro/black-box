@@ -7,6 +7,7 @@ export type SessionCommand = {
   source: AgentEvent;
   command: string;
   result: AgentEvent | null;
+  durationMs: number | null;
 };
 const shellTools = new Set(["bash", "shell", "exec_command", "run_command", "shell_command"]);
 
@@ -29,6 +30,7 @@ export function sessionCommands(events: AgentEvent[]): SessionCommand[] {
     const pre = kind === "pretooluse";
     const meta =
       typeof event.metadata === "string" ? parseJsonObject(event.metadata) : event.metadata;
+    const durationMs = kind === "posttooluse" ? recordedDuration(meta) : null;
     const call =
       meta && typeof meta === "object" && "tool_use_id" in meta ? meta.tool_use_id : null;
     const key =
@@ -37,6 +39,7 @@ export function sessionCommands(events: AgentEvent[]): SessionCommand[] {
 
     if (before && kind === "posttooluse" && (!command || before.command === command)) {
       before.result = event;
+      before.durationMs = durationMs;
       pending.delete(key);
       continue;
     }
@@ -45,7 +48,7 @@ export function sessionCommands(events: AgentEvent[]): SessionCommand[] {
       continue;
     }
 
-    const row = { id: event.id, source: event, command, result: pre ? null : event };
+    const row = { id: event.id, source: event, command, result: pre ? null : event, durationMs };
 
     rows.push(row);
 
@@ -55,6 +58,42 @@ export function sessionCommands(events: AgentEvent[]): SessionCommand[] {
   }
 
   return rows;
+}
+
+// The recorder lifts this completion field before discarding the raw hook envelope.
+function recordedDuration(metadata: unknown): number | null {
+  if (!metadata || typeof metadata !== "object" || !("duration_ms" in metadata)) return null;
+  const value = metadata.duration_ms;
+  if (
+    typeof value !== "number" &&
+    (typeof value !== "string" || !/^\d+(?:\.\d+)?$/u.test(value.trim()))
+  )
+    return null;
+  const duration = Number(value);
+  if (!Number.isFinite(duration) || duration < 0 || duration > Number.MAX_SAFE_INTEGER) return null;
+  // A tiny decimal string may underflow during conversion. Only an explicit zero is a zero time.
+  if (duration === 0 && typeof value === "string" && /[1-9]/u.test(value)) return null;
+  return duration;
+}
+
+export function commandTiming(commands: SessionCommand[]) {
+  let totalMs = 0;
+  let timed = 0;
+  for (const row of commands) {
+    if (row.durationMs === null) continue;
+    totalMs += row.durationMs;
+    timed++;
+  }
+  return { timed, totalMs };
+}
+
+const durationNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+export function formatCommandDuration(ms: number) {
+  if (ms > 0 && ms < 1) return "<1 ms";
+  if (ms < 1000) return durationNumber.format(ms) + " ms";
+  if (ms < 60_000) return durationNumber.format(ms / 1000) + " s";
+  if (ms < 3_600_000) return durationNumber.format(ms / 60_000) + " min";
+  return durationNumber.format(ms / 3_600_000) + " h";
 }
 
 export function commandReceipt(event: AgentEvent | null) {

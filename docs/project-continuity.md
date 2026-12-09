@@ -17,7 +17,10 @@ outline render a window of a long session. Focus the outline and use the arrow k
 to select a turn, then press Enter to read it. In **Find in session**, Enter and Shift+Enter
 select the next and previous match. Clearing the search restores your place in the loaded history.
 
-Switch to **Commands** to see shell executions on the loaded pages. An identified tool call
+Switch to **Commands** to see shell executions on the loaded pages. The timing summary adds the
+recorded `duration_ms` from tool completions in the current list. Search narrows the total to
+matching commands. The coverage count includes explicit zeroes and excludes missing durations.
+Overlapping commands each contribute their recorded duration to the sum. An identified tool call
 and its matching completion share one row. Open a command to see up to twelve final output
 lines and its recorded exit code. Expanded commands stay open across searches and live updates.
 **Copy command** keeps the captured shell text, including

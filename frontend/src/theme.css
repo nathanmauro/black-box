@@ -1710,6 +1710,8 @@ a {
   grid-column: 1;
 }
 .command-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   max-width: 940px;
   margin: 0 auto;
   border-bottom: 1px solid var(--border-subtle);
@@ -1745,7 +1747,29 @@ a {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.command-duration,
+.command-time-summary {
+  color: var(--text-dim);
+  font: 11px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.command-duration {
+  align-self: start;
+  padding: 6px 8px;
+  white-space: nowrap;
+}
+.command-time-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.command-time-summary strong {
+  color: var(--text);
+}
 .command-details {
+  grid-column: 1 / -1;
   padding: 4px 8px 10px 26px;
   color: var(--text-dim);
   font: 11px var(--font-mono);

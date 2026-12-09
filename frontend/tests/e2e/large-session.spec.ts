@@ -30,7 +30,7 @@ function seedSession() {
       WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n < ${total})
       INSERT INTO agent_events
         (id, session_id, source, client_session_id, event_type, role, text, tool_name,
-         tool_input_json, tool_output_json, observed_at)
+         tool_input_json, tool_output_json, metadata_json, observed_at)
       SELECT '${id}-' || printf('%05d', n), '${id}', 'manual', '${id}',
         CASE n%4 WHEN 1 THEN 'UserPromptSubmit' WHEN 3 THEN 'AssistantMessage' ELSE 'PostToolUse' END,
         CASE n%4 WHEN 1 THEN 'user' WHEN 3 THEN 'assistant' ELSE 'tool' END,
@@ -38,6 +38,7 @@ function seedSession() {
         CASE WHEN n%2=0 THEN 'Bash' END,
         CASE WHEN n%2=0 THEN json_object('command', 'echo command-' || n) END,
         CASE WHEN n%2=0 THEN json_object('output', 'Output number ' || n, 'exit_code', 0) END,
+        CASE WHEN n%4=0 THEN json_object('duration_ms', 50*(n%100)) END,
         strftime('%Y-%m-%dT%H:%M:%SZ', '2020-01-01', '+' || n || ' seconds')
       FROM seq;
       COMMIT;
@@ -196,6 +197,9 @@ for (const width of [1440, 390]) {
     await expect(last).toBeInViewport();
     await last.click();
     await expect(pane.getByLabel("Output tail")).toHaveText("Output number 16000");
+    await expect(page.getByRole("group", { name: "Command timing" })).toContainText(
+      "4,000 of 8,000 loaded commands timed",
+    );
     await metrics(page, `${width}px 8,000 commands`);
     await modes.getByRole("button", { name: "Turns" }).click();
     await expectReadingPosition(page, savedTurn);
