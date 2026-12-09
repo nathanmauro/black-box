@@ -1,7 +1,7 @@
 package dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite;
 
-import dev.nathan.sbaagentic.query.SqliteReadInterrupt;
 import dev.nathan.sbaagentic.recording.FullTextIndexStatus;
+import dev.nathan.sbaagentic.recording.SqliteReadInterrupt;
 import dev.nathan.sbaagentic.recording.internal.application.port.FullTextIndexInspector;
 import jakarta.annotation.PostConstruct;
 import java.time.Clock;
