@@ -126,6 +126,45 @@ class SnapshotHttpTest {
     }
 
     @Test
+    void wholeCorpusFacetValidatorsFollowTheEffectiveViewAndCommittedEvents() throws Exception {
+        String base = "/api/events/facets";
+        var before = get(base, null);
+        String tag = before.headers().firstValue("ETag").orElseThrow();
+        assertThat(get(base + "?meaningful=true&q=is%3Aall", tag).statusCode()).isEqualTo(304);
+        var meaningful = get(base + "?meaningful=true", null);
+        String meaningfulTag = meaningful.headers().firstValue("ETag").orElseThrow();
+
+        var event = Map.of(
+                "source",
+                "manual",
+                "clientSessionId",
+                "snapshot-facet-session",
+                "eventType",
+                "SessionStart",
+                "cwd",
+                "/fixture/facet-state");
+        var added = http.send(
+                HttpRequest.newBuilder(url("/api/events"))
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(event)))
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(added.statusCode()).as(added.body()).isEqualTo(200);
+        var fresh = get(base, tag);
+        assertThat(fresh.statusCode()).isEqualTo(200);
+        assertThat(json.readTree(fresh.body()).path("total").asLong())
+                .isEqualTo(json.readTree(before.body()).path("total").asLong() + 1);
+        assertThat(get(base + "?meaningful=true", meaningfulTag).statusCode()).isEqualTo(304);
+        String human =
+                get(base + "?humanOnly=true", null).headers().firstValue("ETag").orElseThrow();
+        assertThat(get(base + "?humanOnly=true&meaningful=true", human).statusCode())
+                .isEqualTo(304);
+        var moving = get(base + "?q=last%3A1h", tag);
+        assertThat(moving.statusCode()).isEqualTo(200);
+        assertThat(moving.headers().firstValue("ETag")).isEmpty();
+    }
+
+    @Test
     void cachedIdeasHonorFiltersAndConditionalReads() throws Exception {
         var initial = get("/api/ideas?q=empty", null);
         assertThat(initial.statusCode()).isEqualTo(200);

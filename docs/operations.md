@@ -837,10 +837,12 @@ SET attempts = 1, retry_at = 0
 WHERE generation = ? AND position = ? AND attempts = 5;
 ```
 
-### Conditional project graph and idea reads
+### Conditional graph, idea and event facet reads
 
-The default JSON representations of `GET /api/projects/{projectKey}/graph` and `GET /api/ideas`
-return weak entity tags. Other media types and explicit charsets use normal MVC negotiation.
+The default JSON representations of `GET /api/projects/{projectKey}/graph`, `GET /api/ideas` and the whole-corpus
+`GET /api/events/facets` views return weak entity tags. The facet endpoint shares validators
+for equivalent whole-corpus requests, including `is:all`. Filtered queries and relative time
+windows continue to read current data. Other media types and explicit charsets use normal MVC negotiation.
 A client can send the previous tag in `If-None-Match` and receive HTTP 304 with an empty body.
 Authentication still applies to conditional requests.
 
