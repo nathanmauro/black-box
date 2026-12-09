@@ -1,4 +1,4 @@
-package dev.nathan.sbaagentic.query;
+package dev.nathan.sbaagentic.recording;
 
 import org.sqlite.SQLiteErrorCode;
 import org.sqlite.SQLiteException;
@@ -13,6 +13,7 @@ public final class SqliteReadInterrupt {
         Throwable cause = failure;
         for (int depth = 0; cause != null && depth < MAX_CAUSE_DEPTH; depth++) {
             if (cause instanceof SQLiteException sqlite && sqlite.getResultCode() == SQLiteErrorCode.SQLITE_INTERRUPT) {
+
                 return true;
             }
             cause = cause.getCause();
