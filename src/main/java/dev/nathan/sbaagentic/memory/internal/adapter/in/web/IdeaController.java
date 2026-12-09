@@ -16,10 +16,10 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.server.ResponseStatusException;
 
 @RestController
@@ -44,13 +44,12 @@ public class IdeaController {
 
     @PostMapping("/ideas")
     public IngestResponse captureIdea(@Valid @RequestBody CaptureIdeaRequest request) {
-
         return captureOperations.captureIdea(request);
     }
 
     @GetMapping("/ideas")
     public ResponseEntity<?> listIdeas(
-            @RequestHeader(value = "Accept", required = false) String accept,
+            WebRequest request,
             @RequestParam(required = false) List<String> status,
             @RequestParam(required = false) String origin,
             @RequestParam(required = false) String project,
@@ -60,7 +59,7 @@ public class IdeaController {
 
         var query = new IdeaListQuery(status, origin, project, repo, q, limit);
 
-        return snapshots.json(query, accept, () -> ideas.list(query));
+        return snapshots.json(query, request, () -> ideas.list(query));
     }
 
     @GetMapping("/ideas/detail")
@@ -75,7 +74,6 @@ public class IdeaController {
 
     @PostMapping("/ideas/migrate-observations")
     public IdeaMigrationResult migrateObservations(@RequestParam(defaultValue = "false") boolean apply) {
-
         return ideas.migrateObservations(apply);
     }
 }

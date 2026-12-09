@@ -790,7 +790,13 @@ A client can send the previous tag in `If-None-Match` and receive HTTP 304 with 
 Authentication still applies to conditional requests.
 
 For file-backed SQLite, the server retains up to 128 serialized responses and 16 MiB across
-these routes. One read-only SQLite connection checks `PRAGMA data_version` in autocommit mode
+these routes, including identity and gzip bytes. When server compression is enabled for JSON,
+a plain gzip offer can reuse a compressed copy for responses from the configured compression
+minimum through 8 MiB. Weighted encoding offers, custom user-agent exclusions, and larger
+responses use the server's streaming compression. Only one in-memory compressor runs at a
+time. Both encodings share a weak entity tag and vary on `Accept-Encoding`.
+
+One read-only SQLite connection checks `PRAGMA data_version` in autocommit mode
 to detect changes committed by the server, CLI or another process. It holds no read transaction
 between checks. A commit during query execution prevents that result from entering the cache.
 With PostgreSQL or private in-memory SQLite, the server computes each response directly.

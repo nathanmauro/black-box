@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zaxxer.hikari.HikariDataSource;
 import dev.nathan.sbaagentic.project.ProjectKey;
 import dev.nathan.sbaagentic.query.internal.adapter.out.sqlite.SqliteReadEpoch;
+import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -14,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.sql.DriverManager;
 import java.util.Base64;
 import java.util.Map;
+import java.util.zip.GZIPInputStream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -130,6 +132,58 @@ class SnapshotHttpTest {
         String tag = initial.headers().firstValue("ETag").orElseThrow();
         assertThat(get("/api/ideas?q=empty", tag).statusCode()).isEqualTo(304);
         assertThat(get("/api/ideas?q=other", null).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void gzipAndIdentityShareAWeakValidatorAndConditionalResponsesStayEmpty() throws Exception {
+        String project = "/fixture/large-graph";
+        var capture = Map.of(
+                "source",
+                "manual",
+                "clientSessionId",
+                "gzip-fixture",
+                "repo",
+                project,
+                "decision",
+                "Synthetic evidence for graph compression. ".repeat(180));
+        var created = http.send(
+                HttpRequest.newBuilder(url("/api/decisions"))
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(capture)))
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(created.statusCode()).isEqualTo(200);
+        String path = "/api/projects/" + ProjectKey.of(project).encoded() + "/graph";
+        var identity = encoded(path, "identity", null);
+        var packed = encoded(path, "gzip, deflate, br", null);
+        assertThat(packed.headers().firstValue("Content-Encoding")).contains("gzip");
+        assertThat(packed.headers().firstValueAsLong("Content-Length").orElseThrow())
+                .isEqualTo(packed.body().length);
+        try (var gzip = new GZIPInputStream(new ByteArrayInputStream(packed.body()))) {
+            assertThat(gzip.readAllBytes()).isEqualTo(identity.body());
+        }
+        String tag = identity.headers().firstValue("ETag").orElseThrow();
+        assertThat(packed.headers().firstValue("ETag")).contains(tag);
+        var forbidden = encoded(path, "gzip;q=0, *;q=1", null);
+        assertThat(forbidden.headers().firstValue("Content-Encoding")).isEmpty();
+        assertThat(forbidden.body()).isEqualTo(identity.body());
+        for (String coding : new String[] {"identity", "gzip", "gzip;q=0"}) {
+            var unchanged = encoded(path, coding, tag);
+            assertThat(unchanged.statusCode()).isEqualTo(304);
+            assertThat(unchanged.body()).isEmpty();
+            assertThat(String.join(",", unchanged.headers().allValues("Vary"))).containsIgnoringCase("Accept-Encoding");
+        }
+    }
+
+    private HttpResponse<byte[]> encoded(String path, String encoding, String tag) throws Exception {
+        var request = HttpRequest.newBuilder(url(path))
+                .header("Accept", "application/json")
+                .header("Accept-Encoding", encoding);
+        if (tag != null) {
+            request.header("If-None-Match", tag);
+        }
+
+        return http.send(request.GET().build(), HttpResponse.BodyHandlers.ofByteArray());
     }
 
     @Test
