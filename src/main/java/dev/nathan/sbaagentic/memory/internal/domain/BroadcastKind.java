@@ -13,8 +13,8 @@ public enum BroadcastKind {
     /** An active lock, dirty tree, or warning; decays by default because hazards go stale. */
     HAZARD("hazard", BroadcastSeverity.WARN, Duration.ofHours(72)),
 
-    /** A started-but-unfinished thread; sticky because only an explicit clear closes it. */
-    TENTACLE("tentacle", BroadcastSeverity.INFO, null),
+    /** An unfinished thread with a renewable recall lease; explicit review closes it. */
+    TENTACLE("tentacle", BroadcastSeverity.INFO, Duration.ofHours(72)),
 
     /** A standing project fact; sticky until someone clears it. */
     INVARIANT("invariant", BroadcastSeverity.INFO, null);

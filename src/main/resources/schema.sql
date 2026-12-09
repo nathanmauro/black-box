@@ -189,6 +189,7 @@ CREATE TABLE IF NOT EXISTS project_broadcasts (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     expires_at TEXT,
+    ttl_explicit BOOLEAN,
     follow_up_at TEXT,
     cleared_at TEXT,
     cleared_by TEXT,

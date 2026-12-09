@@ -195,11 +195,13 @@ CREATE TABLE IF NOT EXISTS project_broadcasts (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     expires_at TEXT,
+    ttl_explicit BOOLEAN,
     follow_up_at TEXT,
     cleared_at TEXT,
     cleared_by TEXT,
     clear_reason TEXT
 );
+ALTER TABLE project_broadcasts ADD COLUMN IF NOT EXISTS ttl_explicit BOOLEAN;
 
 -- Upsert identity: at most one uncleared broadcast per (project, key); cleared rows are history.
 CREATE UNIQUE INDEX IF NOT EXISTS ux_project_broadcasts_open_key

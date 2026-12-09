@@ -14,6 +14,8 @@ public interface BroadcastStore {
         ACTIVE,
         /** Uncleared, plus expired tentacles, which only an explicit clear closes. */
         OPEN,
+        /** Open tentacles whose review deadline or lease has passed. */
+        STALE,
         /** Every row, cleared history included. */
         ALL
     }
@@ -40,11 +42,18 @@ public interface BroadcastStore {
     Optional<StoredBroadcast> latestCleared(String projectScope, String key);
 
     /**
-     * Rows newest-updated first. A null {@code projectScopes} means every project; a null
+     * Recall priority order, or longest neglected first for stale review. A null {@code projectScopes} means every project; a null
      * {@code kind} means every kind.
      */
-    List<StoredBroadcast> find(
-            Collection<String> projectScopes, String kind, Visibility visibility, Instant now, int limit);
+    BroadcastPage find(
+            Collection<String> projectScopes,
+            String kind,
+            Visibility visibility,
+            Instant now,
+            Instant staleCutoff,
+            int limit);
+
+    record BroadcastPage(List<StoredBroadcast> rows, int omittedFromRecallPage) {}
 
     record StoredBroadcast(
             String id,
@@ -58,6 +67,7 @@ public interface BroadcastStore {
             Instant createdAt,
             Instant updatedAt,
             Instant expiresAt,
+            Boolean ttlExplicit,
             Instant followUpAt,
             Instant clearedAt,
             String clearedBy,
