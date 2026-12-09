@@ -75,3 +75,16 @@ The first successful full and meaningful snapshot reads took 900 and 1,441 ms. A
 capture changed the validator and increased the count by exactly one. Cold paging and concurrent
 database work can still exceed the read deadline. Filtered and relative-time queries bypass the
 snapshot. These measurements use the existing indexes and add no database migration.
+
+## Continuity diagnostics
+
+A disposable recorder served the same 622,086-event database throughout this comparison.
+The lint examined 3,207 typed captures and returned 527 findings. Three requests each
+covered the default report, an unmatched project and a 1,000-finding limit.
+
+With the event type and chronology index present, all nine requests succeeded in
+50–145 ms. After removing only that derived index from the disposable database, all nine
+returned a retryable HTTP 503 at the two-second reader deadline. Recreating the index
+and its planner statistics restored all nine requests in 50–98 ms. The scan counts,
+rule totals, finding IDs and ordering matched the first round for all three request
+shapes. The comparison excluded the request timestamp and the changing age in hours.
