@@ -14,13 +14,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
 
 @Component
 public class StreamPayloadFactory {
 
-    private static final Pattern WHITESPACE = Pattern.compile("\\s+");
+    private static final int PREVIEW_LENGTH = 240;
 
     private final RecordingCatalog recording;
     private final SessionLineageOperations lineage;
@@ -139,12 +138,42 @@ public class StreamPayloadFactory {
         }
     }
 
-    private static String preview(String text) {
+    static String preview(String text) {
         if (text == null || text.isBlank()) {
             return null;
         }
-        String collapsed = WHITESPACE.matcher(text.trim()).replaceAll(" ");
 
-        return collapsed.length() <= 240 ? collapsed : collapsed.substring(0, 240);
+        int cursor = 0;
+        while (cursor < text.length() && text.charAt(cursor) <= ' ') {
+            cursor++;
+        }
+        var result = new StringBuilder(Math.min(PREVIEW_LENGTH, text.length() - cursor));
+        int lastContent = 0;
+        boolean space = false;
+        while (cursor < text.length() && result.length() < PREVIEW_LENGTH) {
+            char c = text.charAt(cursor++);
+            // The wire format uses Java regex ASCII whitespace; trim() additionally removes
+            // other ASCII controls at the ends. Keep both rules, including UTF-16 truncation.
+            boolean whitespace = c == ' ' || (c >= '\t' && c <= '\r');
+            if (!whitespace || !space) {
+                result.append(whitespace ? ' ' : c);
+            }
+            space = whitespace;
+            if (c > ' ') {
+                lastContent = result.length();
+            }
+        }
+        if (lastContent < result.length()) {
+            // The prefix ended inside potential trailing whitespace. Keep it only if later
+            // content would make it interior in the full normalized string.
+            while (cursor < text.length() && text.charAt(cursor) <= ' ') {
+                cursor++;
+            }
+            if (cursor == text.length()) {
+                result.setLength(lastContent);
+            }
+        }
+
+        return result.toString();
     }
 }
