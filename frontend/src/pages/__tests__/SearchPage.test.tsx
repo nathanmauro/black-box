@@ -245,6 +245,41 @@ describe("SearchPage", () => {
     ).toBeInTheDocument();
   });
 
+  it("groups historical intent and suppresses variant tool receipts only in meaningful mode", async () => {
+    const event: AgentEvent = {
+      id: "intent",
+      sessionId: "session",
+      source: "manual",
+      clientSessionId: "client",
+      eventType: "hAndOff",
+      text: "Recorded handoff",
+      metadata: { contextSummary: "Recorded handoff", nextAction: "Read the evidence" },
+      observedAt: "2026-01-01T00:00:00Z",
+    };
+    [params, setParams] = createStore<{ q?: string }>({ q: "fixture" });
+    search.mockResolvedValue({
+      query: "fixture",
+      local: [
+        event,
+        {
+          ...event,
+          id: "receipt",
+          eventType: "post_tool_use",
+          text: "receipt output",
+          metadata: {},
+        },
+      ],
+      elastic: [],
+      elasticHealth: {},
+    });
+    render(() => <SearchPage />);
+    const group = (await screen.findByRole("heading", { name: "Decisions & handoffs" }))
+      .parentElement!;
+    expect(within(group).getByText("next: Read the evidence")).toBeVisible();
+    expect(within(group).getByRole("button", { name: "Copy citation" })).toBeEnabled();
+    expect(screen.queryByText("receipt output")).toBeNull();
+  });
+
   it("keeps file actions independent from the explicit result session link", async () => {
     const path = "/Users/sample/Developer/proj/samples/widget/src/service.ts";
     const event: AgentEvent = {

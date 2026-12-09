@@ -1,3 +1,4 @@
+import { displayEventType } from "../lib/eventType";
 const KIND_CLASSES: Record<string, string> = {
   Decision: "kind-badge--decision",
   Handoff: "kind-badge--handoff",
@@ -16,6 +17,6 @@ type KindBadgeProps = {
 };
 
 export default function KindBadge(props: KindBadgeProps) {
-  const kind = () => props.kind || "Event";
+  const kind = () => displayEventType(props.kind);
   return <span class={`kind-badge ${KIND_CLASSES[kind()] || ""}`}>{props.label ?? kind()}</span>;
 }
