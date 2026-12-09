@@ -181,7 +181,9 @@ finish on their own. They end cleanly, so browsers and other `EventSource` clien
 [durable stream recovery](durable-stream-recovery.md)). During shutdown a new `/api/stream` request
 ends after its opening frames. MCP is stateless: each `POST /mcp` is answered on its own, there is
 no `Mcp-Session-Id` and no listening stream (`GET /mcp` answers 405), so MCP clients keep working
-across a restart without reconnecting a session. Graceful shutdown then waits for
+across a restart without reconnecting a session. A request for an unsupported MCP method,
+including `server/discover`, returns JSON-RPC error `-32601` with the original request ID.
+Graceful shutdown then waits for
 in-flight requests and their post-commit fan-out, such as Elasticsearch indexing, for at most
 `spring.lifecycle.timeout-per-shutdown-phase` (2 seconds) per shutdown phase. That bound also ends
 shutdown before browsers reconnect, 3 seconds after a stream ends; a reconnect answered with 503 by
