@@ -31,7 +31,6 @@ import org.springframework.test.web.servlet.MockMvc;
             "spring.datasource.url=jdbc:sqlite:${java.io.tmpdir}/bb-evidence-api-test-${random.uuid}.db",
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
-            "sba.judge.enabled=false",
             "sba.elasticsearch.enabled=false",
             "sba.memory.embedding.enabled=false"
         })

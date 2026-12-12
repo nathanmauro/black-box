@@ -91,7 +91,6 @@ class ConfiguredSecretMaskingHttpTest {
                 "--sba.elasticsearch.enabled=false",
                 "--sba.memory.embedding.enabled=false",
                 "--sba.ask.embedding-enabled=false",
-                "--sba.judge.enabled=false",
                 // The service's own credentials, as a property and as an environment-style name.
                 "--sba.judge.api-key=" + JUDGE_KEY,
                 "--SBA_AUTH_API_TOKEN=" + AUTH_TOKEN,

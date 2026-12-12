@@ -63,7 +63,6 @@ class BraidDiscoveryHttpMcpTest {
                 "--sba.elasticsearch.enabled=false",
                 "--sba.memory.embedding.enabled=false",
                 "--sba.ask.embedding-enabled=false",
-                "--sba.judge.enabled=false",
                 "--sba.ingestion.redact-enabled=false",
                 "--sba.transcript.claude-roots[0]=" + temp.resolve("unavailable"),
                 "--sba.transcript.codex-roots[0]=" + temp.resolve("unavailable"),

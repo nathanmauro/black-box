@@ -48,7 +48,6 @@ class CanonicalToolTranscriptHttpTest {
                         "--sba.elasticsearch.enabled=false",
                         "--sba.memory.embedding.enabled=false",
                         "--sba.ask.embedding-enabled=false",
-                        "--sba.judge.enabled=false",
                         "--sba.transcript.claude-roots[0]=" + tempDir.resolve("unavailable"),
                         "--sba.transcript.codex-roots[0]=" + tempDir.resolve("unavailable"),
                         "--spring.main.banner-mode=off",

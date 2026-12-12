@@ -32,7 +32,6 @@ import org.springframework.boot.test.web.server.LocalServerPort;
             "sba.elasticsearch.enabled=false",
             "sba.memory.embedding.enabled=false",
             "sba.summary.backend=local",
-            "sba.judge.enabled=false",
             "sba.ingestion.redact-enabled=true",
             "sba.ingestion.max-text-length=20000"
         })

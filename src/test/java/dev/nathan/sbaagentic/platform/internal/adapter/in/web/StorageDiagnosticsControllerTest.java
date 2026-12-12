@@ -54,7 +54,6 @@ import org.springframework.test.web.servlet.MockMvc;
             "sba.memory.embedding.enabled=false",
             "sba.memory.embedding.model=" + StorageDiagnosticsControllerTest.MODEL,
             "sba.memory.embedding.dimensions=3",
-            "sba.judge.enabled=false",
             // A credential-named setting: its value is masked everywhere and must never surface.
             "sba.judge.api-key=" + StorageDiagnosticsControllerTest.CONFIGURED_SECRET
         })

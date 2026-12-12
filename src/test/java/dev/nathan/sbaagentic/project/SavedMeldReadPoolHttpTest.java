@@ -92,7 +92,6 @@ class SavedMeldReadPoolHttpTest {
                 "--sba.elasticsearch.enabled=false",
                 "--sba.memory.embedding.enabled=false",
                 "--sba.ask.embedding-enabled=false",
-                "--sba.judge.enabled=false",
                 "--spring.datasource.hikari.connection-timeout=" + CONNECTION_TIMEOUT.toMillis(),
                 "--spring.main.banner-mode=off",
                 "--logging.level.root=WARN"));

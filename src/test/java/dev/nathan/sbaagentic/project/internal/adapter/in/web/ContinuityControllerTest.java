@@ -38,7 +38,6 @@ import org.springframework.test.web.servlet.MockMvc;
             "sba.elasticsearch.enabled=false",
             "sba.ask.embedding-enabled=false",
             "sba.memory.embedding.enabled=false",
-            "sba.judge.enabled=false",
             // A credential-named setting: its value is masked everywhere and must never surface.
             "sba.judge.api-key=" + ContinuityControllerTest.CONFIGURED_SECRET
         })

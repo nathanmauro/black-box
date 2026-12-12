@@ -45,7 +45,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
             "sba.elasticsearch.enabled=false",
             "sba.ask.embedding-enabled=false",
             "sba.memory.embedding.enabled=false",
-            "sba.judge.enabled=false"
         })
 @DisplayName("Recall quality benchmark: precision, MRR, NDCG, and latency over a synthetic corpus")
 class RecallQualityBenchmarkTest {

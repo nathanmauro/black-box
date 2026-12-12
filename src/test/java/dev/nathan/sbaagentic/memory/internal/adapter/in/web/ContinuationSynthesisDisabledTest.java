@@ -29,7 +29,6 @@ import org.springframework.test.web.servlet.MockMvc;
             "sba.elasticsearch.enabled=false",
             "sba.memory.embedding.enabled=false",
             "sba.ask.embedding-enabled=false",
-            "sba.judge.enabled=false"
         })
 @AutoConfigureMockMvc
 class ContinuationSynthesisDisabledTest {

@@ -140,7 +140,6 @@ class CliIngestValidationProcessTest {
                 "--sba.elasticsearch.enabled=false",
                 "--sba.memory.embedding.enabled=false",
                 "--sba.ask.embedding-enabled=false",
-                "--sba.judge.enabled=false",
                 "--sba.exports.targets[0].enabled=false",
                 "--sba.storage.retire-workflow=false",
                 "--sba.transcript.claude-roots[0]=" + fixture.home().resolve("unavailable"),

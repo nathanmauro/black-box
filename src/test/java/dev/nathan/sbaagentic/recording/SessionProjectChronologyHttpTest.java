@@ -74,7 +74,6 @@ class SessionProjectChronologyHttpTest {
                 "--sba.elasticsearch.enabled=false",
                 "--sba.memory.embedding.enabled=false",
                 "--sba.ask.embedding-enabled=false",
-                "--sba.judge.enabled=false",
                 "--spring.main.banner-mode=off",
                 "--logging.level.root=WARN"));
         args.addAll(databaseArgs);

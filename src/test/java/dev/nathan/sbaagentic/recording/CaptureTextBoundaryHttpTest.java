@@ -28,7 +28,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
             "sba.elasticsearch.enabled=false",
             "sba.memory.embedding.enabled=false",
             "sba.summary.backend=local",
-            "sba.judge.enabled=false"
         })
 class CaptureTextBoundaryHttpTest {
     @LocalServerPort

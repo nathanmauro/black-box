@@ -153,7 +153,6 @@ class ConfigSecretRedactionHttpTest {
                         "--sba.elasticsearch.index-name=config-redaction",
                         "--sba.memory.embedding.enabled=false",
                         "--sba.ask.embedding-enabled=false",
-                        "--sba.judge.enabled=false",
                         "--sba.ingestion.redact-enabled=true",
                         "--spring.main.banner-mode=off",
                         "--logging.level.root=WARN");
