@@ -42,7 +42,10 @@ export default function DecisionCard(props: DecisionCardProps) {
 }
 
 function MetadataList(props: { title: string; items: string[] }) {
-  if (!props.items.length) return null;
+  if (!props.items.length) {
+    return null;
+  }
+
   return (
     <div class="metadata-list">
       <span>{props.title}</span>
@@ -54,6 +57,9 @@ function MetadataList(props: { title: string; items: string[] }) {
 }
 
 function clampConfidence(value: number): number {
-  if (!Number.isFinite(value)) return 0;
+  if (!Number.isFinite(value)) {
+    return 0;
+  }
+
   return Math.max(0, Math.min(1, value));
 }

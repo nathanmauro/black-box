@@ -154,6 +154,7 @@ const childLinks: SessionLinksResponse = {
 
 vi.mock("@solidjs/router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@solidjs/router")>();
+
   return {
     ...actual,
     useNavigate: () => navigate,
@@ -183,6 +184,7 @@ vi.mock("../../lib/stores", () => ({
 
 vi.mock("../../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../lib/api")>();
+
   return {
     ...actual,
     getSessions: vi.fn(async () => sessions),
@@ -245,6 +247,7 @@ describe("SessionsPage", () => {
       edges: [{ from: `session:${id}`, to: `session:${id}-child`, type: "spawned" }],
     });
     let finishSecond!: (value: DagResponse) => void;
+
     vi.mocked(getSessionDag).mockImplementation((id) =>
       id === "session-2"
         ? new Promise((resolve) => {
@@ -283,14 +286,19 @@ describe("SessionsPage", () => {
         sessionId: id,
         text,
       });
+
       vi.mocked(getSessionTranscript).mockImplementation(async (id, params = {}) => {
-        if (params.before)
+        if (params.before) {
           return new Promise((resolve, reject) => {
             if (id === "session-1") {
               finishA = resolve;
               failA = reject;
-            } else finishB = resolve;
+            } else {
+              finishB = resolve;
+            }
           });
+        }
+
         return transcriptResponse([row(id, `Reader ${id}`)], {
           sessionId: id,
           nextBefore: `older-${id}`,
@@ -303,11 +311,17 @@ describe("SessionsPage", () => {
       setRouteSessionId("session-2");
       await screen.findByText("Reader session-2");
       const next = screen.getByRole("button", { name: "Load older events" });
+
       expect(next).toBeEnabled();
       fireEvent.click(next);
       await waitFor(() => expect(finishB).toBeDefined());
-      if (outcome === "success") finishA(transcriptResponse([row("session-1", "Stale A page")]));
-      else failA(new Error("Old A request failed"));
+
+      if (outcome === "success") {
+        finishA(transcriptResponse([row("session-1", "Stale A page")]));
+      } else {
+        failA(new Error("Old A request failed"));
+      }
+
       await Promise.resolve();
       await Promise.resolve();
       expect(screen.getByRole("button", { name: "Loading older…" })).toBeDisabled();
@@ -325,8 +339,12 @@ describe("SessionsPage", () => {
 
   it("rejects an older request after A to B to A even when its session ID matches again", async () => {
     const pending: ((value: SessionTranscriptResponse) => void)[] = [];
+
     vi.mocked(getSessionTranscript).mockImplementation(async (id, params = {}) => {
-      if (params.before) return new Promise((resolve) => pending.push(resolve));
+      if (params.before) {
+        return new Promise((resolve) => pending.push(resolve));
+      }
+
       return transcriptResponse(
         [{ ...events[4], id: `prompt-${id}`, sessionId: id, text: `Reader ${id}` }],
         { sessionId: id, nextBefore: `older-${id}` },
@@ -364,20 +382,25 @@ describe("SessionsPage", () => {
 
   it.each(["query", "human mode"])("releases paging ownership when %s changes", async (context) => {
     const human = { ...sessions[0], firstHumanTurn: "A human turn" };
+
     vi.mocked(getSessions).mockResolvedValue([human]);
     vi.mocked(getSession).mockResolvedValue(human);
     let finishOld!: (value: SessionTranscriptResponse) => void;
+
     vi.mocked(getSessionTranscript).mockImplementation(async (id, params = {}) => {
-      if (params.before)
+      if (params.before) {
         return new Promise((resolve) => {
           finishOld = resolve;
         });
+      }
+
       return transcriptResponse([events[4]], { sessionId: id, nextBefore: "more-events" });
     });
     render(() => <SessionsPage />);
     await screen.findByText("Focus the session reader.");
     fireEvent.click(screen.getByRole("button", { name: "Load older events" }));
     await waitFor(() => expect(finishOld).toBeDefined());
+
     if (context === "query") {
       fireEvent.input(screen.getByRole("searchbox", { name: "Find in session" }), {
         target: { value: "Focus" },
@@ -397,6 +420,7 @@ describe("SessionsPage", () => {
         ),
       );
     }
+
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /Load older (events|matches)/ })).toBeEnabled(),
     );
@@ -418,20 +442,26 @@ describe("SessionsPage", () => {
         events: () => [],
         onEventAppended: (callback) => {
           appended = callback;
+
           return () => {};
         },
         onSessionUpdated: () => () => {},
       };
+
       vi.mocked(getSessionTranscript).mockImplementation(async (id, params = {}) => {
-        if (params.before === "original-cursor")
+        if (params.before === "original-cursor") {
           return new Promise((resolve, reject) => {
             finishOlder = resolve;
             failOlder = reject;
           });
-        if (params.before === "refreshed-cursor")
+        }
+
+        if (params.before === "refreshed-cursor") {
           return transcriptResponse([
             { ...events[4], id: "intervening", text: "Intervening evidence" },
           ]);
+        }
+
         return transcriptResponse(
           [
             {
@@ -463,13 +493,17 @@ describe("SessionsPage", () => {
         observedAt: "2026-10-03T12:00:00Z",
       });
       await screen.findByText("Refreshed first page");
-      if (outcome === "success")
+
+      if (outcome === "success") {
         finishOlder(
           transcriptResponse([{ ...events[4], id: "obsolete", text: "Obsolete older page" }], {
             nextBefore: "skipped-intervening-cursor",
           }),
         );
-      else failOlder(new Error("Old cursor failed"));
+      } else {
+        failOlder(new Error("Old cursor failed"));
+      }
+
       await waitFor(() =>
         expect(screen.queryByRole("button", { name: "Loading older…" })).not.toBeInTheDocument(),
       );
@@ -493,6 +527,7 @@ describe("SessionsPage", () => {
     routeReveal = "session";
     setHumanOnly(true);
     const human = { ...sessions[1], firstHumanTurn: "An unrelated human aside" };
+
     vi.mocked(getSessions).mockResolvedValue([human]);
     vi.mocked(sourceFilter.key).mockReturnValue("claude");
     vi.mocked(sourceFilter.matches).mockImplementation(<T extends { source: string }>(items: T[]) =>
@@ -524,6 +559,7 @@ describe("SessionsPage", () => {
     const second = new Promise<AgentSession>((resolve) => {
       resolveSecond = resolve;
     });
+
     vi.mocked(getSession).mockImplementation((id) =>
       id === "session-2" ? second : Promise.resolve(sessions[0]),
     );
@@ -579,6 +615,7 @@ describe("SessionsPage", () => {
     setHumanOnly(true);
     vi.mocked(getSessions).mockResolvedValue([{ ...sessions[1], firstHumanTurn: "A human aside" }]);
     const selected = vi.fn();
+
     render(() => (
       <SessionsPage selectedSessionId="session-1" defaultToFirst onSelectSession={selected} />
     ));
@@ -597,13 +634,17 @@ describe("SessionsPage", () => {
       setHumanOnly(true);
       const human = { ...sessions[1], firstHumanTurn: "A scoped human aside" };
       const selected = vi.fn();
+
       vi.mocked(getSessions).mockResolvedValue([human]);
       vi.mocked(getProjectSessions).mockResolvedValue([human]);
-      if (scope === "source")
+
+      if (scope === "source") {
         vi.mocked(sourceFilter.matches).mockImplementation(
           <T extends { source: string }>(items: T[]) =>
             items.filter((item) => item.source === "claude"),
         );
+      }
+
       render(() => (
         <SessionsPage
           selectedSessionId="session-1"
@@ -669,10 +710,12 @@ describe("SessionsPage", () => {
 
   it("filters ordinary requested sessions reactively but retains exact evidence in human mode", async () => {
     const human = { ...sessions[1], firstHumanTurn: "A human aside" };
+
     vi.mocked(getSessions).mockImplementation(async (_limit, _children, humanOnly) =>
       humanOnly ? [human] : [sessions[0], human],
     );
     const [target, setTarget] = createSignal<string | undefined>();
+
     render(() => (
       <SessionsPage selectedSessionId="session-1" targetEventId={target()} defaultToFirst />
     ));
@@ -692,6 +735,7 @@ describe("SessionsPage", () => {
 
   it("passes human mode to project session retrieval before choosing an ordinary session", async () => {
     const human = { ...sessions[1], cwd: sessions[0].cwd, firstHumanTurn: "A human aside" };
+
     vi.mocked(getProjectSessions).mockImplementation(async (_key, _limit, humanOnly) =>
       humanOnly ? [human] : [sessions[0], human],
     );
@@ -718,6 +762,7 @@ describe("SessionsPage", () => {
   it("offers a compact mobile chooser and details with Escape focus and responsive recovery", async () => {
     let compact = true;
     const listeners = new Set<() => void>();
+
     vi.stubGlobal("matchMedia", (query: string) => ({
       get matches() {
         return query === "(max-width: 880px)" && compact;
@@ -729,11 +774,13 @@ describe("SessionsPage", () => {
       vi.unstubAllGlobals();
     });
     const [selected, setSelected] = createSignal("session-1");
+
     render(() => <SessionsPage selectedSessionId={selected()} onSelectSession={setSelected} />);
     const heading = await screen.findByRole("heading", { name: "Focused session" });
     const chooser = screen.getByRole("button", { name: /^Sessions / });
     const details = screen.getByRole("button", { name: "Session details" });
     const list = document.getElementById(chooser.getAttribute("aria-controls")!)!;
+
     expect(chooser).toHaveAttribute("aria-expanded", "false");
     expect(list).not.toBeVisible();
     expect(screen.getByText("A concise summary.")).not.toBeVisible();
@@ -759,14 +806,18 @@ describe("SessionsPage", () => {
     fireEvent.input(screen.getByLabelText("Find sessions"), { target: { value: "Catalog" } });
     fireEvent.click(await within(list).findByRole("button", { name: /Catalog cleanup/ }));
     const nextHeading = await screen.findByRole("heading", { name: "Catalog cleanup" });
+
     await waitFor(() => expect(nextHeading).toHaveFocus());
     expect(list).not.toBeVisible();
     expect(selected()).toBe("session-2");
 
     fireEvent.click(details);
     expect(details).toHaveAttribute("aria-expanded", "true");
-    for (const id of details.getAttribute("aria-controls")!.split(" "))
+
+    for (const id of details.getAttribute("aria-controls")!.split(" ")) {
       expect(document.getElementById(id)).toBeVisible();
+    }
+
     fireEvent.keyDown(details, { key: "Escape" });
     expect(details).toHaveFocus();
     expect(details).toHaveAttribute("aria-expanded", "false");
@@ -792,14 +843,17 @@ describe("SessionsPage", () => {
       events: () => [],
       onEventAppended: (callback) => {
         appended = callback;
+
         return () => {};
       },
       onSessionUpdated: () => () => {},
       onReset: (callback) => {
         reset = callback;
+
         return () => {};
       },
     };
+
     render(() => (
       <LiveStoreContext.Provider value={live}>
         <SessionsPage />
@@ -835,14 +889,18 @@ describe("SessionsPage", () => {
       onSessionUpdated: () => () => {},
       onReset: (callback) => {
         reset = callback;
+
         return () => {};
       },
     };
+
     vi.mocked(getSessionTranscript).mockImplementation(async (id, params = {}) => {
-      if (params.before)
+      if (params.before) {
         return new Promise<SessionTranscriptResponse>((resolve) => {
           finishOlder = resolve;
         });
+      }
+
       return transcriptResponse(removed ? [] : events, {
         sessionId: id,
         nextBefore: removed ? null : "older-cursor",
@@ -855,6 +913,7 @@ describe("SessionsPage", () => {
     ));
     await screen.findByText("I made the reading view calmer.");
     const search = await screen.findByRole("searchbox", { name: "Find in session" });
+
     fireEvent.input(search, { target: { value: "reading view" } });
     await waitFor(() =>
       expect(getSessionTranscript).toHaveBeenCalledWith(
@@ -878,6 +937,7 @@ describe("SessionsPage", () => {
 
   it("leads the session header with the first human turn ahead of the summary", async () => {
     const original = sessions[0];
+
     sessions[0] = {
       ...original,
       firstHumanTurn: "quick tangent:\nwhat if the stream led with me",
@@ -889,12 +949,16 @@ describe("SessionsPage", () => {
 
     const lead = await waitFor(() => {
       const node = document.querySelector(".detail-first-turn");
+
       expect(node).not.toBeNull();
+
       return node as HTMLElement;
     });
+
     expect(lead.textContent).toContain("First turn");
     expect(lead.textContent).toContain("what if the stream led with me");
     const summary = document.querySelector(".detail-summary") as HTMLElement;
+
     expect(lead.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
@@ -907,6 +971,7 @@ describe("SessionsPage", () => {
   it("discloses the exact first turn without keeping its collapsed tail in labels", async () => {
     const original = sessions[0];
     const text = "First turn evidence. ".repeat(30) + "ORIGINAL_FIRST_TURN_TAIL";
+
     sessions[0] = { ...original, firstHumanTurn: text };
     onTestFinished(() => {
       sessions[0] = original;
@@ -914,10 +979,12 @@ describe("SessionsPage", () => {
     render(() => <SessionsPage />);
     const expand = await screen.findByRole("button", { name: "Show all" });
     const paragraph = document.querySelector(".detail-first-turn-text")!;
+
     expect(paragraph.textContent).not.toContain("ORIGINAL_FIRST_TURN_TAIL");
     expect(paragraph.textContent!.length).toBeLessThanOrEqual(281);
     expect(expand).toHaveAttribute("aria-controls", paragraph.id);
     const label = document.querySelector(".session-row--active .session-row-main strong")!;
+
     expect(label.textContent).not.toContain("ORIGINAL_FIRST_TURN_TAIL");
     expect(label.textContent!.length).toBeLessThanOrEqual(161);
     fireEvent.click(expand);
@@ -930,6 +997,7 @@ describe("SessionsPage", () => {
 
   it("passes humanOnly to the transcript fetch and refetches when toggled", async () => {
     const humanSession = { ...sessions[0], firstHumanTurn: "Focus the session reader." };
+
     vi.mocked(getSessions).mockResolvedValue([humanSession]);
     vi.mocked(getSession).mockResolvedValue(humanSession);
     render(() => <SessionsPage />);
@@ -950,6 +1018,7 @@ describe("SessionsPage", () => {
     render(() => <SessionsPage />);
 
     const rail = document.querySelector(".session-list-pane") as HTMLElement;
+
     expect(await within(rail).findByText("Focused session")).toBeInTheDocument();
     expect(within(rail).getByText("Catalog cleanup")).toBeInTheDocument();
     expect(rail.querySelector(".virtual-spacer")).not.toBeInTheDocument();
@@ -978,6 +1047,7 @@ describe("SessionsPage", () => {
     render(() => <SessionsPage />);
 
     const rail = document.querySelector(".session-list-pane") as HTMLElement;
+
     expect(await within(rail).findByText("Focused session")).toBeInTheDocument();
     expect(within(rail).getByText("Catalog cleanup")).toBeInTheDocument();
 
@@ -1006,6 +1076,7 @@ describe("SessionsPage", () => {
     expect(screen.getAllByText("I made the reading view calmer.")).not.toHaveLength(0);
 
     const promptTurns = document.querySelectorAll(".prompt-turn");
+
     expect(promptTurns).toHaveLength(1);
     expect(promptTurns[0]).toHaveAttribute("id", "prompt-evt-user");
     expect(
@@ -1018,6 +1089,7 @@ describe("SessionsPage", () => {
     expect(document.querySelector(".outline-pane")).not.toBeInTheDocument();
     expect(document.querySelector(".timeline-pane .virtual-spacer")).not.toBeInTheDocument();
     const conversationOutline = screen.getByRole("navigation", { name: "Conversation outline" });
+
     expect(conversationOutline).toBeInTheDocument();
     expect(
       within(conversationOutline).getByRole("link", { name: "Turn 1: Focus the session reader." }),
@@ -1063,6 +1135,7 @@ describe("SessionsPage", () => {
           ],
         },
       };
+
       vi.mocked(getSessionTranscript).mockResolvedValue(
         transcriptResponse([projection, ...events]),
       );
@@ -1073,8 +1146,10 @@ describe("SessionsPage", () => {
         />
       ));
       const toggle = await screen.findByRole("checkbox", { name: "Show memory events" });
+
       expect(toggle).not.toBeChecked();
       const row = () => document.getElementById(`event-${projection.id}`);
+
       if (exactTarget) {
         expect(row()).toHaveClass("event-flow-row--target");
         expect(within(row()!).getByText(eventType, { exact: true })).toBeInTheDocument();
@@ -1083,6 +1158,7 @@ describe("SessionsPage", () => {
         expect(row()).not.toBeInTheDocument();
         expect(screen.queryByText(projection.text!)).not.toBeInTheDocument();
       }
+
       expect(screen.getByText("I made the reading view calmer.")).toBeInTheDocument();
       fireEvent.click(toggle);
       expect(toggle).toBeChecked();
@@ -1091,8 +1167,12 @@ describe("SessionsPage", () => {
       expect(within(row()!).queryByText("agent response")).not.toBeInTheDocument();
       expect(within(row()!).getByText("assistant", { exact: true })).toBeInTheDocument();
       fireEvent.click(toggle);
-      if (exactTarget) expect(row()).toHaveClass("event-flow-row--target");
-      else expect(row()).not.toBeInTheDocument();
+
+      if (exactTarget) {
+        expect(row()).toHaveClass("event-flow-row--target");
+      } else {
+        expect(row()).not.toBeInTheDocument();
+      }
     },
   );
 
@@ -1163,18 +1243,22 @@ describe("SessionsPage", () => {
         observedAt: "2026-06-22T20:01:00Z",
       },
     ];
+
     vi.mocked(getSessionTranscript).mockImplementation(
       async (id: string, params: SessionTranscriptParams = {}) => {
         if (params.q === 'read "vite.config"') {
           return transcriptResponse([searchableEvents[4]], { sessionId: id, count: 1 });
         }
+
         if (params.q === "42 tests passed") {
           return transcriptResponse([searchableEvents[1]], { sessionId: id, count: 1 });
         }
+
         return transcriptResponse(searchableEvents, { sessionId: id });
       },
     );
     const scrollIntoView = vi.fn();
+
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
       configurable: true,
       value: scrollIntoView,
@@ -1183,6 +1267,7 @@ describe("SessionsPage", () => {
     render(() => <SessionsPage />);
 
     const search = await screen.findByRole("searchbox", { name: "Find in session" });
+
     await waitFor(() => expect(document.querySelectorAll(".prompt-turn")).toHaveLength(2));
     fireEvent.input(search, { target: { value: 'read "vite.config"' } });
 
@@ -1315,8 +1400,10 @@ describe("SessionsPage", () => {
         observedAt: "2026-06-22T20:00:00Z",
       },
     ];
+
     vi.mocked(getSessionTranscript).mockResolvedValue(transcriptResponse(variantEvents));
     const scrollIntoView = vi.fn();
+
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
       configurable: true,
       value: scrollIntoView,
@@ -1326,6 +1413,7 @@ describe("SessionsPage", () => {
 
     await waitFor(() => expect(document.querySelectorAll(".prompt-turn")).toHaveLength(2));
     const turns = document.querySelectorAll(".prompt-turn");
+
     expect(
       within(turns[0] as HTMLElement).getByText("Show me the first exchange."),
     ).toBeInTheDocument();
@@ -1351,11 +1439,13 @@ describe("SessionsPage", () => {
     const second = within(outline).getByRole("link", {
       name: "Turn 2: Show me the second exchange.",
     });
+
     expect(first).toHaveAttribute("href", "#prompt-evt-user-1");
     expect(second).toHaveAttribute("href", "#prompt-evt-user-2");
 
     fireEvent.mouseEnter(second);
     const markers = outline.querySelectorAll(".conversation-navigator-item");
+
     expect(markers[0]).toHaveAttribute("data-distance", "1");
     expect(markers[1]).toHaveAttribute("data-distance", "0");
     expect(markers[1]).toHaveAttribute("data-preview", "true");
@@ -1385,6 +1475,7 @@ describe("SessionsPage", () => {
     ));
 
     const rail = document.querySelector(".session-list-pane") as HTMLElement;
+
     expect(await within(rail).findByText("Focused session")).toBeInTheDocument();
     expect(within(rail).queryByText("Catalog cleanup")).not.toBeInTheDocument();
     expect(rail.querySelector(".session-group")).not.toBeInTheDocument();
@@ -1405,6 +1496,7 @@ describe("SessionsPage", () => {
       lastSeenAt: "2026-05-01T20:10:00Z",
       eventCount: 3,
     };
+
     vi.mocked(getSessions).mockResolvedValue([sessions[0]]);
     vi.mocked(getSession).mockResolvedValue(oldSession);
 
@@ -1439,6 +1531,7 @@ describe("SessionsPage", () => {
         observedAt: "2026-06-22T19:00:00Z",
       },
     ];
+
     vi.mocked(getSessionTranscript).mockImplementation(
       async (id: string, params: SessionTranscriptParams = {}) =>
         params.before
@@ -1452,6 +1545,7 @@ describe("SessionsPage", () => {
     render(() => <SessionsPage />);
 
     const loadOlder = await screen.findByRole("button", { name: "Load older events" });
+
     expect(screen.getByText(`${events.length} loaded`)).toBeInTheDocument();
     fireEvent.click(loadOlder);
 
@@ -1505,14 +1599,19 @@ describe("SessionsPage", () => {
       eventCount: 4,
       savedMeldCount: 0,
     });
+
     vi.mocked(getProjectSessions).mockImplementation((projectKey: string) => {
-      if (projectKey === "project-a") return Promise.resolve([sessions[0]]);
+      if (projectKey === "project-a") {
+        return Promise.resolve([sessions[0]]);
+      }
+
       return new Promise<AgentSession[]>(() => undefined);
     });
 
     render(() => <SessionsPage project={project()} defaultToFirst />);
 
     const rail = document.querySelector(".session-list-pane") as HTMLElement;
+
     expect(await within(rail).findByText("Focused session")).toBeInTheDocument();
     await waitFor(() =>
       expect(getSessionTranscript).toHaveBeenCalledWith("session-1", { limit: 50, q: undefined }),
@@ -1554,6 +1653,7 @@ describe("SessionsPage", () => {
     ));
 
     const rail = document.querySelector(".session-list-pane") as HTMLElement;
+
     expect(await within(rail).findByText("Focused session")).toBeInTheDocument();
     await waitFor(() => expect(sourceFilter.matches).toHaveBeenCalledWith(sessions));
     expect(within(rail).queryByText("Catalog cleanup")).not.toBeInTheDocument();
@@ -1588,6 +1688,7 @@ describe("SessionsPage", () => {
 
     await screen.findAllByText("Use the calmer session layout");
     const row = document.getElementById("event-evt-decision");
+
     expect(row).toHaveClass("event-flow-row--target");
     expect(getEvent).not.toHaveBeenCalled();
   });
@@ -1604,6 +1705,7 @@ describe("SessionsPage", () => {
       metadata: { decision: "Keep the exact older decision reachable" },
       observedAt: "2026-05-01T20:00:00Z",
     };
+
     vi.mocked(getSessionTranscript).mockResolvedValue(
       transcriptResponse(events.filter((event) => event.id !== olderTarget.id)),
     );
@@ -1656,6 +1758,7 @@ describe("SessionsPage", () => {
     }));
     const head = [...replies].reverse().concat(prompt);
     const cursor = `${prompt.observedAt}|${prompt.id}`;
+
     vi.mocked(getSessionTranscript).mockImplementation(async (_id, params = {}) =>
       params.before
         ? transcriptResponse([target, earlierPrompt])
@@ -1666,6 +1769,7 @@ describe("SessionsPage", () => {
     render(() => <SessionsPage selectedSessionId="session-1" targetEventId={target.id} />);
 
     const answer = await screen.findByText(target.text!);
+
     expect(answer.closest(".prompt-turn")).toHaveClass("prompt-turn--preamble");
     expect(document.getElementById(`event-${target.id}`)).toHaveClass("event-flow-row--target");
     expect(getEvent).toHaveBeenCalledWith(target.id);
@@ -1678,6 +1782,7 @@ describe("SessionsPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Load older events" }));
     await screen.findByText(earlierPrompt.text!);
     const turn = screen.getByText(target.text!).closest(".prompt-turn") as HTMLElement;
+
     expect(turn).not.toHaveClass("prompt-turn--preamble");
     expect(within(turn).getByText(earlierPrompt.text!)).toBeInTheDocument();
     expect(within(turn).queryByText(prompt.text!)).not.toBeInTheDocument();
@@ -1713,6 +1818,7 @@ describe("SessionsPage", () => {
     render(() => <SessionsPage />);
 
     const rail = document.querySelector(".session-list-pane") as HTMLElement;
+
     expect(await within(rail).findByText("Focused session")).toBeInTheDocument();
     expect(within(rail).getByText("Catalog cleanup")).toBeInTheDocument();
     expect(
@@ -1726,6 +1832,7 @@ describe("SessionsPage", () => {
     render(() => <SessionsPage />);
 
     const rail = document.querySelector(".session-list-pane") as HTMLElement;
+
     expect(
       await within(rail).findByRole("button", { name: "Toggle 2 subagent sessions" }),
     ).toHaveAttribute("aria-expanded", "false");
@@ -1734,6 +1841,7 @@ describe("SessionsPage", () => {
     const catalogRow = within(rail)
       .getByText("Catalog cleanup")
       .closest(".session-row-block") as HTMLElement;
+
     expect(
       within(catalogRow).queryByRole("button", { name: /subagent sessions/ }),
     ).not.toBeInTheDocument();
@@ -1750,6 +1858,7 @@ describe("SessionsPage", () => {
     const expander = await within(rail).findByRole("button", {
       name: "Toggle 1 subagent sessions",
     });
+
     expect(getSessionLinks).not.toHaveBeenCalled();
 
     fireEvent.click(expander);
@@ -1788,11 +1897,13 @@ describe("SessionsPage", () => {
     );
     expect(screen.getByRole("button", { name: "Subagent: code-reviewer" })).toBeInTheDocument();
     const toggle = screen.getByRole("button", { name: "Expand lineage map" });
+
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(toggle);
     expect(screen.getByRole("region", { name: "Agent lineage map" })).toBeInTheDocument();
     expect(document.querySelector(".dag-stage--lineage")).toBeInTheDocument();
     const lineage = document.querySelector(".session-lineage") as HTMLElement;
+
     expect(lineage).toBeInTheDocument();
     expect(lineage.querySelector('[data-node-id="session:session-1"]')).toHaveClass(
       "dag-node--current",

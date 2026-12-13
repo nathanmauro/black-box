@@ -114,6 +114,7 @@ export function eventHeadlineSpans(event: AgentEvent): HeadlineSpan[] {
       },
     ];
   }
+
   if (event.toolName) {
     const spans = presentationOf(event)
       .headline.map((span): HeadlineSpan =>
@@ -122,13 +123,23 @@ export function eventHeadlineSpans(event: AgentEvent): HeadlineSpan[] {
           : { kind: "arg", text: span.kind === "code" ? span.text : span.label },
       )
       .filter((span) => span.text);
-    if (spans.some((span) => span.text.trim())) return spans;
+
+    if (spans.some((span) => span.text.trim())) {
+      return spans;
+    }
   }
+
   const input = parseJsonObject(event.toolInputJson);
   const key = input ? primaryArgKey(input) : null;
-  if (key && input)
+
+  if (key && input) {
     return [{ kind: "arg", text: commandHeadline(String(input[key]), event.toolName) }];
-  if (event.text && !looksLikeJson(event.text)) return [{ kind: "label", text: event.text || "" }];
+  }
+
+  if (event.text && !looksLikeJson(event.text)) {
+    return [{ kind: "label", text: event.text || "" }];
+  }
+
   return [{ kind: "label", text: event.toolName || event.role || event.eventType || "Event" }];
 }
 
@@ -184,8 +195,11 @@ export function EventRenderer(props: { event: AgentEvent; textExpanded?: boolean
 
 function primaryArgKey(args: Record<string, unknown>): string | null {
   for (const key of PRIMARY_KEYS) {
-    if (typeof args[key] === "string" && args[key].trim()) return key;
+    if (typeof args[key] === "string" && args[key].trim()) {
+      return key;
+    }
   }
+
   return (
     Object.keys(args).find((key) => typeof args[key] === "string" && String(args[key]).trim()) ||
     null
@@ -193,20 +207,26 @@ function primaryArgKey(args: Record<string, unknown>): string | null {
 }
 
 function duplicatesToolOutput(event: AgentEvent): boolean {
-  if (!event.text || !event.toolOutputJson) return false;
+  if (!event.text || !event.toolOutputJson) {
+    return false;
+  }
+
   return payloadText(event.toolOutputJson)?.trim() === event.text.trim();
 }
 
 function commandHeadline(value: string, toolName: string | null | undefined): string {
   const patchFile = /^\*\*\*\s+(?:Update|Add|Delete) File:\s*(.+)$/mu.exec(value)?.[1];
+
   if (String(toolName || "").toLowerCase() === "apply_patch" && patchFile) {
     return `Patch ${truncatePath(patchFile.trim())}`;
   }
+
   const lines = value
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean);
   const firstUseful = lines.find((line) => !line.startsWith("#")) ?? lines[0] ?? value.trim();
   const suffix = lines.length > 1 ? ` +${lines.length - 1} lines` : "";
+
   return `${truncatePath(firstUseful).slice(0, 180)}${suffix}`;
 }
