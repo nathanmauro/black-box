@@ -1,5 +1,78 @@
 # Project continuity
 
+## Board
+
+Open `/board` to review active hazards, invariants, open loops with a due follow-up or stale lease,
+and recent recorded decisions. Enter a project path or registered alias to narrow every section.
+The Board shows up to six entries per section. Resolve, renew, or abandon uses the same guarded
+review operation as `/broadcasts`. The Board refreshes on relevant live changes and when its tab
+becomes visible. Use **Refresh board** to check a time-based lease while it stays open. Open a decision or copy its citation to return to the exact
+recorded event. A new recorder offers a setup preview and the command for a separate scratch demo.
+
+## Project storyline
+
+Select **Timeline** on a project to read its newest 250 events and saved melds. **Load older
+blocks** follows the last displayed block. A newer capture can appear on the next visit without
+shifting an older page you are reading.
+
+`GET /api/projects/{projectKey}/timeline/page` returns newest-first blocks and their total count.
+Pass its opaque `nextBefore` as `before` to read the next page. The continuation omits the count
+or returns it as null. Equal instants are ordered by source type and then identifier, both descending.
+The original `/timeline?limit=…&offset=…` endpoint retains its ascending order.
+
+## Reading a long session
+
+Browse fetches the newest 50 transcript events first. **Load older events** keeps the current
+reading position and requests up to 250 older events per page. The timeline and conversation
+outline render a window of a long session. Focus the outline and use the arrow keys, Home, or End
+to select a turn, then press Enter to read it. In **Find in session**, Enter and Shift+Enter
+select the next and previous match. Clearing the search restores your place in the loaded history.
+
+When a live capture dates back into an already loaded page, the reader fetches the affected
+transcript rows. An expanded command stays open at the same reading position while that history
+fills in. Older history beyond the loaded cursor remains available through **Load older events**.
+
+Grep and Glob receipts show the recorded search pattern and path. Expand a result to read
+matching lines, counts by file, or returned paths. The preview shows up to 24 nonempty lines
+and 2,400 characters. When a tool reports truncation, an incomplete total, or an applied limit
+or offset, the result displays that information. Use **Copy search result** for the complete
+stored payload, including any tool-reported limits.
+
+The Turns view shows recorded `update_plan` and `TodoWrite` steps with their captured statuses.
+Expand **Plan** to see the first 24 steps or copy the original input. Markdown returned by a
+file read has a text-only preview of headings, lists and fenced code. Its **Original Markdown**
+disclosure and copy button preserve the recorded source, including whitespace and markup.
+
+Switch to **Commands** to see shell executions on the loaded pages. The timing summary adds the
+recorded `duration_ms` from tool completions in the current list. Search narrows the total to
+matching commands. The coverage count includes explicit zeroes and excludes missing durations.
+When the recorded timings vary, expand **Duration distribution** to see the observed range and
+command count in each occupied bar. Positive durations use a logarithmic scale. Zero has its own bar.
+Overlapping commands each contribute their recorded duration to the sum.
+
+Turns and Commands recognize Bash, Shell, `exec_command`, `run_command`, `run_terminal_command`
+and `shell_command` captures. Turns keeps extra alias options and structured diagnostics
+available alongside the command. An identified tool call and its matching completion share one row.
+Open a command to see up to twelve final output
+lines and its recorded exit code. Expanded commands stay open across searches and live updates.
+When a tool reports a failure, its call ID can associate the failure with a single pending command.
+An ambiguous or unidentified failure gets its own row. If the recorder has no command text, the
+row shows the recorded failure and its available output. **Copy command** keeps the captured shell
+text, including line breaks. For a complete recording, **Copy output** preserves the recorded output. When stdout
+and stderr were captured separately, it copies their recorded JSON envelope.
+
+A compact command receipt shows the SHA-256 and byte count of the redacted JSON at capture.
+**Copy tail** copies the retained text, up to 2,048 UTF-8 bytes. The reader identifies captures
+where the redactor withheld unscanned content. If an archive was saved at capture, **Download
+archived JSON** requests it on demand. An archive may have expired while its receipt and tail
+remain available.
+
+Run `npm --prefix frontend run e2e -- large-session.spec.ts` to measure the packaged reader in
+Chromium. The fixture creates 16,000 events in the test database, loads every cursor page and
+checks a 3,000 connected-node and 80 MiB JavaScript heap budget at desktop and phone widths.
+
+## Project recall
+
 Use `project` to select an exact logical project and `query` to ask a separate question. The same
 fields work with `GET /api/recall` and MCP `recallContext`. Existing `scope` (HTTP) and `repoOrTopic`
 (MCP) inputs remain supported. A nonblank legacy input combined with either new field is invalid.
@@ -68,6 +141,26 @@ refresh also invalidates an older page's success/error if its starting cursor ha
 intervening events reachable. See the
 [reader request-state verification](superpowers/plans/2026-10-03-session-reader-request-state.md).
 
+## Citing recorded evidence
+
+Expand a Stream search result to read its source with **Open at this event**. **Copy citation**
+copies the full event ID, the first line of the recorded heading when available, and its Browse
+URL. Structured captures in Browse and Recall offer the same action. A recorded next action
+accompanies handoff citations.
+
+Historical client spellings such as `decision` and `handoff` open the same structured cards.
+Decision cards show rejected options with a strike-through. Record an alternative as
+`Option: reason` to keep the reason readable beside the option. Entries containing only an option
+display that option on its own.
+
+Evidence cards show the original source reference, observed time, digest, and excerpt when recorded.
+**Supports** and **Refutes** keep the writer’s direction. Selecting an event reference opens its
+owning session at that event. Selecting an idea key opens its latest recorded revision.
+The reader resolves a reference when selected. An unavailable target leaves the evidence in view.
+
+Projection cards list the recorded possibilities, their descriptions, and each path’s own
+confidence when supplied. **Recorded text** opens the stored body for either kind of capture.
+Long captures use **Show full message**.
 
 ## Record a changed decision
 
@@ -283,7 +376,6 @@ normal tests only read frozen snapshots. The REST contract matrix remains hand-m
 
 Functional verification establishes isolation and preservation of evidence. It does not establish
 improved agent productivity; continuation quality still needs evaluation on representative tasks.
-
 
 ## Saved braids
 

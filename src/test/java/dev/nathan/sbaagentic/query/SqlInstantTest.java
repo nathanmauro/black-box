@@ -15,8 +15,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.transaction.support.TransactionTemplate;
 
 class SqlInstantTest {
     @TempDir
@@ -59,7 +61,7 @@ class SqlInstantTest {
             connection.commit();
             connection.setAutoCommit(true);
             // Existing durable stream migration is outside the measured chronological index build.
-            StreamPositionStore.initialize(jdbc);
+            StreamPositionStore.initialize(jdbc, new TransactionTemplate(new DataSourceTransactionManager(source)));
             jdbc.execute(
                     "CREATE INDEX idx_agent_events_human ON agent_events(observed_at DESC,id DESC) WHERE human_text IS NOT NULL");
             List<String> original = jdbc.queryForList("SELECT observed_at FROM agent_events ORDER BY id", String.class);

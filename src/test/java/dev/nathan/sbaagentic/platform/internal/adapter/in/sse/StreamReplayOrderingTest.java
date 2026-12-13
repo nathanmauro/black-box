@@ -2,6 +2,7 @@ package dev.nathan.sbaagentic.platform.internal.adapter.in.sse;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -30,6 +31,24 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 class StreamReplayOrderingTest {
     @TempDir
     Path directory;
+
+    @Test
+    void missingAndExhaustedCountersRollBackTheEntireCapture() {
+        var f = fixture();
+        f.jdbc.update("UPDATE event_stream_state SET last_position = ? WHERE id = 1", Long.MAX_VALUE);
+        for (int attempt = 0; attempt < 2; attempt++) {
+            assertThatThrownBy(() -> f.capture("no-position", "2026-12-02T12:00:00Z"))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("missing or exhausted");
+            assertThat(f.jdbc.queryForObject("SELECT COUNT(*) FROM agent_sessions", Long.class))
+                    .isZero();
+            assertThat(f.jdbc.queryForObject("SELECT COUNT(*) FROM agent_events", Long.class))
+                    .isZero();
+            assertThat(f.jdbc.queryForObject("SELECT COUNT(*) FROM event_stream_positions", Long.class))
+                    .isZero();
+            f.jdbc.update("DELETE FROM event_stream_state WHERE id = 1");
+        }
+    }
 
     @Test
     void lateAndTiedCapturesReplayInCommitOrderWithoutChangingObservedTime() {
@@ -73,7 +92,7 @@ class StreamReplayOrderingTest {
         String empty = f.replay.start(null, null).cursor();
         f.capture("one", "2026-10-02T12:00:00Z");
         String one = f.replay.start(null, null).cursor();
-        StreamPositionStore.initialize(f.jdbc);
+        StreamPositionStore.initialize(f.jdbc, f.tx);
         assertThat(f.replay.start(one, null).reset()).isFalse();
         assertThat(f.replay.page(empty, null, 2000).entries()).hasSize(1);
         for (String bad : List.of(
@@ -96,20 +115,21 @@ class StreamReplayOrderingTest {
         String cursor = f.replay.start(null, null).cursor();
         String event = f.jdbc.queryForObject("SELECT id FROM agent_events", String.class);
         f.jdbc.update("DELETE FROM agent_events WHERE id = ?", event);
-        StreamPositionStore.initialize(f.jdbc);
+        StreamPositionStore.initialize(f.jdbc, f.tx);
         assertThat(f.replay.start(cursor, null).reset()).isFalse();
         assertThat(f.jdbc.queryForObject("SELECT last_position FROM event_stream_state", Long.class))
                 .isEqualTo(1);
         f.jdbc.update(
-                "INSERT INTO agent_events(id, session_id, source, client_session_id, event_type, observed_at) "
-                        + "SELECT 'legacy', id, source, client_session_id, 'Observation', '2000-01-01T00:00:00Z' FROM agent_sessions LIMIT 1");
-        StreamPositionStore.initialize(f.jdbc);
+                "INSERT INTO agent_events(id, session_id, source, client_session_id, event_type, observed_at) SELECT"
+                        + " 'legacy', id, source, client_session_id, 'Observation', '2000-01-01T00:00:00Z' FROM"
+                        + " agent_sessions LIMIT 1");
+        StreamPositionStore.initialize(f.jdbc, f.tx);
         assertThat(f.replay.page(cursor, null, 2000).entries())
                 .extracting(e -> e.event().id())
                 .containsExactly("legacy");
         assertThat(f.jdbc.queryForObject("SELECT observed_at FROM agent_events WHERE id='legacy'", String.class))
                 .isEqualTo("2000-01-01T00:00:00Z");
-        StreamPositionStore.initialize(f.jdbc);
+        StreamPositionStore.initialize(f.jdbc, f.tx);
         assertThat(f.jdbc.queryForObject("SELECT COUNT(*) FROM event_stream_positions", Long.class))
                 .isEqualTo(2);
     }
@@ -152,12 +172,15 @@ class StreamReplayOrderingTest {
         String b = f.capture("B", "2026-10-02T11:00:00Z");
         broadcaster.publishEventAppended(payload(b)); // B's callback arrives first.
         broadcaster.publishEventAppended(payload(a));
+        await().untilAsserted(() ->
+                assertThat(stream.getResponse().getContentAsString()).contains(b));
         String output = stream.getResponse().getContentAsString();
         assertThat(output.indexOf("\"id\":\"" + a)).isLessThan(output.indexOf("\"id\":\"" + b));
         assertThat(output).containsOnlyOnce("\"id\":\"" + a).containsOnlyOnce("\"id\":\"" + b);
         String lostPublication = f.capture("C", "2026-10-02T10:00:00Z");
         broadcaster.heartbeat();
-        assertThat(stream.getResponse().getContentAsString()).contains(lostPublication);
+        await().untilAsserted(() ->
+                assertThat(stream.getResponse().getContentAsString()).contains(lostPublication));
         broadcaster.closeAll();
     }
 
@@ -166,15 +189,16 @@ class StreamReplayOrderingTest {
         var f = fixture();
         String start = f.replay.start(null, null).cursor();
         // SQL fixture imports are assigned positions by the same startup migration as old databases.
-        f.jdbc.update(
-                "INSERT INTO agent_sessions(id,source,client_session_id,title,started_at,last_seen_at) VALUES ('bulk','codex','bulk','fixture','2000-01-01T00:00:00Z','2000-01-01T00:00:00Z')");
+        f.jdbc.update("INSERT INTO agent_sessions(id,source,client_session_id,title,started_at,last_seen_at) VALUES"
+                + " ('bulk','codex','bulk','fixture','2000-01-01T00:00:00Z','2000-01-01T00:00:00Z')");
         f.tx.executeWithoutResult(status -> {
             for (int i = 0; i < 2001; i++)
                 f.jdbc.update(
-                        "INSERT INTO agent_events(id,session_id,source,client_session_id,event_type,observed_at) VALUES (?,'bulk','codex','bulk','Observation','2000-01-01T00:00:00Z')",
+                        "INSERT INTO agent_events(id,session_id,source,client_session_id,event_type,observed_at)"
+                                + " VALUES (?,'bulk','codex','bulk','Observation','2000-01-01T00:00:00Z')",
                         "bulk-" + String.format("%04d", i));
         });
-        StreamPositionStore.initialize(f.jdbc);
+        StreamPositionStore.initialize(f.jdbc, f.tx);
         f.jdbc.update("DELETE FROM agent_events WHERE id = 'bulk-0001'");
         var broadcaster = new EventBroadcaster();
         var mvc = MockMvcBuilders.standaloneSetup(new FixtureController(broadcaster, f, start))
@@ -197,15 +221,16 @@ class StreamReplayOrderingTest {
     @Test
     void failedHistoricalBackfillRollsBackAllPositionsAndCounter() {
         var f = fixture();
-        f.jdbc.update(
-                "INSERT INTO agent_sessions(id,source,client_session_id,title,started_at,last_seen_at) VALUES ('s','codex','s','fixture','2000-01-01T00:00:00Z','2000-01-01T00:00:00Z')");
+        f.jdbc.update("INSERT INTO agent_sessions(id,source,client_session_id,title,started_at,last_seen_at) VALUES"
+                + " ('s','codex','s','fixture','2000-01-01T00:00:00Z','2000-01-01T00:00:00Z')");
         for (String id : List.of("legacy-a", "legacy-bad"))
             f.jdbc.update(
-                    "INSERT INTO agent_events(id,session_id,source,client_session_id,event_type,observed_at) VALUES (?,'s','codex','s','Observation','2000-01-01T00:00:00Z')",
+                    "INSERT INTO agent_events(id,session_id,source,client_session_id,event_type,observed_at) VALUES"
+                            + " (?,'s','codex','s','Observation','2000-01-01T00:00:00Z')",
                     id);
-        f.jdbc.execute(
-                "CREATE TRIGGER fail_backfill BEFORE UPDATE ON event_stream_state WHEN NEW.last_position > OLD.last_position BEGIN SELECT RAISE(ABORT, 'fixture backfill failure'); END");
-        assertThatThrownBy(() -> StreamPositionStore.initialize(f.jdbc))
+        f.jdbc.execute("CREATE TRIGGER fail_backfill BEFORE UPDATE ON event_stream_state WHEN NEW.last_position >"
+                + " OLD.last_position BEGIN SELECT RAISE(ABORT, 'fixture backfill failure'); END");
+        assertThatThrownBy(() -> StreamPositionStore.initialize(f.jdbc, f.tx))
                 .isInstanceOf(org.springframework.dao.DataAccessException.class);
         assertThat(f.jdbc.queryForObject("SELECT last_position FROM event_stream_state", Long.class))
                 .isZero();
@@ -214,7 +239,7 @@ class StreamReplayOrderingTest {
         assertThat(f.jdbc.queryForObject("SELECT COUNT(*) FROM agent_events", Long.class))
                 .isEqualTo(2);
         f.jdbc.execute("DROP TRIGGER fail_backfill");
-        StreamPositionStore.initialize(f.jdbc);
+        StreamPositionStore.initialize(f.jdbc, f.tx);
         assertThat(f.jdbc.queryForObject("SELECT last_position FROM event_stream_state", Long.class))
                 .isEqualTo(2);
     }
@@ -222,16 +247,17 @@ class StreamReplayOrderingTest {
     @Test
     void moderateHistoricalBackfillStaysSqlSideAndStableAcrossRestart() {
         var f = fixture();
-        f.jdbc.update(
-                "INSERT INTO agent_sessions(id,source,client_session_id,title,started_at,last_seen_at) VALUES ('s','codex','s','fixture','2000-01-01T00:00:00Z','2000-01-01T00:00:00Z')");
-        f.jdbc.update(
-                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<20000) INSERT INTO agent_events(id,session_id,source,client_session_id,event_type,observed_at) SELECT 'legacy-' || i,'s','codex','s','Observation','2000-01-01T00:00:00Z' FROM n");
+        f.jdbc.update("INSERT INTO agent_sessions(id,source,client_session_id,title,started_at,last_seen_at) VALUES"
+                + " ('s','codex','s','fixture','2000-01-01T00:00:00Z','2000-01-01T00:00:00Z')");
+        f.jdbc.update("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<20000) INSERT INTO"
+                + " agent_events(id,session_id,source,client_session_id,event_type,observed_at) SELECT 'legacy-'"
+                + " || i,'s','codex','s','Observation','2000-01-01T00:00:00Z' FROM n");
         long started = System.nanoTime();
-        StreamPositionStore.initialize(f.jdbc);
+        StreamPositionStore.initialize(f.jdbc, f.tx);
         System.out.println(
                 "Disposable 20000-event SQLite stream backfill: " + (System.nanoTime() - started) / 1_000_000 + " ms");
         String before = f.replay.start(null, null).cursor();
-        StreamPositionStore.initialize(f.jdbc);
+        StreamPositionStore.initialize(f.jdbc, f.tx);
         assertThat(f.replay.start(null, null).cursor()).isEqualTo(before);
         assertThat(f.jdbc.queryForObject("SELECT COUNT(*) FROM event_stream_positions", Long.class))
                 .isEqualTo(20000);
@@ -271,11 +297,10 @@ class StreamReplayOrderingTest {
                 jdbc,
                 store,
                 new TransactionTemplate(new DataSourceTransactionManager(ds)),
-                new StreamReplayRepository(jdbc));
+                new StreamReplayRepository(jdbc, "sqlite"));
     }
 
     static EventIngestRequest request(String session, String time) {
-
         return new EventIngestRequest(
                 "codex",
                 session,
@@ -303,7 +328,6 @@ class StreamReplayOrderingTest {
     }
 
     private static StreamEvents.EventAppended payload(String id) {
-
         return new StreamEvents.EventAppended(
                 "s",
                 "codex",

@@ -26,11 +26,13 @@ class SbaConfigurationTest {
             .withUserConfiguration(SbaConfiguration.class);
 
     @Test
-    void bindsExternalSummaryBackendByDefault() {
+    void disablesModelSummariesAndElasticsearchByDefault() {
         contextRunner.run(context -> {
             assertThat(context.getEnvironment().getProperty("sba.summary.backend"))
-                    .isEqualTo("external");
-            assertThat(context.getBean(SummaryProperties.class).getBackend()).isEqualTo("external");
+                    .isEqualTo("none");
+            assertThat(context.getBean(SummaryProperties.class).getBackend()).isEqualTo("none");
+            assertThat(context.getBean(ElasticsearchProperties.class).isEnabled())
+                    .isFalse();
             assertThat(context.getBean(AskProperties.class).getDefaultAskCitations())
                     .isEqualTo(6);
             assertThat(context.getBean(ElasticsearchProperties.class).getIndexName())

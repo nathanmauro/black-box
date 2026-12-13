@@ -3,6 +3,7 @@ package dev.nathan.sbaagentic.recording;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.nathan.sbaagentic.TemporarySqliteDatabase;
 import dev.nathan.sbaagentic.project.ProjectAliasRequest;
 import dev.nathan.sbaagentic.project.internal.application.ProjectAliasService;
 import dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite.EventFtsIndex;
@@ -22,16 +23,17 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ContextConfiguration;
 
 /**
  * Proves the SQLite global activity feed contract: newest-first ordering, facet-aware filtering,
  * meaningful-event narrowing, keyset pagination, and live head refetch windows.
  */
+@ContextConfiguration(initializers = TemporarySqliteDatabase.class)
 @SpringBootTest(
         properties = {
             // A temp file DB takes the production WAL + busy_timeout path; cache=shared
             // memory throws SQLITE_LOCKED on writer collisions, ignoring busy_timeout.
-            "spring.datasource.url=jdbc:sqlite:${java.io.tmpdir}/bb-event-feed-test-${random.uuid}.db",
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
             "sba.elasticsearch.enabled=false",

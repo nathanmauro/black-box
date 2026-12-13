@@ -21,10 +21,26 @@ this automatically. The versioned cursor binds a database generation, append pos
 identity. A `stream.checkpoint` frame establishes a cursor even when a connection has seen no
 captures, and advances through positions whose payloads were deleted or filtered out.
 
-A server that is stopping ends every stream cleanly, without resetting the connection, before it
-waits for in-flight requests; a stream opened while it stops delivers its opening comment and
-checkpoint, then ends. Reconnect with the last ID as usual: the restarted server resumes after it,
-including captures committed while the client was away.
+Each connected client has one delivery worker. Capture publishes a wakeup and returns while
+the worker reads committed positions and writes frames. Repeated wakeups coalesce. A pending
+`session.updated` hint is replaced by a later hint for the same session, as is a pending
+`broadcast.changed` hint for the same project and key. The worker rechecks authorization before
+each send. Clients that need current session or broadcast state can read a canonical snapshot
+after reconnecting.
+
+The delivery worker waits up to two seconds for the servlet socket to become writable. If the
+socket stays full, the server ends that subscription. A client can also have up to 64 distinct
+pending signals. Overflow ends only that subscription. The client resumes from its last
+delivered cursor. The default limit of 32 simultaneous stream workers
+can be set from 1 to 256 with `SBA_STREAM_MAX_SUBSCRIBERS`. A new connection at capacity
+receives HTTP 503. A slot becomes available when its worker finishes. An idle peer that
+disappears may occupy a slot until a subsequent frame or heartbeat detects the disconnect.
+Clients that open their own streams should back off before retrying a capacity response.
+
+A stopping server interrupts delivery and completes the streams before waiting for in-flight
+requests. A stream opened while it stops delivers its opening comment and checkpoint, then
+ends. The restarted server resumes after the last ID the client received, including captures
+committed while it was away.
 
 Each drain examines at most 2,000 positions plus one look-ahead. If another page exists,
 `replay.more` includes the last examined cursor and closes the connection. Reconnect to continue.
@@ -53,6 +69,16 @@ captures. The coarse seek retains the full boundary second; the payload filter c
 nanoseconds. Old/deleted positions interleaved after that initial candidate still consume bounded
 pages. The default browser stream has no time filter.
 
+On SQLite, a recent initial time filter looks up candidate event IDs in the raw timestamp index,
+then finds their earliest durable position. The first anchor also gives a fast answer when the
+filter includes the entire history. Extended years, ties and later arrivals keep their existing
+cursor semantics. A PostgreSQL server uses its existing seek.
+
+Two isolated recorders opened copies of the same 685,173-event database. The first checkpoint
+for a cutoff beyond its last event took 36.3 s and 4.4 s on the previous build, then 18 ms and
+15 ms with the indexed seek. A cutoff on its last recorded day took 5.07 s and 4.93 s before,
+then 46 ms and 17 ms. Both builds delivered identical starting checkpoints for each cutoff.
+
 ## Migration, deletion and restore
 
 Startup adds `event_stream_state` and `event_stream_positions`, then atomically assigns missing
@@ -61,6 +87,16 @@ reconstructed for preexisting rows. Migration never rewrites event payloads/time
 existing anchors, or lowers the counter. Backfill is SQL-side; first-start cost grows with existing
 history, while subsequent starts check for missing anchors. SQLite and PostgreSQL use the same
 transactional migration. A failed backfill rolls back its counter and position writes.
+
+On an established SQLite database the startup check compares the two ordered event-ID
+indexes, then fetches timestamps only for missing IDs. Deleted-event anchors survive. On
+matched scratch copies with 622,205 anchors, six warmed checks took 50–60 ms, down from
+722–843 ms. With three missing IDs and three tombstones, both versions assigned the same
+positions. Repair took 93–97 ms on the new path versus 848–956 ms previously. In four
+alternating recorder launches on fresh copies, time to the first successful status request
+was 4.95–5.61 seconds with this check and 8.61–9.17 seconds on the baseline. All four
+recorders accepted a new event at the expected next position. First-time migration and
+PostgreSQL retain the original historical scan.
 
 Position rows deliberately retain event IDs without an event foreign key. There is no production
 event deletion or position-retention API in this slice. If an operator removes a payload, its compact

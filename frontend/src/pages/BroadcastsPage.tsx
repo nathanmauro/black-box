@@ -2,28 +2,42 @@ import EmptyState from "../components/EmptyState";
 import { useSearchParams } from "@solidjs/router";
 import { createMemo, For, Show } from "solid-js";
 import BroadcastList from "../components/BroadcastList";
+import { BroadcastReviewActions, createBroadcastReview } from "../components/BroadcastReview";
 import type { BroadcastKind, ProjectBroadcast } from "../lib/api";
 import { createLiveBroadcasts } from "../lib/broadcasts";
 import { truncatePath } from "../lib/format";
 
 const KINDS: BroadcastKind[] = ["hazard", "invariant", "tentacle"];
 const LIST_LIMIT = 200;
-
 type BroadcastParams = {
+  project?: string;
   kind?: string;
   stale?: string;
   cleared?: string;
 };
 
 export default function BroadcastsPage() {
+  const [params] = useSearchParams<BroadcastParams>();
+  const project = createMemo(() => ({ value: params.project }));
+  // A previous project's rows and review feedback must disappear while the new read is pending.
+  return (
+    <Show when={project()} keyed>
+      {(scope) => <BroadcastWorkspace project={scope.value} />}
+    </Show>
+  );
+}
+
+function BroadcastWorkspace(props: { project?: string }) {
   const [params, setParams] = useSearchParams<BroadcastParams>();
   const kind = createMemo(() => KINDS.find((value) => value === params.kind));
   const staleOnly = () => params.stale === "1";
   const includeCleared = () => params.cleared === "1";
+  const displayedKind = () => (staleOnly() ? "tentacle" : kind());
 
   const filtered = () => kind() || staleOnly() || includeCleared();
-  const list = createLiveBroadcasts(() => ({
-    kind: kind(),
+  const { list, refetch } = createLiveBroadcasts(() => ({
+    project: props.project,
+    kind: displayedKind(),
     staleOnly: staleOnly(),
     includeCleared: includeCleared(),
     limit: LIST_LIMIT,
@@ -32,12 +46,16 @@ export default function BroadcastsPage() {
   const broadcasts = createMemo(() => (list.error ? [] : list().broadcasts));
   const groups = createMemo(() => groupByProject(broadcasts()));
 
+  const { pending, feedback, review } = createBroadcastReview(refetch);
+
   return (
     <section class="page ideas-page broadcasts-page">
       <header class="ideas-hero">
         <div>
           <h1>Broadcasts</h1>
           <p>Hazards, standing rules and unfinished work shared across sessions.</p>
+          <Show when={props.project}>{(project) => <p>Project {project()}</p>}</Show>
+          <p>With a row action focused, press D to resolve, R to renew, or A to abandon.</p>
         </div>
       </header>
 
@@ -49,8 +67,13 @@ export default function BroadcastsPage() {
               <button
                 type="button"
                 class="ideas-chip"
-                aria-pressed={kind() === value}
-                onClick={() => setParams({ kind: kind() === value ? undefined : value })}
+                aria-pressed={displayedKind() === value}
+                onClick={() =>
+                  setParams({
+                    kind: displayedKind() === value ? undefined : value,
+                    stale: undefined,
+                  })
+                }
               >
                 {value}
               </button>
@@ -63,7 +86,12 @@ export default function BroadcastsPage() {
             type="button"
             class="ideas-chip"
             aria-pressed={staleOnly()}
-            onClick={() => setParams({ stale: staleOnly() ? undefined : "1" })}
+            onClick={() =>
+              setParams({
+                stale: staleOnly() ? undefined : "1",
+                kind: !staleOnly() && kind() !== "tentacle" ? undefined : kind(),
+              })
+            }
           >
             stale tentacles only
           </button>
@@ -78,6 +106,9 @@ export default function BroadcastsPage() {
         </div>
       </div>
 
+      <p class="broadcast-feedback" role="status">
+        {feedback()}
+      </p>
       <Show when={list.error}>
         <p class="ideas-error" role="alert">
           Broadcasts unavailable: {String((list.error as Error)?.message ?? list.error)}
@@ -129,7 +160,21 @@ export default function BroadcastsPage() {
                 <h2 title={group.scope}>{truncatePath(group.scope)}</h2>
                 <span class="ideas-section-count">{group.items.length}</span>
               </header>
-              <BroadcastList broadcasts={group.items} />
+              <BroadcastList
+                broadcasts={group.items}
+                actions={(row) => (
+                  <Show
+                    when={row.status !== "cleared"}
+                    fallback={
+                      <small class="broadcast-meta">
+                        Cleared{row.clearReason ? ` · ${row.clearReason}` : ""}
+                      </small>
+                    }
+                  >
+                    <BroadcastReviewActions row={row} disabled={pending()} review={review} />
+                  </Show>
+                )}
+              />
             </section>
           )}
         </For>

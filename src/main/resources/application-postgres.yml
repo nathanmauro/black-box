@@ -9,7 +9,7 @@ spring:
       connection-test-query: SELECT 1
   sql:
     init:
-      schema-locations: classpath:schema-postgres.sql
+      schema-locations: classpath:schema-postgres.sql,classpath:schema-embedding-projection.sql
 
 sba:
   storage:

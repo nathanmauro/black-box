@@ -3,6 +3,7 @@ package dev.nathan.sbaagentic.project.internal.application.port;
 import dev.nathan.sbaagentic.project.ProjectSavedMeld;
 import dev.nathan.sbaagentic.project.ProjectSummary;
 import dev.nathan.sbaagentic.project.ProjectTimelineBlock;
+import dev.nathan.sbaagentic.project.internal.domain.ProjectTimelineCursor;
 import dev.nathan.sbaagentic.recording.AgentSession;
 import java.time.Instant;
 import java.util.List;
@@ -27,6 +28,10 @@ public interface ProjectCatalogStore {
     long countTimelineBlocks(String canonicalKey);
 
     List<ProjectTimelineBlock> timelineBlocks(String canonicalKey, int limit, int offset);
+
+    record TimelineSlice(List<ProjectTimelineBlock> items, ProjectTimelineCursor next) {}
+
+    TimelineSlice newestTimelineBlocks(String canonicalKey, int limit, ProjectTimelineCursor before);
 
     List<ProjectTimelineBlock> timelineBlocksForSession(String canonicalKey, String sessionId, int limit);
 

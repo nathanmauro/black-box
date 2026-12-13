@@ -7,14 +7,17 @@ Commands below assume the repository root unless a path is explicit. To download
 Box for the first time, start with [Install Black Box](installation.md), which also lists what each
 platform supports.
 
+Use the [open-loop inventory](open-loop-measurement.md) to measure stale broadcasts and the
+coverage of closure evidence from a SQLite backup or one read-only transaction.
+
 ## Command-line help
 
 Discover the JAR's commands without starting the application:
 
 ```bash
-java -jar target/sba-agentic-0.2.0.jar --help
-java -jar target/sba-agentic-0.2.0.jar ingest --help
-java -jar target/sba-agentic-0.2.0.jar help search
+java -jar target/black-box-0.3.0.jar --help
+java -jar target/black-box-0.3.0.jar ingest --help
+java -jar target/black-box-0.3.0.jar help search
 ```
 
 Top-level `-h` and `help`, and a known command followed by `-h`, also print help and exit
@@ -68,16 +71,37 @@ running server from a **Control–Option–B** shortcut. It installs its own app
 [companion](companion.md)'s recall field is the embedded alternative. Both open the Recall page with
 `run=1`; the helper uses the legacy `scope` parameter, which the page still accepts.
 
+### HTTP caching and compression
+
+The server enables HTTP compression for eligible responses when the client accepts it. The
+content-hashed Vite files under `/assets/` have a one-year, private, immutable cache lifetime.
+HTML, the web manifest, and other unversioned static resources use `no-store`, so a page reload
+can discover a new bundle.
+
 ### macOS launchd
 
 The deployment script updates an **existing healthy installation**. For initial setup, render and install
 [`scripts/black-box.plist.template`](../scripts/black-box.plist.template) with the actual Java,
-JAR, database, log, and service-label settings, build the initial JAR while no service uses it,
-bootstrap the service, and verify `/api/status`. For subsequent updates, use:
+JAR, database, log, service-label and working-directory settings. Use the canonical absolute
+checkout path for `@WORKING_DIRECTORY@` when rebuilding in place. Build the initial JAR while no
+service uses it, bootstrap the service, and verify `/api/status`. For subsequent updates, use:
 
 ```bash
 ./scripts/deploy-local.sh
 ```
+
+The launchd template sends application records to `@LOG_DIR@/black-box.log` through Logback.
+It rotates at 20 MB per segment and retains up to seven daily periods of compressed archives,
+with a combined archive cap of 200 MB. Several segments can roll on a busy day. The active
+file is separate from the archive cap. Foreground runs, containers and journald keep their
+normal console output unless file logging is configured.
+
+For an existing launch agent, set `LOGGING_FILE_NAME` to a writable absolute log path and
+`LOGGING_THRESHOLD_CONSOLE=OFF` in the plist environment at its next planned update.
+Use a different file from both `StandardOutPath` and `StandardErrorPath`: launchd holds
+those descriptors open while Logback rotates its own file. They still receive direct process
+output such as the startup banner or JVM diagnostics. Existing stdout logs require separate
+operator handling. Replacing the JAR alone preserves the installed plist.
 
 The script supports only an **unauthenticated loopback** installation: its readiness check is an
 unauthenticated `GET /api/status` on `127.0.0.1`, `localhost`, or `::1`, and enabling
@@ -95,7 +119,7 @@ files and external commands referenced by the installation are not fingerprinted
 For a reviewed build made in an isolated checkout, use its absolute canonical path:
 
 ```bash
-./scripts/deploy-local.sh --prebuilt-jar /path/to/isolated-build/target/sba-agentic-0.2.0.jar
+./scripts/deploy-local.sh --prebuilt-jar /path/to/isolated-build/target/black-box-0.3.0.jar
 ```
 
 Prebuilt mode never runs Maven. Without `--prebuilt-jar`, deployment clean-builds the frontend and
@@ -150,6 +174,10 @@ packaging performed for E2E tests, can overwrite `target/` while a service is us
 managed deploy sequence or build in an isolated checkout/output location. A live PID alone does
 not establish health: check `/api/status`, the UI, and a representative API route after restart.
 
+When enabled, the local model and Elasticsearch each use at most 500 ms for the connection and
+read timeouts on their status probes. A shorter configured provider timeout also applies to probes.
+Model completions and search requests use their configured operation timeouts.
+
 ### Stopping and restarting
 
 Stopping the service first ends every `/api/stream` subscription, because those responses never
@@ -158,7 +186,9 @@ finish on their own. They end cleanly, so browsers and other `EventSource` clien
 [durable stream recovery](durable-stream-recovery.md)). During shutdown a new `/api/stream` request
 ends after its opening frames. MCP is stateless: each `POST /mcp` is answered on its own, there is
 no `Mcp-Session-Id` and no listening stream (`GET /mcp` answers 405), so MCP clients keep working
-across a restart without reconnecting a session. Graceful shutdown then waits for
+across a restart without reconnecting a session. A request for an unsupported MCP method,
+including `server/discover`, returns JSON-RPC error `-32601` with the original request ID.
+Graceful shutdown then waits for
 in-flight requests and their post-commit fan-out, such as Elasticsearch indexing, for at most
 `spring.lifecycle.timeout-per-shutdown-phase` (2 seconds) per shutdown phase. That bound also ends
 shutdown before browsers reconnect, 3 seconds after a stream ends; a reconnect answered with 503 by
@@ -204,15 +234,15 @@ The same relative-command consideration applies to the launchd template.
 Build from a checkout whose JAR is not serving a running process:
 
 ```bash
-mvn clean -DskipTests package
+./mvnw clean -DskipTests package
 docker build -t black-box .
 docker run --rm -p 127.0.0.1:8766:8766 -v black-box-data:/data black-box
 ```
 
 The image binds all interfaces inside the container; this command publishes only host loopback.
 The named volume retains the SQLite database. The local image copies only the JAR: it does not
-include the default external summary wrapper, provider CLI, or credentials. Explicitly provision
-those for external summaries, or choose `SBA_SUMMARY_BACKEND=local` and configure a reachable
+include the bundled external summary wrapper, provider CLI, or credentials. To use
+`SBA_SUMMARY_BACKEND=external`, provision those dependencies. For `SBA_SUMMARY_BACKEND=local`, configure a reachable
 OpenAI-compatible local server. With local AI disabled/unavailable, that backend falls back to a
 compacted transcript. The cloud build uses [`Dockerfile.cloud`](../Dockerfile.cloud).
 
@@ -227,13 +257,14 @@ These tables cover the application variables; hook and wrapper variables are sep
 
 | Variable                               | Default                                      | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | -------------------------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SBA_MCP_COMPACT_CATALOG`              | `false`                                      | Serve the nine-tool compact MCP catalog for every client of this process. The default catalog has 16 tools. [Agent integration](agent-integration.md#memory-tools)                                                                                                                                                                                                                                                                                                                                                                      |
 | `SBA_PORT`                             | `8766`                                       | HTTP port                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `SBA_BIND_ADDRESS`                     | `127.0.0.1`                                  | Bind address; authentication is optional and disabled by default. Enable [authentication](authentication.md) and HTTPS before network exposure.                                                                                                                                                                                                                                                                                                                                                                                         |
 | `SBA_DATASOURCE_URL`                   | `jdbc:sqlite:sba-agentic.db`                 | Default SQLite location; the PostgreSQL profile defaults to `jdbc:postgresql://localhost:5432/blackbox`.                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `SPRING_PROFILES_ACTIVE`               | No PostgreSQL profile                        | Set `postgres` to select the PostgreSQL driver, schema, and SQL behavior.                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `SBA_DATASOURCE_USERNAME`              | `blackbox`                                   | PostgreSQL database role                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `SBA_DATASOURCE_PASSWORD`              | Empty                                        | PostgreSQL password, supplied through a protected runtime environment                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `SBA_DATASOURCE_POOL_SIZE`             | `8`                                          | PostgreSQL maximum connections; default SQLite pool size is fixed at 4                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `SBA_DATASOURCE_POOL_SIZE`             | `8`                                          | PostgreSQL maximum connections (SQLite has separate read and write pools)                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `SBA_AUTH_ENABLED`                     | `false`                                      | Enable the browser-session and agent-bearer authentication boundary                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `SBA_AUTH_USERNAME`                    | `blackbox`                                   | Browser login name                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `SBA_AUTH_PASSWORD`                    | Empty                                        | Independently generated browser secret; required when authentication is enabled                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
@@ -248,7 +279,7 @@ These tables cover the application variables; hook and wrapper variables are sep
 | `SBA_EDITOR_ALLOWLIST`                 | Fixed Cursor and VS Code CLI locations       | Comma-separated absolute executable allowlist; not automatic discovery of installed editors                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `SBA_EDITOR_TIMEOUT`                   | `5s`                                         | Maximum editor/Finder handoff time                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `SBA_STREAM_COUNT_DEADLINE`            | `5s`                                         | Longest a Stream filter-count read runs on SQLite; past it the counts report `reason: "timeout"`                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `SBA_STREAM_FEED_DEADLINE`             | `20s`                                        | Longest a Stream feed page runs on SQLite; past it `GET /api/events` returns 503 `read_timeout`                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `SBA_STREAM_FEED_DEADLINE`             | `20s`                                        | Longest a Stream feed page runs on SQLite; past it `GET /api/events` returns 503 `sqlite_read_timeout`                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `SBA_EXPORT_OBSIDIAN_DIR`              | Empty                                        | Configure the built-in Markdown summary export target; export is explicitly requested through API/UI                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `SBA_PROJECTS_VOICE_CANONICAL_SCOPE`   | Empty                                        | Optional verified voice project path. When set, exact dated Codex voice-session directories (`~/Documents/Codex/YYYY-MM-DD/realtime-voice-chat[-N]` or `YYYY-MM-DD-new-realtime-voice-chat`) are grouped under it as reversible `codex-voice` aliases. Recorded session paths are preserved and captures are never classified by a project mentioned in conversation. Leave unset to disable; existing `codex-voice` aliases can be removed with `DELETE /api/project-aliases?aliasKey=...`. See [ChatGPT MCP gateway](chatgpt-mcp.md). |
 
@@ -611,6 +642,18 @@ saved melds and braids; the text sent to a summary or meld backend; the summary,
 meld preview that come back; and export. So a plain `diff`, a Markdown table, a `launchctl list`
 argument or any other display no rule knows still cannot carry one of these values into storage.
 
+When ingestion redaction or configured-value masking is active, each tool input, tool output or
+metadata tree has a separate scan budget of 50,000 visited values and member names, and
+4,194,304 UTF-16 code units across strings and names. If either
+limit is exceeded, the recorder replaces that entire field with a redaction marker and keeps
+the rest of the event. Object and array fields retain their outer type. The depth and individual
+scalar limits still apply within the budget.
+
+A capture containing a registered credential in its source, session ID, turn ID, event type,
+role, cwd, tool name or retry receipt ID returns HTTP 400 before a database write. The response
+omits the value. These fields identify or group evidence, so replacing them with a common marker
+could combine unrelated records. Both regular and idempotent captures enforce this check.
+
 - A value is matched as written and as a display can encode it: JSON-escaped (also with escaped
   slashes, HTML-safe `\u003c` escapes in either hex case, and escaped twice as JSON inside a JSON
   string), URL-encoded (`+` or `%20`, either hex case), XML-escaped, and Base64 (standard and URL
@@ -668,7 +711,7 @@ database, not the service database. See [PostgreSQL](postgres-backend.md).
 
 | Variable                       | Default                           | Purpose                                                                                                            |
 | ------------------------------ | --------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `SBA_SUMMARY_BACKEND`          | `external`                        | Summary backend; choose `local` explicitly for local model use                                                     |
+| `SBA_SUMMARY_BACKEND`          | `none`                            | Set to `local` or `external` to enable model-generated summaries                                                   |
 | `SBA_SUMMARY_EXTERNAL_COMMAND` | `scripts/summarize-with-codex.sh` | External summary command, executed through `/bin/sh -c`                                                            |
 | `SBA_SUMMARY_TIMEOUT`          | `10m`                             | External summary subprocess timeout                                                                                |
 | `SBA_LOCAL_AI_ENABLED`         | `true`                            | Enable OpenAI-compatible local model calls                                                                         |
@@ -678,11 +721,14 @@ database, not the service database. See [PostgreSQL](postgres-backend.md).
 | `SBA_LOCAL_AI_API_KEY`         | `lm-studio`                       | Local-compatible API credential; replace when the selected server requires it                                      |
 | `SBA_LOCAL_AI_MAX_INPUT_CHARS` | `8000`                            | Per-request input window; larger transcripts are map-reduced                                                       |
 
-Summaries are scheduled automatically in the background when a session records a terminal
-event (`SessionEnd`, `Stop`, or `SubagentStop`) and has no summary yet; `summarize` and
-`summarize-missing` run them explicitly. A restart stops unfinished background summaries; see
-[Stopping and restarting](#stopping-and-restarting). Default external summarization can send transcript text
-through the selected vendor; that text passes export redaction first (see
+Terminal events (`SessionEnd`, `Stop`, or `SubagentStop`) schedule background finalization.
+With the default backend, a qualifying handoff supplies the summary. Other sessions keep their
+existing summary or stay unsummarized. The `summarize-missing` command applies the same rules.
+Explicit `summarize` requests require a configured model backend and return HTTP 503 when disabled.
+For interrupted summaries, see [Stopping and restarting](#stopping-and-restarting).
+
+With `SBA_SUMMARY_BACKEND=external`, the summary command can send transcript text
+to the selected vendor. That text passes export redaction first (see
 [Configuration](#configuration)), which removes recognized credentials but is not a guarantee. Both
 [`summarize-with-codex.sh`](../scripts/summarize-with-codex.sh) and
 [`summarize-with-claude.sh`](../scripts/summarize-with-claude.sh) are supplied. Select the latter
@@ -760,6 +806,74 @@ Semantic recall returns Decisions, Handoffs, Observations, Ideas, and Evidence. 
 summary vectors are stored but not returned by recall, and the full event corpus is not
 semantically indexed. Elasticsearch is independent of memory embeddings. The floor is a dated
 measurement, not a universal relevance guarantee; remeasure when the model or corpus changes.
+
+#### Automatic event embeddings
+
+With memory embeddings enabled, a single worker reads new committed positions on SQLite and
+PostgreSQL. It sends eligible structured event text to the configured embedding URL. The default
+URL uses loopback. The offline profile disables memory embeddings. The first enabled startup sets
+its starting position at the current database tip. Explicit backfill remains available for older
+records. A subsequent enabled startup resumes its existing interval. Disabling the setting closes
+the interval, so events captured during that disabled period stay outside automatic indexing.
+Pending work from an earlier enabled interval can resume when the operator re-enables embeddings.
+
+HTTP capture and SSE can complete while the worker waits for the provider. An ingest response's
+`indexed` flag continues to report Elasticsearch indexing. The worker acknowledges a canonical
+vector after checking the content hash, configured model, dimensions and stored BLOB length.
+The SQLite acceleration index has a separate availability signal. Summary embedding and explicit
+backfill retain their existing entry points. CLI reads do not drive the recorder's projection.
+A direct CLI ingest keeps synchronous optional embedding for its own newly captured event.
+
+Recovery examines up to 64 committed positions and four due retries per page. An unavailable
+provider pauses the worker for 30 seconds, with the retry time saved across restarts. A source
+or storage failure retains its commit position for retry, allowing other eligible events to
+proceed. After five failed attempts the row remains available for operator inspection. Each
+generation holds at most 256 retry rows, including exhausted jobs. At capacity, discovery pauses
+and later events retain their original positions until a failure is resolved. The
+following read-only query reports both pending retries and exhausted attempts. A successful
+explicit embedding backfill can repair a previously failed canonical vector.
+
+Embedding failure logs report the operation and error type. Provider HTTP failures expose
+their numeric status. Older application logs and their backups can contain verbatim provider
+error bodies written by earlier versions and remain subject to their existing retention.
+
+```sql
+SELECT attempts, count(*) AS events
+FROM memory_embedding_retries
+GROUP BY attempts
+ORDER BY attempts;
+```
+
+To recheck one exhausted job after repairing its cause, bind the selected generation and commit
+position to the following statement in an operator-owned transaction. The worker verifies an
+existing canonical vector before making a provider call and clears the retry after success.
+
+```sql
+UPDATE memory_embedding_retries
+SET attempts = 1, retry_at = 0
+WHERE generation = ? AND position = ? AND attempts = 5;
+```
+
+### Conditional graph, idea and event facet reads
+
+The default JSON representations of `GET /api/projects/{projectKey}/graph`, `GET /api/ideas` and the whole-corpus
+`GET /api/events/facets` views return weak entity tags. The facet endpoint shares validators
+for equivalent whole-corpus requests, including `is:all`. Filtered queries and relative time
+windows continue to read current data. Other media types and explicit charsets use normal MVC negotiation.
+A client can send the previous tag in `If-None-Match` and receive HTTP 304 with an empty body.
+Authentication still applies to conditional requests.
+
+For file-backed SQLite, the server retains up to 128 serialized responses and 16 MiB across
+these routes, including identity and gzip bytes. When server compression is enabled for JSON,
+a plain gzip offer can reuse a compressed copy for responses from the configured compression
+minimum through 8 MiB. Weighted encoding offers, custom user-agent exclusions, and larger
+responses use the server's streaming compression. Only one in-memory compressor runs at a
+time. Both encodings share a weak entity tag and vary on `Accept-Encoding`.
+
+One read-only SQLite connection checks `PRAGMA data_version` in autocommit mode
+to detect changes committed by the server, CLI or another process. It holds no read transaction
+between checks. A commit during query execution prevents that result from entering the cache.
+With PostgreSQL or private in-memory SQLite, the server computes each response directly.
 
 ### Ask
 
@@ -868,7 +982,15 @@ and recorded events, including historical completion Handoffs. Verify a database
 enabling retirement. Binary rollback cannot restore the removed task data or its schema;
 do not run an old binary against the migrated database. See [retirement notes](board-retirement.md).
 
-SQLite FTS5 is rebuildable; its triggers maintain the event index during canonical writes.
+SQLite FTS5 is rebuildable. Its triggers maintain the event index during canonical writes. The background backfill
+commits up to 512 historical rows per transaction and pauses 2 ms between batches so captures can
+use the writer. [Backfill measurements](performance/sqlite-read-pools.md#search-backfill-and-foreground-captures)
+
+If a restore preserved an old search checkpoint but omitted the FTS table, startup recreates the
+table and resets its checkpoint together. Search uses the fallback during backfill. If that
+backfill stops, the next launch resumes from its last committed batch. An intact FTS table keeps
+its existing progress.
+
 Do not run `VACUUM` on the live SQLite database without rebuilding FTS afterward: implicit event
 rowids can change. LIKE fallback uses substring matching; it is not identical to FTS5 token-prefix
 matching. See [Architecture](architecture.md#local-first-and-model-boundaries).
@@ -912,10 +1034,24 @@ metadata. The first startup scans event history and computes planner statistics 
 indexes inside one transaction. Allow time and disk space for that startup on large databases.
 Subsequent startups reuse both indexes. SQLite maintains their entries on writes.
 
-Each SQLite pool connection uses a 16 MiB page-cache target and memory-backed temporary tables.
-The four-connection pool keeps WAL auto-checkpointing and defaults to `synchronous=FULL` so a
-successful commit is synced to disk. Setting `SBA_SQLITE_SYNCHRONOUS=NORMAL` reduces syncs in
-WAL mode. A power loss or operating-system crash can then lose recent acknowledged writes.
+SQLite reserves one connection for writes and unmarked operations. Explicit read-only transactions
+use up to four other connections. The reader connections enforce `PRAGMA query_only=ON` and
+use deferred transactions. A read inside an existing write transaction stays on the writer and
+can see its pending changes. Each reader has an 8 MiB page-cache target, and the writer has a
+16 MiB target. Temporary tables are memory-backed. SQLite keeps WAL auto-checkpointing and
+defaults to `synchronous=FULL`. Set `SBA_SQLITE_SYNCHRONOUS=NORMAL` to trade some durability for
+lower commit latency in WAL mode. A power loss or operating-system crash can then lose recent acknowledged writes.
+
+Read-only SQLite transactions have a two-second wall-clock budget beginning at the first
+physical reader checkout. SQLite checks it every 4,096 virtual-machine instructions. A query
+that crosses the budget stops, and the HTTP API returns 503 with error type
+`sqlite_read_timeout` and `Retry-After: 2`. The deadline applies to SQLite computation.
+Connection-pool acquisition and SQLite lock waits have separate timeouts. Writer transactions,
+startup migrations and PostgreSQL use their own timeout settings. The Stream feed page and its
+filter counts replace this budget with their own, `SBA_STREAM_FEED_DEADLINE` (20 s) and
+`SBA_STREAM_COUNT_DEADLINE` (5 s): a cold, large ledger legitimately needs longer for a text walk
+with no match or for the meaningful counts. An interrupted feed page also answers 503
+`sqlite_read_timeout`; interrupted counts report `reason: "timeout"`.
 
 ### Saved braid ownership upgrade
 
@@ -923,3 +1059,34 @@ Startup now upgrades saved-meld ownership on both database profiles to support e
 braids. See [saved braids and recovery boundaries](projectless-braids.md) before upgrading existing
 storage. Older binaries are unsupported after null-owned braid writes; use forward repair or an
 explicitly restored verified backup. This does not attach artifacts to projects or synchronize databases.
+
+## Optional full command output retention
+
+Full command JSON can be retained for newly recorded commands with
+`--sba.ingestion.command-retention.full.enabled=true`. The default is disabled.
+For a truncated receipt, the recorder stores the already-redacted JSON alongside its event in
+the same transaction and sets `metadata.commandReceipt.fullAtCapture` to true. Small, complete
+outputs are already part of the event. Fetch `GET /api/events/{id}/command-output` to read an
+archived payload. The response uses `application/json` and `Cache-Control: no-store`. Missing,
+expired and evicted entries return HTTP 404. The event continues to expose its original receipt
+and tail. Replaying a capture
+preserves its original expiry.
+
+| Setting                                          | Default and maximum | What it controls                                       |
+| ------------------------------------------------ | ------------------- | ------------------------------------------------------ |
+| `sba.ingestion.command-retention.full.max-age`   | 30 days (`30d`)     | Time from retention until exact-ID lookup expires      |
+| `sba.ingestion.command-retention.full.max-bytes` | 1,073,741,824       | Total UTF-8 bytes of retained JSON across all commands |
+
+The store evicts the oldest retained payloads first when a new one fits only after eviction.
+A single payload larger than the configured budget is skipped. Its receipt and earlier payloads
+are preserved. Database pages, indexes and the SQLite WAL have separate space requirements.
+
+Expired output becomes unavailable to lookups at its deadline. New writes, startup and an hourly
+sweep remove expired payload rows. A recorder that was offline performs cleanup when it starts.
+Turning retention off stops new full-output writes. Previously retained payloads continue to
+expire. The sweep operates on the optional payload store.
+
+A database backup includes the payloads present at the time of the snapshot. After a restore,
+the recorder honors their original expiry timestamps and byte budget. Backup files keep their
+own retention schedule. Replaying an acknowledged capture after an eviction preserves its
+receipt and tail.

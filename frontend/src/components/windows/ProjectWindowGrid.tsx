@@ -10,10 +10,11 @@ import {
   Show,
   Switch,
 } from "solid-js";
+import { createStore } from "solid-js/store";
 import { getEventFeed, type EventFeedItem, type ProjectSummary } from "../../lib/api";
 import { timeAgo } from "../../lib/format";
 import { humanOnly, withHumanText } from "../../lib/humanOnly";
-import { findProjectByIdentifier, primaryProjectScope, projectShortName } from "../../lib/projects";
+import { indexProjectIdentifiers, primaryProjectScope, projectShortName } from "../../lib/projects";
 import {
   LIVE_WINDOW_MS,
   stableWindowOrder,
@@ -40,7 +41,7 @@ const CATALOG_REFRESH_MS = 30_000;
 
 // One live frame per project: a sequence number to trigger the head refetch, plus the newest
 // observed time so the header age and live dot move without a catalog reload.
-type Pulse = { seq: number; at: string };
+type Pulse = { seq: number; at: string; receivedAt: number };
 
 type ProjectWindowGridProps = {
   projects: ProjectSummary[];
@@ -57,7 +58,8 @@ type ProjectWindowGridProps = {
 export default function ProjectWindowGrid(props: ProjectWindowGridProps) {
   const live = useLiveStore();
   const [order, setOrder] = createSignal<string[]>([]);
-  const [pulses, setPulses] = createSignal<Record<string, Pulse>>({});
+  const [pulses, setPulses] = createStore<Record<string, Pulse>>({});
+  const lookup = createMemo(() => indexProjectIdentifiers(props.projects));
   const [reloadRevision, setReloadRevision] = createSignal(0);
   const [now, setNow] = createSignal(Date.now());
   let catalogRefreshedAt = Number.NEGATIVE_INFINITY;
@@ -99,16 +101,31 @@ export default function ProjectWindowGrid(props: ProjectWindowGridProps) {
       { defer: true },
     ),
   );
-  const clock = setInterval(() => setNow(Date.now()), CLOCK_TICK_MS);
+  let clock: ReturnType<typeof setInterval> | undefined;
+
+  function syncClock() {
+    clearInterval(clock);
+
+    if (document.visibilityState === "hidden") {
+      return;
+    }
+
+    setNow(Date.now());
+    clock = setInterval(() => setNow(Date.now()), CLOCK_TICK_MS);
+  }
+
+  syncClock();
+  document.addEventListener("visibilitychange", syncClock);
 
   onCleanup(() => {
     stopEvents();
     stopReset?.();
     clearInterval(clock);
+    document.removeEventListener("visibilitychange", syncClock);
   });
 
   function routeEvent(event: EventAppended) {
-    const project = findProjectByIdentifier(props.projects, event.cwd);
+    const project = lookup()(event.cwd);
 
     if (!project) {
       refreshCatalogOnce();
@@ -121,13 +138,10 @@ export default function ProjectWindowGrid(props: ProjectWindowGridProps) {
     // A project quieter than the active window earns its card the moment it speaks; it joins
     // the end so nothing already placed moves.
     setOrder((placed) => (placed.includes(key) ? placed : [...placed, key]));
-    setPulses((current) => {
-      const previous = current[key];
-      const at = newerTimestamp(previous?.at, event.observedAt) ?? event.observedAt;
+    const previous = pulses[key];
+    const at = newerTimestamp(previous?.at, event.observedAt) ?? event.observedAt;
 
-      return { ...current, [key]: { seq: (previous?.seq ?? 0) + 1, at } };
-    });
-    setNow(Date.now());
+    setPulses(key, { seq: (previous?.seq ?? 0) + 1, at, receivedAt: Date.now() });
   }
 
   function refreshCatalogOnce() {
@@ -161,7 +175,7 @@ export default function ProjectWindowGrid(props: ProjectWindowGridProps) {
               query={props.query}
               hasVisibleFilter={props.hasVisibleFilter}
               livePaused={props.livePaused}
-              pulse={pulses()[project.projectKey]}
+              pulse={pulses[project.projectKey]}
               reloadRevision={reloadRevision()}
               now={now()}
               onOpen={(eventId) => props.onOpenProject(project.projectKey, eventId)}
@@ -203,11 +217,12 @@ function ProjectWindow(props: ProjectWindowProps) {
     appendProjectGroupScope(props.query, primaryProjectScope(props.project).canonicalKey),
   );
   const lastActiveAt = () => newerTimestamp(props.project.lastSeenAt, props.pulse?.at);
+  const currentTime = () => Math.max(props.now, props.pulse?.receivedAt ?? 0);
 
   const isLive = () => {
     const at = Date.parse(lastActiveAt() ?? "");
 
-    return !Number.isNaN(at) && props.now - at <= LIVE_WINDOW_MS;
+    return !Number.isNaN(at) && currentTime() - at <= LIVE_WINDOW_MS;
   };
 
   // A dark window keeps its place: nothing here matches the shared filter right now.
@@ -425,7 +440,7 @@ function ProjectWindow(props: ProjectWindowProps) {
           aria-label={isLive() ? "live" : undefined}
         />
         <span class="project-window-name">{projectShortName(props.project)}</span>
-        <span class="project-window-age">{timeAgo(lastActiveAt(), props.now)}</span>
+        <span class="project-window-age">{timeAgo(lastActiveAt(), currentTime())}</span>
       </button>
       <Show when={pendingItems().length}>
         <button type="button" class="project-window-pill" onClick={showPending}>

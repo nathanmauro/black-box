@@ -4,13 +4,16 @@ DELETE /api/project-aliases
 GET /api/ask/retrieve
 GET /api/ask/status
 GET /api/broadcasts
+GET /api/broadcasts/session-start
 GET /api/continuations
 GET /api/dag
 GET /api/diagnostics/continuity
+GET /api/diagnostics/doctor
 GET /api/diagnostics/storage
 GET /api/events
 GET /api/events/facets
 GET /api/events/{id}
+GET /api/events/{id}/command-output
 GET /api/events/{id}/followup
 GET /api/evidence
 GET /api/export/braid-graph
@@ -27,6 +30,7 @@ GET /api/projects/{projectKey}/graph
 GET /api/projects/{projectKey}/melds
 GET /api/projects/{projectKey}/sessions
 GET /api/projects/{projectKey}/timeline
+GET /api/projects/{projectKey}/timeline/page
 GET /api/recall
 GET /api/search
 GET /api/search/compact
@@ -41,6 +45,7 @@ GET /api/sessions/{sessionId}/transcript
 GET /api/stats
 GET /api/status
 GET /api/stream
+GET /board
 GET /broadcasts
 GET /companion
 GET /graph
@@ -55,6 +60,7 @@ GET /stream
 POST /api/ask
 POST /api/broadcasts
 POST /api/broadcasts/clear
+POST /api/broadcasts/{id}/review
 POST /api/continuations/synthesize
 POST /api/decisions
 POST /api/events

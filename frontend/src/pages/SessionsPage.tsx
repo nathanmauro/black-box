@@ -1,6 +1,11 @@
 import ActivityGlyph, { sourceGlyph } from "../components/ActivityGlyph";
 import EventIndex from "../components/EventIndex";
 import EmptyState from "../components/EmptyState";
+import {
+  insideLoadedHistory,
+  readTranscriptArrivals,
+  type EventPosition,
+} from "../lib/transcriptArrivals";
 import { useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import {
   batch,
@@ -17,6 +22,15 @@ import {
   useContext,
   untrack,
 } from "solid-js";
+import CommandRow from "../components/CommandRow";
+import CommandDurationDistribution from "../components/CommandDurationDistribution";
+import {
+  commandTiming,
+  formatCommandDuration,
+  sessionCommands,
+  type SessionCommand,
+} from "../lib/sessionCommands";
+import VirtualReaderList, { type ReaderScroll } from "../components/VirtualReaderList";
 import ConversationNavigator, {
   type ConversationNavigatorTurn,
 } from "../components/ConversationNavigator";
@@ -48,13 +62,13 @@ import {
   filterSessionTranscriptTurns,
   isSessionMemoryEvent as isMemoryEvent,
   isSessionReaderEvent as isPrimaryReaderEvent,
-  mergeSessionEvents,
+  mergeSessionPages,
   sessionConversationRole as conversationRole,
 } from "../lib/sessionTranscript";
 import { LiveStoreContext } from "../lib/sse";
 import { sourceFilter } from "../lib/stores";
 
-type SessionsPageProps = {
+export type SessionsPageProps = {
   indexMount?: HTMLElement;
   selectedSessionId?: string;
   targetEventId?: string;
@@ -71,6 +85,18 @@ type PromptTurn = {
   id: string;
   prompt: AgentEvent | null;
   events: AgentEvent[];
+};
+
+type ReaderMode = "turns" | "commands";
+type ReaderAnchor = { id: string; top: number };
+type ReadingPositions = Partial<Record<ReaderMode, ReaderAnchor>>;
+type ReaderGroup = {
+  id: string;
+  turnId: string;
+  events: AgentEvent[];
+  first: boolean;
+  preamble: boolean;
+  missingResponse: boolean;
 };
 
 type ProjectSessionResult = {
@@ -93,6 +119,8 @@ type SessionTranscriptState = SessionTranscriptResponse & {
 
 const DUPLICATE_PROMPT_WINDOW_MS = 2 * 60 * 1_000;
 const RECENT_SESSION_LIMIT = 120;
+const VIRTUAL_READER_THRESHOLD = 20;
+const OLDER_PAGE_LIMIT = 250;
 const TRANSCRIPT_PAGE_LIMIT = 50;
 const TRANSCRIPT_SEARCH_DEBOUNCE_MS = 240;
 const EMPTY_TRANSCRIPT: SessionTranscriptState = {
@@ -124,17 +152,55 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
   const readerHumanOnly = () => humanOnly() && !revealLinkedSession();
   const live = useContext(LiveStoreContext);
   let transcriptGeneration = 0;
+  let readerInteraction = 0;
+
+  function interruptAnchorRestore() {
+    readerInteraction++;
+  }
+
+  let timelinePane!: HTMLDivElement;
+  const [virtualScroll, setVirtualScroll] = createSignal<ReaderScroll>();
+  const [visibleTurn, setVisibleTurn] = createSignal("");
+  const [readerMode, setReaderMode] = createSignal<ReaderMode>("turns");
+  const [expandedCommands, setExpandedCommands] = createSignal(new Set<string>());
+  const [pendingSearchRestore, setPendingSearchRestore] = createSignal<{
+    anchor: ReaderAnchor;
+    mode: ReaderMode;
+    interaction: number;
+  }>();
+  const commandsMode = () => readerMode() === "commands";
+  let readingPositions: ReadingPositions = {};
+  let positionsBeforeSearch: ReadingPositions | undefined;
+
+  function switchReaderMode(mode: ReaderMode) {
+    if (mode === readerMode()) {
+      return;
+    }
+
+    interruptAnchorRestore();
+    readingPositions[readerMode()] =
+      (timelinePane && captureReaderAnchor(timelinePane)) || undefined;
+    setActiveSearchTurnId("");
+    setReaderMode(mode);
+
+    if (!timelinePane) {
+      return;
+    }
+
+    const anchor = readingPositions[mode];
+
+    if (anchor) {
+      void restoreReaderAnchor(anchor, () => readerMode() === mode);
+    } else {
+      timelinePane.scrollTop = 0;
+    }
+  }
+
   const [sessionFilter, setSessionFilter] = createSignal("");
   const [transcriptQuery, setTranscriptQuery] = createSignal("");
   const [debouncedTranscriptQuery, setDebouncedTranscriptQuery] = createSignal("");
   const [activeSearchTurnId, setActiveSearchTurnId] = createSignal("");
-  const [baselineEvents, setBaselineEvents] = createSignal<{
-    sessionId: string;
-    events: AgentEvent[];
-  }>({
-    sessionId: "",
-    events: [],
-  });
+  const [baselineEvents, setBaselineEvents] = createSignal(EMPTY_TRANSCRIPT);
   const [olderEventsLoading, setOlderEventsLoading] = createSignal(false);
   const [olderEventsError, setOlderEventsError] = createSignal("");
   const [showMemoryEvents, setShowMemoryEvents] = createSignal(false);
@@ -151,7 +217,6 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
   let detailsButton: HTMLButtonElement | undefined;
   let sessionSearch: HTMLInputElement | undefined;
   let readerHeading: HTMLHeadingElement | undefined;
-  let focusedExactTarget = "";
 
   onMount(() => {
     const update = () => {
@@ -393,6 +458,8 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
     });
   };
 
+  const lateArrivals = new Map<string, EventPosition>();
+  let transcriptRequest = 0;
   const [transcript, { refetch: refetchEvents, mutate: mutateTranscript }] = createResource(
     (): SessionTranscriptRequest | undefined => {
       const sessionId = selectedId();
@@ -406,12 +473,12 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
           }
         : undefined;
     },
-    async ({
-      sessionId,
-      targetEventId,
-      query,
-      humanOnly: human,
-    }): Promise<SessionTranscriptState> => {
+    async (
+      { sessionId, targetEventId, query, humanOnly: human },
+      info,
+    ): Promise<SessionTranscriptState> => {
+      const currentRequest = ++transcriptRequest;
+      const arrivals = [...lateArrivals.values()];
       try {
         const response = await getSessionTranscript(sessionId, {
           limit: TRANSCRIPT_PAGE_LIMIT,
@@ -423,11 +490,65 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
             ? await mergeExactTarget(response.events, sessionId, targetEventId)
             : response.events
         ).map((event) => withHumanText(event, human));
+        const restoring = !query && Boolean(info.value?.query);
+        const previous = restoring ? untrack(baselineEvents) : (info.value ?? EMPTY_TRANSCRIPT);
+        const preservePages =
+          (info.refetching || restoring) &&
+          previous.sessionId === sessionId &&
+          previous.query === query &&
+          previous.humanOnly === human &&
+          (previous.count > TRANSCRIPT_PAGE_LIMIT ||
+            (arrivals.length > 0 &&
+              !previous.nextBefore &&
+              previous.count === TRANSCRIPT_PAGE_LIMIT)) &&
+          listed.some((event) => event.id === previous.events[0]?.id);
+        let recovered: AgentEvent[] = [];
+        if (preservePages && arrivals.length) {
+          try {
+            recovered = await readTranscriptArrivals(
+              arrivals,
+              previous.events,
+              listed,
+              (before, limit) =>
+                getSessionTranscript(sessionId, {
+                  before,
+                  limit,
+                  q: query || undefined,
+                  humanOnly: human || undefined,
+                }),
+            );
+            if (currentRequest === transcriptRequest) {
+              for (const arrival of arrivals) lateArrivals.delete(arrival.id);
+            }
+          } catch {
+            // Keep the loaded window and retry unresolved notifications on the next refresh.
+          }
+        }
+        const events = preservePages
+          ? mergeSessionPages(
+              [...listed, ...recovered.map((row) => withHumanText(row, human))],
+              previous.events,
+            )
+          : listed;
+        if (
+          recovered.length &&
+          currentRequest === transcriptRequest &&
+          virtualScroll() &&
+          timelinePane
+        ) {
+          const anchor = captureReaderAnchor(timelinePane);
+          if (anchor)
+            void restoreReaderAnchor(
+              anchor,
+              () => currentRequest === transcriptRequest && selectedId() === sessionId,
+            );
+        }
 
         return {
           ...response,
-          count: listed.length,
-          events: listed,
+          nextBefore: preservePages ? previous.nextBefore : response.nextBefore,
+          count: events.length,
+          events,
           query,
           humanOnly: human,
           legacyFallback: false,
@@ -469,6 +590,14 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
         transcriptData().query !== debouncedTranscriptQuery()),
   );
   const transcriptLoading = createMemo(() => transcript.loading || searchPending());
+  const readerPending = createMemo(
+    () =>
+      searchPending() ||
+      (transcript.loading &&
+        (transcriptData().sessionId !== selectedId() ||
+          transcriptData().humanOnly !== readerHumanOnly() ||
+          transcriptData().query !== debouncedTranscriptQuery())),
+  );
   const newestEvents = createMemo(() => {
     const data = transcriptData();
 
@@ -478,7 +607,7 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
 
     const baseline = baselineEvents();
 
-    return mergeSessionEvents(
+    return mergeSessionPages(
       baseline.sessionId === data.sessionId ? baseline.events : [],
       data.events,
     );
@@ -517,6 +646,69 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
   });
   const matchingPromptTurns = createMemo(() => (transcriptData().query ? promptTurns() : []));
   const displayedPromptTurns = createMemo(() => promptTurns());
+  const virtualMode = createMemo(() => {
+    const visible = displayedPromptTurns().reduce((count, turn) => count + turn.events.length, 0);
+
+    return (
+      typeof ResizeObserver !== "undefined" &&
+      visible > VIRTUAL_READER_THRESHOLD &&
+      Math.max(visible, selectedSession()?.eventCount ?? 0) > 64
+    );
+  });
+  const readerRows = createMemo<ReaderGroup[]>(() =>
+    displayedPromptTurns().flatMap((turn) => {
+      const missingResponse =
+        Boolean(turn.prompt) &&
+        !readerHumanOnly() &&
+        !turn.events.some((event) => conversationRole(event) === "assistant");
+      const base = { turnId: turn.id, preamble: !turn.prompt };
+
+      if (!virtualMode()) {
+        return [
+          { ...base, id: turn.events[0].id, events: turn.events, first: true, missingResponse },
+        ];
+      }
+
+      return turn.events.map((event, index) => ({
+        ...base,
+        id: event.id,
+        events: [event],
+        first: index === 0,
+        missingResponse: missingResponse && index === turn.events.length - 1,
+      }));
+    }),
+  );
+  const commands = createMemo(() => {
+    if (!commandsMode()) {
+      return [];
+    }
+
+    const rows = sessionCommands(timelineEvents());
+    const query = transcriptData().query;
+
+    if (!query) {
+      return rows;
+    }
+
+    const ids = searchResultIds();
+
+    return rows.filter((row) => {
+      if (
+        !transcriptData().legacyFallback &&
+        (ids.has(row.id) || (row.result && ids.has(row.result.id)))
+      ) {
+        return true;
+      }
+
+      const events =
+        row.result && row.result !== row.source ? [row.source, row.result] : [row.source];
+
+      return filterSessionTranscriptTurns([{ events }], query).length > 0;
+    });
+  });
+  const timing = createMemo(() => commandTiming(commands()));
+  const matches = createMemo(() => (commandsMode() ? commands() : matchingPromptTurns()));
+  const matchLabel = () => (commandsMode() ? "command" : "turn");
   const memoryEventCount = createMemo(() => timelineEvents().filter(isMemoryEvent).length);
   const transcriptStatusNote = createMemo(() => {
     if (transcript.error) {
@@ -545,7 +737,7 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
     return "";
   });
   const activeSearchPosition = createMemo(() =>
-    matchingPromptTurns().findIndex((turn) => turn.id === activeSearchTurnId()),
+    matches().findIndex((row) => row.id === activeSearchTurnId()),
   );
   const navigatorTurns = createMemo<ConversationNavigatorTurn[]>(() =>
     displayedPromptTurns().flatMap((turn) =>
@@ -580,9 +772,20 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
       data.sessionId === selectedId() &&
       !data.query
     ) {
-      setBaselineEvents({ sessionId: data.sessionId, events: data.events });
+      setBaselineEvents(data);
     }
   });
+
+  createEffect(
+    on(
+      () => props.targetEventId,
+      (id) => {
+        if (id) {
+          setReaderMode("turns");
+        }
+      },
+    ),
+  );
 
   let searchSessionId = "";
 
@@ -590,6 +793,12 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
     const nextSessionId = selectedId();
 
     if (searchSessionId && nextSessionId !== searchSessionId) {
+      setReaderMode("turns");
+      interruptAnchorRestore();
+      readingPositions = {};
+      positionsBeforeSearch = undefined;
+      setPendingSearchRestore(undefined);
+      setExpandedCommands(new Set<string>());
       setTranscriptQuery("");
       setDebouncedTranscriptQuery("");
       setActiveSearchTurnId("");
@@ -602,6 +811,7 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
   createEffect(
     on([selectedId, debouncedTranscriptQuery, readerHumanOnly], () => {
       // A previous reader's response/finally must not own the new reader's page controls.
+      lateArrivals.clear();
       transcriptGeneration++;
       setOlderEventsLoading(false);
       setOlderEventsError("");
@@ -648,14 +858,22 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
     const stopEvents = live.onEventAppended((event) =>
       untrack(() => {
         if (event.sessionId === selectedId()) {
+          const loaded = transcriptData();
+          if (
+            loaded.sessionId === event.sessionId &&
+            insideLoadedHistory(event, loaded.events, loaded.nextBefore, TRANSCRIPT_PAGE_LIMIT)
+          ) {
+            lateArrivals.set(event.id, { id: event.id, observedAt: event.observedAt });
+          }
           schedule();
         }
       }),
     );
     const stopReset = live.onReset?.(() => {
+      lateArrivals.clear();
       transcriptGeneration++;
       batch(() => {
-        setBaselineEvents({ sessionId: "", events: [] });
+        setBaselineEvents(EMPTY_TRANSCRIPT);
         mutateTranscript({ ...EMPTY_TRANSCRIPT });
         setOlderEventsLoading(false);
         setOlderEventsError("");
@@ -683,52 +901,127 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
     ),
   );
 
-  createEffect(() => {
-    const targetId = props.targetEventId;
+  const linkedTarget = createMemo(() => ({
+    sessionId: selectedId(),
+    eventId: props.targetEventId,
+  }));
+  let revealedTarget: ReturnType<typeof linkedTarget> | undefined;
 
-    if (!targetId) {
-      focusedExactTarget = "";
-    }
+  createEffect(() => {
+    const initialTarget = linkedTarget();
+    const id = initialTarget.eventId;
 
     if (
-      !targetId ||
+      !id ||
+      initialTarget === revealedTarget ||
+      commandsMode() ||
       transcript.loading ||
       (compactReader() && (chooserVisible() || detailsOpen()))
     ) {
       return;
     }
 
-    const exists = timelineEvents().some((event) => event.id === targetId);
+    const scroll = virtualScroll();
+    const index = readerRows().findIndex((row) => row.events.some((event) => event.id === id));
 
-    if (!exists) {
+    if (index < 0) {
       return;
     }
 
-    queueMicrotask(() => {
-      const element = document.getElementById(`event-${targetId}`);
+    let active = true;
 
-      if (compactReader() && element) {
-        // Scroll the reader itself; scrolling every ancestor can hide the mobile app controls.
+    onCleanup(() => {
+      active = false;
+    });
+
+    const reveal = () => {
+      const element = document.getElementById(`event-${id}`);
+
+      if (!active || !element) {
+        return;
+      }
+
+      if (compactReader()) {
+        // Scroll only the reader so the mobile controls remain accessible.
         const pane = element.closest<HTMLElement>(".timeline-pane");
 
         if (pane) {
-          const target = element.getBoundingClientRect();
+          const rect = element.getBoundingClientRect();
           const bounds = pane.getBoundingClientRect();
 
           pane.scrollTop +=
-            target.top - bounds.top - Math.max(0, (pane.clientHeight - target.height) / 2);
+            rect.top - bounds.top - Math.max(0, (pane.clientHeight - rect.height) / 2);
         }
 
-        if (focusedExactTarget !== targetId) {
-          element.focus({ preventScroll: true });
-        }
-
-        focusedExactTarget = targetId;
+        element.focus({ preventScroll: true });
       } else {
-        element?.scrollIntoView?.({ block: "center" });
+        element.scrollIntoView?.({ block: "center" });
       }
-    });
+
+      // A live append must preserve where the reader went after following this link.
+      revealedTarget = initialTarget;
+    };
+
+    if (scroll) {
+      scroll(index, "center");
+      requestAnimationFrame(reveal);
+    } else {
+      queueMicrotask(reveal);
+    }
   });
+
+  function renderCommand(row: SessionCommand) {
+    // Either half can arrive first as cursor pages and live completions populate a command.
+    const expanded = () =>
+      expandedCommands().has(row.id) ||
+      Boolean(row.result && expandedCommands().has(row.result.id));
+
+    const toggle = () => {
+      const wasExpanded = expanded();
+      const next = new Set(expandedCommands());
+
+      for (const id of [row.id, row.result?.id]) {
+        if (!id) {
+          continue;
+        }
+
+        if (wasExpanded) {
+          next.delete(id);
+        } else {
+          next.add(id);
+        }
+      }
+
+      setExpandedCommands(next);
+    };
+
+    return (
+      <CommandRow
+        row={row}
+        expanded={expanded()}
+        current={activeSearchTurnId() === row.id}
+        onToggle={toggle}
+      />
+    );
+  }
+
+  function scrollToTurn(id: string, align: "start" | "center") {
+    interruptAnchorRestore();
+    const scroll = virtualScroll();
+
+    if (scroll) {
+      const index = readerRows().findIndex((row) => row.turnId === id);
+
+      if (index >= 0) {
+        scroll(index, align);
+      }
+    } else {
+      document.getElementById(id)?.scrollIntoView?.({
+        block: align,
+        behavior: prefersReducedMotion() ? "auto" : "smooth",
+      });
+    }
+  }
 
   function selectSession(id: string) {
     if (compactReader()) {
@@ -747,13 +1040,54 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
   }
 
   function updateTranscriptQuery(value: string) {
+    const mode = readerMode();
+
+    if (value.trim()) {
+      if (!transcriptQuery().trim()) {
+        positionsBeforeSearch = {
+          ...readingPositions,
+          [mode]: (timelinePane && captureReaderAnchor(timelinePane)) || undefined,
+        };
+      }
+
+      readingPositions = {};
+      setPendingSearchRestore(undefined);
+    } else if (positionsBeforeSearch) {
+      readingPositions = positionsBeforeSearch;
+      positionsBeforeSearch = undefined;
+      const anchor = readingPositions[mode];
+
+      if (anchor) {
+        setPendingSearchRestore({ anchor, mode, interaction: readerInteraction });
+      }
+    }
+
     setTranscriptQuery(value);
     setActiveSearchTurnId("");
     setOlderEventsError("");
   }
 
+  createEffect(() => {
+    const initialRestore = pendingSearchRestore();
+
+    if (!initialRestore || readerPending() || transcriptQuery().trim() || transcriptData().query) {
+      return;
+    }
+
+    const active = () =>
+      readerMode() === initialRestore.mode &&
+      !transcriptQuery().trim() &&
+      readerInteraction === initialRestore.interaction;
+
+    setPendingSearchRestore(undefined);
+
+    if (active()) {
+      void restoreReaderAnchor(initialRestore.anchor, active);
+    }
+  });
+
   function moveTranscriptSearch(direction: -1 | 1) {
-    const turns = matchingPromptTurns();
+    const turns = matches();
 
     if (transcriptLoading() || !transcriptQuery().trim() || !turns.length) {
       return;
@@ -770,11 +1104,51 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
 
     setActiveSearchTurnId(turn.id);
     queueMicrotask(() => {
-      document.getElementById(turn.id)?.scrollIntoView?.({
-        block: "center",
-        behavior: prefersReducedMotion() ? "auto" : "smooth",
-      });
+      if (!commandsMode()) {
+        scrollToTurn(turn.id, "center");
+      } else if (virtualScroll()) {
+        virtualScroll()?.(next, "center");
+      } else {
+        document.getElementById(`command-${turn.id}`)?.scrollIntoView?.({ block: "center" });
+      }
     });
+  }
+
+  async function restoreReaderAnchor(anchor: ReaderAnchor, active: () => boolean) {
+    // Measured rows may have very different heights from their estimates. Retain the exact
+    // reading line after the virtualizer lays out a prepended page and measures its neighbors.
+    const interaction = readerInteraction;
+
+    for (let frame = 0; frame < 4 && active(); frame++) {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+      if (!active() || readerInteraction !== interaction) {
+        return;
+      }
+
+      const element = document.getElementById(anchor.id);
+
+      if (!element) {
+        const index = commandsMode()
+          ? commands().findIndex((row) => `command-${row.id}` === anchor.id)
+          : readerRows().findIndex((row) => `event-${row.id}` === anchor.id);
+
+        if (index >= 0) {
+          virtualScroll()?.(index, "start");
+        }
+      } else {
+        const delta =
+          element.getBoundingClientRect().top -
+          timelinePane.getBoundingClientRect().top -
+          anchor.top;
+
+        if (Math.abs(delta) < 1) {
+          return;
+        }
+
+        timelinePane.scrollBy({ top: delta, behavior: "instant" });
+      }
+    }
   }
 
   async function loadOlderTranscriptEvents() {
@@ -795,7 +1169,8 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
 
     try {
       const response = await getSessionTranscript(sessionId, {
-        limit: TRANSCRIPT_PAGE_LIMIT,
+        limit:
+          current.count >= TRANSCRIPT_PAGE_LIMIT * 2 ? OLDER_PAGE_LIMIT : TRANSCRIPT_PAGE_LIMIT,
         before,
         q: query || undefined,
         humanOnly: human || undefined,
@@ -810,6 +1185,7 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
       }
 
       const olderEvents = response.events.map((event) => withHumanText(event, human));
+      const anchor = virtualScroll() && captureReaderAnchor(timelinePane);
 
       mutateTranscript((latest) => {
         if (
@@ -821,7 +1197,7 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
           return latest;
         }
 
-        const merged = mergeSessionEvents(latest.events, olderEvents);
+        const merged = mergeSessionPages(latest.events, olderEvents);
 
         return {
           ...latest,
@@ -834,6 +1210,13 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
           nextBefore: response.nextBefore,
         };
       });
+
+      if (anchor) {
+        const stillCurrent = () =>
+          generation === transcriptGeneration && selectedId() === sessionId;
+
+        await restoreReaderAnchor(anchor, stillCurrent);
+      }
     } catch {
       if (
         generation === transcriptGeneration &&
@@ -848,6 +1231,34 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
         setOlderEventsLoading(false);
       }
     }
+  }
+
+  function renderGroup(row: ReaderGroup) {
+    return (
+      <section
+        id={row.first ? row.turnId : undefined}
+        classList={{
+          "prompt-turn": true,
+          "conversation-turn": true,
+          "prompt-turn--start": row.first,
+          "prompt-turn--preamble": row.preamble,
+          "prompt-turn--search-active": activeSearchTurnId() === row.turnId,
+        }}
+      >
+        <For each={row.events}>
+          {(event) => (
+            <ReaderEvent
+              event={event}
+              target={props.targetEventId === event.id}
+              humanOnly={readerHumanOnly()}
+            />
+          )}
+        </For>
+        <Show when={row.missingResponse}>
+          <p class="conversation-response-missing">Agent response not captured for this turn.</p>
+        </Show>
+      </section>
+    );
   }
 
   return (
@@ -1093,7 +1504,22 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                         glyph={<ActivityGlyph name={sourceGlyph(session().source)} />}
                       />
                       <span>{session().eventCount.toLocaleString()} recorded</span>
-                      <span>{timeAgo(session().lastSeenAt)}</span>
+                      <span class="detail-last-seen" title={formatDate(session().lastSeenAt)}>
+                        {timeAgo(session().lastSeenAt)}
+                      </span>
+                      <div class="session-view-switch" role="group" aria-label="Transcript view">
+                        <For each={["turns", "commands"] as const}>
+                          {(mode) => (
+                            <button
+                              type="button"
+                              aria-pressed={readerMode() === mode}
+                              onClick={() => switchReaderMode(mode)}
+                            >
+                              {mode === "turns" ? "Turns" : "Commands"}
+                            </button>
+                          )}
+                        </For>
+                      </div>
                     </div>
                     <h1
                       ref={readerHeading}
@@ -1134,7 +1560,7 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                         {formatDate(session().startedAt)} → {formatDate(session().lastSeenAt)}
                       </small>
                     </div>
-                    <Show when={memoryEventCount() > 0}>
+                    <Show when={!commandsMode() && memoryEventCount() > 0}>
                       <label class="reading-toggle">
                         <input
                           type="checkbox"
@@ -1189,16 +1615,20 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                     <Show
                       when={transcriptQuery().trim()}
                       fallback={
-                        <span class="session-search-shortcuts">
-                          <kbd>Enter</kbd> Next <kbd>Shift ↵</kbd> Previous
-                        </span>
+                        commandsMode() ? (
+                          ""
+                        ) : (
+                          <span class="session-search-shortcuts">
+                            <kbd>Enter</kbd> Next <kbd>Shift ↵</kbd> Previous
+                          </span>
+                        )
                       }
                     >
                       <Show when={!transcriptLoading()} fallback="Searching…">
-                        <Show when={matchingPromptTurns().length} fallback="No matching turns">
+                        <Show when={matches().length} fallback={`No matching ${matchLabel()}s`}>
                           {activeSearchPosition() >= 0
-                            ? `${activeSearchPosition() + 1} of ${matchingPromptTurns().length} matching ${matchingPromptTurns().length === 1 ? "turn" : "turns"}`
-                            : `${matchingPromptTurns().length} matching ${matchingPromptTurns().length === 1 ? "turn" : "turns"}`}
+                            ? `${activeSearchPosition() + 1} of ${matches().length} matching ${matches().length === 1 ? matchLabel() : matchLabel() + "s"}`
+                            : `${matches().length} matching ${matches().length === 1 ? matchLabel() : matchLabel() + "s"}`}
                         </Show>
                       </Show>
                     </Show>
@@ -1208,9 +1638,7 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                       type="button"
                       aria-label="Previous transcript match"
                       disabled={
-                        transcriptLoading() ||
-                        !transcriptQuery().trim() ||
-                        !matchingPromptTurns().length
+                        transcriptLoading() || !transcriptQuery().trim() || !matches().length
                       }
                       onClick={() => moveTranscriptSearch(-1)}
                     >
@@ -1220,9 +1648,7 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                       type="button"
                       aria-label="Next transcript match"
                       disabled={
-                        transcriptLoading() ||
-                        !transcriptQuery().trim() ||
-                        !matchingPromptTurns().length
+                        transcriptLoading() || !transcriptQuery().trim() || !matches().length
                       }
                       onClick={() => moveTranscriptSearch(1)}
                     >
@@ -1239,6 +1665,29 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                   </div>
                 </div>
 
+                <Show when={commandsMode() && !readerPending() && commands().length}>
+                  <div class="command-time-summary" role="group" aria-label="Command timing">
+                    <Show
+                      when={timing().timed}
+                      fallback={
+                        <span>
+                          No recorded durations for {commands().length.toLocaleString()}{" "}
+                          {transcriptQuery().trim() ? "matching" : "loaded"}{" "}
+                          {commands().length === 1 ? "command" : "commands"}.
+                        </span>
+                      }
+                    >
+                      <strong>{formatCommandDuration(timing().totalMs)} total recorded time</strong>
+                      <span>
+                        {timing().timed.toLocaleString()} of {commands().length.toLocaleString()}{" "}
+                        {transcriptQuery().trim() ? "matching" : "loaded"}{" "}
+                        {commands().length === 1 ? "command" : "commands"} timed
+                      </span>
+                    </Show>
+                  </div>
+                  <CommandDurationDistribution commands={commands()} />
+                </Show>
+
                 <Show when={transcriptStatusNote()}>
                   {(note) => (
                     <p class="session-transcript-status" role="status">
@@ -1247,17 +1696,17 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                   )}
                 </Show>
 
-                <div class="detail-body">
-                  <div class="timeline-pane">
-                    <Show when={revealLinkedSession()}>
-                      <p class="session-transcript-status" role="status">
-                        Showing this linked session in full. Saved Browse filters are unchanged.
-                      </p>
-                    </Show>
-                    <Show
-                      when={!transcriptLoading()}
-                      fallback={<p class="empty-state">Loading transcript…</p>}
-                    >
+                <div class="detail-body" classList={{ "detail-body--commands": commandsMode() }}>
+                  <div
+                    class="timeline-pane"
+                    onWheel={interruptAnchorRestore}
+                    onPointerDown={interruptAnchorRestore}
+                    onKeyDown={interruptAnchorRestore}
+                    ref={timelinePane}
+                    tabIndex={0}
+                    aria-label="Session timeline"
+                  >
+                    <Show when={!readerPending()}>
                       <Show
                         when={
                           transcriptData().nextBefore &&
@@ -1286,107 +1735,117 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                           </p>
                         )}
                       </Show>
+                    </Show>
+                    <Show when={revealLinkedSession()}>
+                      <p class="session-transcript-status" role="status">
+                        Showing this linked session in full. Saved Browse filters are unchanged.
+                      </p>
+                    </Show>
+                    <Show
+                      when={!readerPending()}
+                      fallback={<p class="empty-state">Loading transcript…</p>}
+                    >
                       <Show
-                        when={displayedPromptTurns().length}
+                        when={!commandsMode()}
                         fallback={
                           <Show
-                            when={transcriptQuery().trim()}
+                            when={commands().length}
                             fallback={
-                              <Show
-                                when={!showMemoryEvents() && memoryEventCount() > 0}
-                                fallback={
-                                  <EmptyState
-                                    art="activity"
-                                    title="No readable transcript events were captured."
-                                  >
-                                    <p>Choose another session to read its recorded turns.</p>
-                                  </EmptyState>
-                                }
-                              >
-                                <EmptyState art="activity" title="Memory events are hidden">
-                                  <p>There are no messages or tool calls in this view.</p>
-                                  <button
-                                    type="button"
-                                    class="secondary-action"
-                                    onClick={() => {
-                                      setShowMemoryEvents(true);
-                                      readerHeading?.focus();
-                                    }}
-                                  >
-                                    Show memory events
-                                  </button>
-                                </EmptyState>
-                              </Show>
+                              <p class="empty-state">
+                                {transcriptQuery().trim()
+                                  ? "No matching commands."
+                                  : "No shell commands on the loaded pages."}
+                              </p>
                             }
                           >
-                            <EmptyState art="lens" title="No transcript turns match this search.">
-                              <button
-                                type="button"
-                                class="secondary-action"
-                                onClick={() => updateTranscriptQuery("")}
+                            <Show
+                              when={
+                                commands().length > VIRTUAL_READER_THRESHOLD &&
+                                typeof ResizeObserver !== "undefined"
+                              }
+                              fallback={<For each={commands()}>{renderCommand}</For>}
+                            >
+                              <VirtualReaderList
+                                items={commands()}
+                                pane={timelinePane}
+                                estimate={28}
+                                onReady={(scroll) => setVirtualScroll(() => scroll)}
                               >
-                                Show all turns
-                              </button>
-                            </EmptyState>
+                                {renderCommand}
+                              </VirtualReaderList>
+                            </Show>
                           </Show>
                         }
                       >
-                        <For each={displayedPromptTurns()}>
-                          {(turn) => (
-                            <section
-                              id={turn.id}
-                              classList={{
-                                "prompt-turn": true,
-                                "conversation-turn": true,
-                                "prompt-turn--preamble": !turn.prompt,
-                                "prompt-turn--search-active": activeSearchTurnId() === turn.id,
-                              }}
-                            >
-                              <For each={turn.events}>
-                                {(event) => (
-                                  <div
-                                    id={`event-${event.id}`}
-                                    tabIndex={-1}
-                                    classList={{
-                                      "event-flow-row": true,
-                                      "event-flow-row--target": props.targetEventId === event.id,
-                                    }}
-                                  >
-                                    <Show
-                                      when={conversationRole(event)}
-                                      fallback={<EventRenderer event={event} />}
+                        <Show
+                          when={displayedPromptTurns().length}
+                          fallback={
+                            <Show
+                              when={transcriptQuery().trim()}
+                              fallback={
+                                <Show
+                                  when={!showMemoryEvents() && memoryEventCount() > 0}
+                                  fallback={
+                                    <EmptyState
+                                      art="activity"
+                                      title="No readable transcript events were captured."
                                     >
-                                      {(role) => (
-                                        <ConversationMessage
-                                          event={event}
-                                          role={role()}
-                                          humanOnly={readerHumanOnly()}
-                                        />
-                                      )}
-                                    </Show>
-                                  </div>
-                                )}
-                              </For>
-                              <Show
-                                when={
-                                  turn.prompt &&
-                                  !readerHumanOnly() &&
-                                  !turn.events.some(
-                                    (event) => conversationRole(event) === "assistant",
-                                  )
-                                }
-                              >
-                                <p class="conversation-response-missing">
-                                  Agent response not captured for this turn.
-                                </p>
-                              </Show>
-                            </section>
-                          )}
-                        </For>
+                                      <p>Choose another session to read its recorded turns.</p>
+                                    </EmptyState>
+                                  }
+                                >
+                                  <EmptyState art="activity" title="Memory events are hidden">
+                                    <p>There are no messages or tool calls in this view.</p>
+                                    <button
+                                      type="button"
+                                      class="secondary-action"
+                                      onClick={() => {
+                                        setShowMemoryEvents(true);
+                                        readerHeading?.focus();
+                                      }}
+                                    >
+                                      Show memory events
+                                    </button>
+                                  </EmptyState>
+                                </Show>
+                              }
+                            >
+                              <EmptyState art="lens" title="No transcript turns match this search.">
+                                <button
+                                  type="button"
+                                  class="secondary-action"
+                                  onClick={() => updateTranscriptQuery("")}
+                                >
+                                  Show all turns
+                                </button>
+                              </EmptyState>
+                            </Show>
+                          }
+                        >
+                          <Show
+                            when={virtualMode()}
+                            fallback={<For each={readerRows()}>{renderGroup}</For>}
+                          >
+                            <VirtualReaderList
+                              items={readerRows()}
+                              pane={timelinePane}
+                              onReady={(scroll) => setVirtualScroll(() => scroll)}
+                              onVisible={(row) => setVisibleTurn(row.turnId)}
+                            >
+                              {renderGroup}
+                            </VirtualReaderList>
+                          </Show>
+                        </Show>
                       </Show>
                     </Show>
                   </div>
-                  <ConversationNavigator turns={navigatorTurns()} />
+                  <Show when={!commandsMode()}>
+                    <ConversationNavigator
+                      turns={navigatorTurns()}
+                      virtualActive={virtualScroll() ? visibleTurn() : undefined}
+                      onSelect={(id) => scrollToTurn(id, "start")}
+                    />
+                  </Show>
                 </div>
               </>
             )}
@@ -1409,7 +1868,7 @@ async function mergeExactTarget(
   try {
     const target = await getEvent(targetEventId);
 
-    return target.sessionId === sessionId ? mergeSessionEvents([target], events) : events;
+    return target.sessionId === sessionId ? mergeSessionPages([target], events) : events;
   } catch {
     return events;
   }
@@ -1611,10 +2070,42 @@ function ConversationMessage(props: {
   );
 }
 
+function captureReaderAnchor(pane: HTMLElement) {
+  const bounds = pane.getBoundingClientRect();
+  const row = [...pane.querySelectorAll(".event-flow-row, .command-row")].find(
+    (element) => element.getBoundingClientRect().bottom > bounds.top + 2,
+  );
+
+  return row ? { id: row.id, top: row.getBoundingClientRect().top - bounds.top } : null;
+}
+
+function ReaderEvent(props: { event: AgentEvent; target: boolean; humanOnly: boolean }) {
+  return (
+    <div
+      id={`event-${props.event.id}`}
+      tabIndex={-1}
+      classList={{ "event-flow-row": true, "event-flow-row--target": props.target }}
+    >
+      <Show when={conversationRole(props.event)} fallback={<EventRenderer event={props.event} />}>
+        {(role) => (
+          <ConversationMessage event={props.event} role={role()} humanOnly={props.humanOnly} />
+        )}
+      </Show>
+    </div>
+  );
+}
+
 function groupPromptTurns(events: AgentEvent[]): PromptTurn[] {
   const turns: PromptTurn[] = [];
+  const seen = new Set<string>();
 
   for (const event of events) {
+    if (seen.has(event.id)) {
+      continue;
+    }
+
+    seen.add(event.id);
+
     if (conversationRole(event) === "user") {
       const current = turns[turns.length - 1];
 
@@ -1629,7 +2120,7 @@ function groupPromptTurns(events: AgentEvent[]): PromptTurn[] {
     const current = turns[turns.length - 1];
 
     if (current) {
-      appendUniqueEvent(current, event);
+      current.events.push(event);
     } else {
       turns.push({ id: `prompt-preamble-${event.id}`, prompt: null, events: [event] });
     }
@@ -1667,14 +2158,6 @@ function isDuplicatePrompt(turn: PromptTurn, event: AgentEvent): boolean {
     Number.isFinite(eventTime) &&
     Math.abs(eventTime - promptTime) <= DUPLICATE_PROMPT_WINDOW_MS
   );
-}
-
-function appendUniqueEvent(turn: PromptTurn, event: AgentEvent) {
-  if (turn.events.some((candidate) => candidate.id === event.id)) {
-    return;
-  }
-
-  turn.events.push(event);
 }
 
 function normalizedConversationText(value: string | null | undefined): string {

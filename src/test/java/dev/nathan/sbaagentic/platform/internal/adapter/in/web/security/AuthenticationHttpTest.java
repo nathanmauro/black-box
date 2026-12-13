@@ -2,6 +2,8 @@ package dev.nathan.sbaagentic.platform.internal.adapter.in.web.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.nathan.sbaagentic.TemporarySqliteDatabase;
+import dev.nathan.sbaagentic.project.ProjectKey;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.net.CookieManager;
@@ -20,14 +22,15 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 /** Real HTTP against the running application, with browser cookies and separate stateless agents. */
+@ContextConfiguration(initializers = TemporarySqliteDatabase.class)
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
-            "spring.datasource.url=jdbc:sqlite:${java.io.tmpdir}/bb-auth-test-${random.uuid}.db",
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
             "sba.elasticsearch.enabled=false",
@@ -50,6 +53,41 @@ class AuthenticationHttpTest {
     }
 
     @Test
+    void anAnonymousConditionalRequestCannotReuseAnAuthenticatedGzipSnapshot() throws Exception {
+        String project = "/fixture/private-snapshot";
+        String path = "/api/projects/" + ProjectKey.of(project).encoded() + "/graph";
+        String body = """
+                {"source":"manual","clientSessionId":"private-fixture","repo":"%s","decision":"%s"}
+                """.formatted(project, "private synthetic marker ".repeat(180));
+        try (HttpClient agent = HttpClient.newHttpClient()) {
+            var create = get("/api/decisions")
+                    .header("Authorization", "Bearer " + TOKEN)
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(body));
+            assertThat(send(agent, create).statusCode()).isEqualTo(200);
+            var request = get(path)
+                    .header("Authorization", "Bearer " + TOKEN)
+                    .header("Accept", "application/json")
+                    .header("Accept-Encoding", "gzip");
+            var protectedSnapshot = agent.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
+            assertThat(protectedSnapshot.headers().firstValue("Content-Encoding"))
+                    .contains("gzip");
+            assertThat(protectedSnapshot
+                            .headers()
+                            .firstValueAsLong("Content-Length")
+                            .orElseThrow())
+                    .isEqualTo(protectedSnapshot.body().length);
+            String tag = protectedSnapshot.headers().firstValue("ETag").orElseThrow();
+            assertUnauthorized(send(
+                    agent,
+                    get(path)
+                            .header("Accept", "application/json")
+                            .header("Accept-Encoding", "gzip")
+                            .header("If-None-Match", tag)));
+        }
+    }
+
+    @Test
     void browserLoginCaptureStreamAndLogoutRequireSessionAndCsrfWhileAgentsRemainStateless() throws Exception {
         var cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
         try (var browser = HttpClient.newBuilder()
@@ -60,6 +98,10 @@ class AuthenticationHttpTest {
                         .followRedirects(HttpClient.Redirect.NEVER)
                         .build()) {
             assertUnauthorized(send(agent, get("/api/status")));
+            var privateIdeas = send(agent, get("/api/ideas").header("Authorization", "Bearer " + TOKEN));
+            assertThat(privateIdeas.statusCode()).isEqualTo(200);
+            String privateTag = privateIdeas.headers().firstValue("ETag").orElseThrow();
+            assertUnauthorized(send(agent, get("/api/ideas").header("If-None-Match", privateTag)));
             assertUnauthorized(send(agent, get("/actuator/metrics")));
             assertUnauthorized(send(agent, get("/mcp")));
             assertUnauthorized(send(agent, postEvent("anonymous", null)));
@@ -196,7 +238,6 @@ class AuthenticationHttpTest {
     }
 
     private HttpRequest.Builder get(String path) {
-
         return HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .timeout(Duration.ofSeconds(10))
                 .GET();
@@ -214,7 +255,6 @@ class AuthenticationHttpTest {
     }
 
     private static HttpResponse<String> send(HttpClient client, HttpRequest.Builder request) throws Exception {
-
         return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
 
@@ -228,7 +268,6 @@ class AuthenticationHttpTest {
     }
 
     private static String encode(String value) {
-
         return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 }

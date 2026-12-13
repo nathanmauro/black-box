@@ -17,8 +17,8 @@ implementation.
 
 ## Removed surfaces
 
-The `/board` UI, task/spec REST endpoints (including task annotations, events, and task DAGs), and
-task SSE frames are removed. MCP no longer offers `createSpec`, `enqueueTask`, `claimNextTask`,
+The task-board UI, task/spec REST endpoints (including task annotations, events, and task DAGs), and
+task SSE frames were removed. Current source builds use `/board` for [broadcast review and recorded decisions](project-continuity.md#board). MCP no longer offers `createSpec`, `enqueueTask`, `claimNextTask`,
 `updateTaskStatus`, `completeTask`, `listTasks`, or `getSpec`. All non-workflow MCP tools remain.
 Reload or reconnect cached MCP clients after upgrading so their tool inventory is refreshed.
 

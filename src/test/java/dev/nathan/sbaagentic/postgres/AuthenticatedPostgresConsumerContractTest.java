@@ -78,7 +78,6 @@ class AuthenticatedPostgresConsumerContractTest {
     }
 
     private Connection connection() throws Exception {
-
         return DriverManager.getConnection(
                 System.getenv("SBA_POSTGRES_TEST_URL"),
                 System.getenv().getOrDefault("SBA_POSTGRES_TEST_USERNAME", "blackbox_test"),
@@ -99,6 +98,7 @@ class AuthenticatedPostgresConsumerContractTest {
         properties.put("server.port", "0");
         properties.put("server.shutdown", "immediate");
         properties.put("sba.editor.enabled", "false");
+        properties.put("sba.ingestion.command-retention.full.enabled", "true");
         properties.put("sba.local-ai.enabled", "false");
         properties.put("sba.summary.backend", "local");
         properties.put("sba.elasticsearch.enabled", "false");
@@ -217,6 +217,7 @@ class AuthenticatedPostgresConsumerContractTest {
 
     @Test
     void authenticatedConsumersPreserveCaptureEvidenceAndContinuityAcrossRestart() throws Exception {
+        long existingEvents = countEvents();
         assertAnonymousAndWrongBearerCannotReadOrWrite();
         String payload = "full-output-" + "x".repeat(12_000);
         Map<String, Object> input = Map.of("command", "printf fixture", "note", "input retained");
@@ -274,8 +275,8 @@ class AuthenticatedPostgresConsumerContractTest {
             readerPool.shutdownNow();
             assertThat(readerPool.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
         }
-        assertThat(countEvents()).isEqualTo(1);
-        assertFullEvent(get("/api/events/" + eventId), payload, input);
+        assertThat(countEvents()).isEqualTo(existingEvents + 1);
+        assertStoredCommand(get("/api/events/" + eventId), payload, input);
         JsonNode feedItem = findById(get("/api/events?limit=10").path("items"), "id", eventId);
         assertThat(feedItem.path("text").asText()).isEqualTo("Recorded tool evidence");
         assertThat(mapper.readTree(feedItem.path("toolInputJson").asText())).isEqualTo(mapper.valueToTree(input));
@@ -294,7 +295,7 @@ class AuthenticatedPostgresConsumerContractTest {
         JsonNode discovered = call("searchContext", Map.of("query", "session:" + sessionId + " Recorded", "limit", 5));
         JsonNode hit = findById(discovered.path("items"), "eventId", eventId);
         assertThat(hit.path("sourceReference").path("eventPath").asText()).isEqualTo("/api/events/" + eventId);
-        assertFullEvent(get(hit.path("sourceReference").path("eventPath").asText()), payload, input);
+        assertStoredCommand(get(hit.path("sourceReference").path("eventPath").asText()), payload, input);
         // MCP is stateless, so a bearer token is the only credential on a request.
         assertThat(mcpSession).isNull();
         var mcpWithoutBearer = request("/mcp", null)
@@ -363,7 +364,7 @@ class AuthenticatedPostgresConsumerContractTest {
         startApp();
         assertThat(countEvents()).isEqualTo(count);
         assertThat(send(request("/api/events/" + eventId, null)).statusCode()).isEqualTo(401);
-        assertFullEvent(get("/api/events/" + eventId), payload, input);
+        assertStoredCommand(get("/api/events/" + eventId), payload, input);
         assertThat(post("/api/events/idempotent", receipt).path("replayed").asBoolean())
                 .isTrue();
         assertThat(countEvents()).isEqualTo(count);
@@ -381,6 +382,35 @@ class AuthenticatedPostgresConsumerContractTest {
                         .path("supersededByEventId")
                         .asText())
                 .isEqualTo(replacement);
+    }
+
+    @Test
+    void branchHandoffStateIsExactAndRespectsTheNewestCompletion() throws Exception {
+        String scope = repo + "/branch-state";
+        String path = "/api/broadcasts/session-start?project=" + URLEncoder.encode(scope, StandardCharsets.UTF_8);
+        var body = new LinkedHashMap<String, Object>(Map.of(
+                "source",
+                "manual",
+                "clientSessionId",
+                "state-fixture",
+                "repo",
+                scope,
+                "contextSummary",
+                "Fixture handoff",
+                "branch",
+                "topic/work",
+                "nextAction",
+                "Verify the receipt."));
+        post("/api/handoffs", body);
+        assertThat(get(path + "&branch=topic%2Fwork").path("context").asText()).isEqualTo("next Verify the receipt.");
+        assertThat(get(path + "&branch=other").path("items").asInt()).isZero();
+        assertThat(get(path + "&branch=topic%2Fwork&subagent=true")
+                        .path("items")
+                        .asInt())
+                .isZero();
+        body.remove("nextAction");
+        post("/api/handoffs", body);
+        assertThat(get(path + "&branch=topic%2Fwork").path("items").asInt()).isZero();
     }
 
     private void assertAnonymousAndWrongBearerCannotReadOrWrite() throws Exception {
@@ -435,12 +465,33 @@ class AuthenticatedPostgresConsumerContractTest {
                 .isTrue();
     }
 
-    private void assertFullEvent(JsonNode event, String payload, Map<String, Object> input) throws Exception {
+    private void assertStoredCommand(JsonNode event, String payload, Map<String, Object> input) throws Exception {
         assertThat(mapper.readTree(event.path("toolInputJson").asText())).isEqualTo(mapper.valueToTree(input));
-        assertThat(mapper.readTree(event.path("toolOutputJson").asText())
-                        .path("stdout")
-                        .asText())
-                .isEqualTo(payload);
+        var output = mapper.readTree(event.path("toolOutputJson").asText());
+        String status = event.path("text").asText();
+        assertThat(status).isEqualTo("Recorded tool evidence");
+        assertThat(output.path("output").asText())
+                .isEqualTo(payload.substring(payload.length() - (2048 - status.length())));
+        assertThat(output.path("exit_code").asInt(-1)).isZero();
+        assertThat(event.toString()).doesNotContain("full-output-");
+        var receipt = event.path("metadata").path("commandReceipt");
+        assertThat(receipt.path("truncated").asBoolean()).isTrue();
+        Map<String, Object> expected = new LinkedHashMap<>();
+        expected.put("toolOutput", Map.of("stdout", payload, "exitCode", 0));
+        expected.put("message", status);
+        byte[] serialized = mapper.writeValueAsString(expected).getBytes(StandardCharsets.UTF_8);
+        assertThat(receipt.path("outputBytes").asInt()).isEqualTo(serialized.length);
+        assertThat(receipt.path("fullAtCapture").asBoolean()).isTrue();
+        String path = "/api/events/" + event.path("id").asText() + "/command-output";
+        assertThat(send(request(path, null)).statusCode()).isEqualTo(401);
+        var exact = http.send(request(path, token).build(), HttpResponse.BodyHandlers.ofByteArray());
+        assertThat(exact.statusCode()).isEqualTo(200);
+        assertThat(exact.body()).isEqualTo(serialized);
+        assertThat(exact.headers().firstValue("cache-control")).hasValue("no-store");
+        assertThat(receipt.path("sha256").asText())
+                .isEqualTo(java.util.HexFormat.of()
+                        .formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                                .digest(serialized)));
         assertThat(event.path("metadata").path("agentId").asText()).isEqualTo("agent-fixture");
         assertThat(event.path("metadata").path("captureDigest").asText()).isEqualTo("digest-fixture");
     }
@@ -505,7 +556,6 @@ class AuthenticatedPostgresConsumerContractTest {
     }
 
     private HttpResponse<String> send(HttpRequest.Builder request) throws Exception {
-
         return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
 
@@ -527,20 +577,16 @@ class AuthenticatedPostgresConsumerContractTest {
     }
 
     private long countEvents() {
-
         return jdbc.queryForObject("SELECT count(*) FROM agent_events", Long.class);
     }
 
     private static JsonNode findById(JsonNode items, String field, String value) {
-        for (JsonNode item : items) if (value.equals(item.path(field).asText()))
-
-            return item;
+        for (JsonNode item : items) if (value.equals(item.path(field).asText())) return item;
 
         throw new AssertionError("Expected recorded fixture item missing from response");
     }
 
     private static String encode(String text) {
-
         return URLEncoder.encode(text, StandardCharsets.UTF_8);
     }
 }

@@ -200,10 +200,7 @@ class ConfigSecretRedactionHttpTest {
                         + " = ?",
                 eventId);
         assertThat(stored.values().toString()).doesNotContain(FAKE_SEGMENT, FAKE_SEGMENT_2, "F4KE7");
-        assertThat(stored.get("text").toString())
-                .contains("<string>com.example.blackbox</string>", "<string>8766</string>", "context_tokens: 1234")
-                .contains("<key>SBA_JUDGE_API_KEY</key>\\n    <string>[REDACTED]</string>")
-                .contains("\\\"SBA_JUDGE_API_KEY\\\" => \\\"[REDACTED]\\\"");
+        assertThat(stored.get("text")).isNull();
         String redactedStdout = mapper.readTree(stored.get("tool_output_json").toString())
                 .path("stdout")
                 .asText();
@@ -215,9 +212,11 @@ class ConfigSecretRedactionHttpTest {
                         .path("command")
                         .asText())
                 .contains("/usr/bin/env SBA_X_TOKEN=[REDACTED] /usr/bin/java");
-        JsonNode rawHook =
-                mapper.readTree(stored.get("metadata_json").toString()).path("rawHook");
-        assertThat(rawHook.path("tool_response").path("stdout").asText()).isEqualTo(redactedStdout);
+        JsonNode metadata = mapper.readTree(stored.get("metadata_json").toString());
+        assertThat(metadata.has("rawHook")).isFalse();
+        assertThat(metadata.path("commandReceipt").path("truncated").asBoolean(true))
+                .isFalse();
+        assertThat(redactedStdout).contains("<string>com.example.blackbox</string>", "<string>8766</string>");
 
         assertThat(ftsHits(eventId, "\"" + FAKE_SEGMENT + "\"")).isZero();
         assertThat(ftsHits(eventId, "\"" + FAKE_SEGMENT_2 + "\"")).isZero();
@@ -231,7 +230,9 @@ class ConfigSecretRedactionHttpTest {
         assertThat(elasticDocuments.get(eventId))
                 .isNotNull()
                 .doesNotContain(FAKE_SEGMENT, FAKE_SEGMENT_2)
-                .contains("com.example.blackbox");
+                .contains("Bash via PostToolUse");
+        assertThat(mapper.readTree(elasticDocuments.get(eventId)).path("text").asText())
+                .isEmpty();
     }
 
     @Test

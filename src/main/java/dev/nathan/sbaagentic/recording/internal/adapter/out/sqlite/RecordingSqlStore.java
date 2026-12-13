@@ -11,20 +11,25 @@ import dev.nathan.sbaagentic.query.ProjectEventScan;
 import dev.nathan.sbaagentic.query.SqlInstant;
 import dev.nathan.sbaagentic.recording.AgentEvent;
 import dev.nathan.sbaagentic.recording.AgentSession;
+import dev.nathan.sbaagentic.recording.BranchHandoffs;
 import dev.nathan.sbaagentic.recording.CaptureIdConflictException;
 import dev.nathan.sbaagentic.recording.DashboardStats;
 import dev.nathan.sbaagentic.recording.EventFacetCounts;
 import dev.nathan.sbaagentic.recording.EventFeedItem;
 import dev.nathan.sbaagentic.recording.EventFeedResponse;
 import dev.nathan.sbaagentic.recording.EventIngestRequest;
+import dev.nathan.sbaagentic.recording.EventTextExcerpt;
 import dev.nathan.sbaagentic.recording.EventTypes;
 import dev.nathan.sbaagentic.recording.HumanTurns;
 import dev.nathan.sbaagentic.recording.RecordingCatalog;
 import dev.nathan.sbaagentic.recording.SessionHeader;
+import dev.nathan.sbaagentic.recording.SqliteReadInterrupt;
 import dev.nathan.sbaagentic.recording.StorageStats;
 import dev.nathan.sbaagentic.recording.TitleRank;
+import dev.nathan.sbaagentic.recording.Titles;
 import dev.nathan.sbaagentic.recording.TurnFollowup;
 import dev.nathan.sbaagentic.recording.internal.application.port.RecordingStore;
+import dev.nathan.sbaagentic.recording.internal.domain.CommandOutputReceipt;
 import jakarta.annotation.PostConstruct;
 import java.time.Clock;
 import java.time.Duration;
@@ -32,11 +37,13 @@ import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -49,10 +56,12 @@ import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Repository
 @DependsOnDatabaseInitialization
-public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
+public class RecordingSqlStore implements RecordingStore, RecordingCatalog, BranchHandoffs {
 
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
     // Stay below SQLite's legacy 999-bind limit; PostgreSQL uses the same bounded query shape.
@@ -89,8 +98,11 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     private final ObjectReader exactLegacyHookReader;
     private final Clock clock;
     private final EventFtsIndex ftsIndex;
+    private final CommandPayloadStore commandPayloads;
     private final boolean postgres;
     private final SqlInstant observedTime;
+    private final TransactionOperations writes;
+    private final TransactionOperations streamReads;
     private static final Duration FEED_SLOT_WAIT = Duration.ofSeconds(2);
 
     private final Semaphore sqliteFacetSlot = new Semaphore(1);
@@ -100,7 +112,23 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
 
     public RecordingSqlStore(
             JdbcTemplate jdbcTemplate, ObjectMapper objectMapper, Clock clock, EventFtsIndex ftsIndex) {
-        this(jdbcTemplate, objectMapper, clock, ftsIndex, "sqlite");
+        this(
+                jdbcTemplate,
+                objectMapper,
+                clock,
+                ftsIndex,
+                "sqlite",
+                new TransactionTemplate(new SqliteTransactionManager(jdbcTemplate.getDataSource())));
+    }
+
+    public RecordingSqlStore(
+            JdbcTemplate jdbc,
+            ObjectMapper mapper,
+            Clock clock,
+            EventFtsIndex fts,
+            String backend,
+            TransactionOperations writes) {
+        this(jdbc, mapper, clock, fts, backend, writes, null);
     }
 
     @Autowired
@@ -109,7 +137,12 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
             ObjectMapper objectMapper,
             Clock clock,
             EventFtsIndex ftsIndex,
-            @Value("${sba.storage.backend:sqlite}") String backend) {
+            @Value("${sba.storage.backend:sqlite}") String backend,
+            TransactionOperations writes,
+            CommandPayloadStore commandPayloads) {
+        this.writes = writes;
+        this.streamReads = readOnlyTwin(writes);
+        this.commandPayloads = commandPayloads;
         this.postgres = "postgres".equals(backend);
         this.observedTime = SqlInstant.column("e.observed_at", postgres);
         this.jdbcTemplate = jdbcTemplate;
@@ -118,6 +151,23 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
                 objectMapper.readerFor(MAP_TYPE).at("/rawHook").with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
         this.clock = clock;
         this.ftsIndex = ftsIndex;
+    }
+
+    /**
+     * Stream feed and count reads take their slot first and only then open the read-only
+     * transaction, because beginning it leases a pooled reader: a request queued for a slot must
+     * not hold a connection while it waits. The twin shares the writes' transaction manager.
+     */
+    private static TransactionOperations readOnlyTwin(TransactionOperations writes) {
+        if (writes instanceof TransactionTemplate template && template.getTransactionManager() != null) {
+            TransactionTemplate reads = new TransactionTemplate(template.getTransactionManager());
+            reads.setReadOnly(true);
+
+            return reads;
+        }
+
+        // Never borrow an unknown read-write transaction for a read: on SQLite it takes the writer lock.
+        return TransactionOperations.withoutTransaction();
     }
 
     /** Longest a Stream filter-count read may hold a SQLite connection before it reports a timeout. */
@@ -141,7 +191,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
      */
     @PostConstruct
     public void ensureSchema() {
-        StreamPositionStore.initialize(jdbcTemplate);
+        StreamPositionStore.initialize(jdbcTemplate, writes);
         ensureSessionTimeIndex();
         if (postgres) {
             ensureTimeIndexes();
@@ -154,9 +204,25 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
         // busy_timeout (set per connection in application.yml) makes one wait for another, and
         // SqliteTransactionManager begins read-write transactions IMMEDIATE so that the wait applies.
         jdbcTemplate.execute("PRAGMA journal_mode=WAL");
+        List<String> broadcastColumns =
+                jdbcTemplate.queryForList("SELECT name FROM pragma_table_info('project_broadcasts')", String.class);
+        if (!broadcastColumns.isEmpty() && !broadcastColumns.contains("ttl_explicit")) {
+            jdbcTemplate.execute("ALTER TABLE project_broadcasts ADD COLUMN ttl_explicit BOOLEAN");
+        }
+        if (!broadcastColumns.isEmpty()) {
+            for (String field : List.of(
+                    "opening_source",
+                    "opening_client_session_id",
+                    "clearing_source",
+                    "clearing_client_session_id",
+                    "closure_method")) {
+                if (!broadcastColumns.contains(field)) {
+                    jdbcTemplate.execute("ALTER TABLE project_broadcasts ADD COLUMN " + field + " TEXT");
+                }
+            }
+        }
         List<Map<String, Object>> columns = jdbcTemplate.queryForList("PRAGMA table_info(agent_sessions)");
         if (columns.isEmpty()) {
-
             return;
         }
         boolean hasTitleRank =
@@ -184,7 +250,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
         }
         List<Map<String, Object>> eventColumns = jdbcTemplate.queryForList("PRAGMA table_info(agent_events)");
         if (eventColumns.isEmpty()) {
-
             return;
         }
         boolean hasHumanText = eventColumns.stream()
@@ -223,11 +288,57 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     @Override
     public RecordingStore.Persisted persistEvent(
             EventIngestRequest request, Instant observedAt, String title, int titleRank) {
-        AgentSession session = findOrCreateSession(request, observedAt, title, titleRank);
-        AgentEvent event = saveEvent(request, session, observedAt);
-        AgentSession updated = findSessionById(session.id()).orElse(session);
+        CommandOutputReceipt receipt = CommandOutputReceipt.from(request, this::toJson);
+        CommandPayloadStore.Prepared archive = null;
+        if (receipt != null) {
+            archive = commandPayloads == null ? null : commandPayloads.prepare(receipt.archiveCandidate());
+            request = receipt.eventForInsert(archive != null);
+            if (titleRank == TitleRank.TEXT) {
+                title = Titles.sanitize(request.toolName() + " via " + request.eventType());
+                titleRank = TitleRank.TOOL;
+            }
+        }
+        String humanText = HumanTurns.extract(request.eventType(), blankToNull(request.text()))
+                .orElse(null);
+        SessionForAppend session = findOrCreateSession(request, observedAt, title, titleRank, humanText);
+        AgentEvent event = saveEvent(request, session.id(), observedAt, humanText);
+        AgentSession updated = advanceSession(session, observedAt);
+        if (archive != null && !commandPayloads.retainPrepared(event.id(), archive)) {
+            throw new IllegalStateException("New event could not retain its prepared command output");
+        }
 
         return new RecordingStore.Persisted(updated, event);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<String> nextAction(List<String> scopes, String branch, Instant since, Instant asOf) {
+        if (scopes.isEmpty() || !BranchHandoffs.valid(branch)) {
+            return Optional.empty();
+        }
+        var args = new ArrayList<Object>(scopes);
+        args.add(branch);
+        args.add(SqlInstant.key(since));
+        args.add(SqlInstant.key(asOf));
+        String sql = """
+            SELECT e.metadata_json FROM branch_handoffs h JOIN agent_events e ON e.id = h.event_id
+            WHERE h.project_scope IN (%s) AND h.branch = ? AND h.observed_key BETWEEN ? AND ?
+            ORDER BY h.observed_key DESC, h.stream_position DESC LIMIT 1
+            """.formatted(String.join(",", Collections.nCopies(scopes.size(), "?")));
+        List<String> metadata = jdbcTemplate.queryForList(sql, String.class, args.toArray());
+
+        return metadata.stream()
+                .findFirst()
+                .map(this::fromJsonMap)
+                .map(row -> row.get("nextAction"))
+                .filter(String.class::isInstance)
+                .map(String.class::cast)
+                .filter(action -> !action.isBlank());
+    }
+
+    @Override
+    public Optional<String> retainedCommandOutput(String eventId) {
+        return commandPayloads == null ? Optional.empty() : commandPayloads.read(eventId);
     }
 
     @Transactional
@@ -327,8 +438,10 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
         return persisted;
     }
 
-    public AgentSession findOrCreateSession(
-            EventIngestRequest request, Instant observedAt, String title, int titleRank) {
+    private record SessionForAppend(String id, Instant lastSeenAt) {}
+
+    private SessionForAppend findOrCreateSession(
+            EventIngestRequest request, Instant observedAt, String title, int titleRank, String humanText) {
         // One atomic upsert: insert a fresh session, or — when (source, client_session_id) already
         // exists — acquire its write lock and upgrade the title only if this event carries a strictly
         // higher-ranked one. ON CONFLICT makes find-or-create race-free: two concurrent first events
@@ -338,7 +451,8 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
         // its parent, later events (which carry no parent ref) can never clear or overwrite it.
         String id = UUID.randomUUID().toString();
         String spawnedBy = spawnedByFrom(request);
-        jdbcTemplate.update(
+
+        return jdbcTemplate.queryForObject(
                 """
                 INSERT INTO agent_sessions (
                     id, source, client_session_id, title, title_rank, cwd, spawned_by, started_at, last_seen_at, event_count,
@@ -353,7 +467,10 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
                                  THEN excluded.title ELSE agent_sessions.title END,
                     title_rank = CASE WHEN excluded.title_rank > agent_sessions.title_rank
                                       THEN excluded.title_rank ELSE agent_sessions.title_rank END
+                RETURNING id, last_seen_at
                 """,
+                (row, rowNum) ->
+                        new SessionForAppend(row.getString("id"), Instant.parse(row.getString("last_seen_at"))),
                 id,
                 request.source(),
                 request.clientSessionId(),
@@ -363,10 +480,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
                 spawnedBy,
                 observedAt.toString(),
                 observedAt.toString(),
-                HumanTurns.extract(request.eventType(), blankToNull(request.text()))
-                        .orElse(null));
-
-        return findSession(request.source(), request.clientSessionId()).orElseThrow();
+                humanText);
     }
 
     /**
@@ -377,23 +491,21 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     private static String spawnedByFrom(EventIngestRequest request) {
         String type = EventTypes.normalize(request.eventType());
         if (!"subagentstart".equals(type) && !"subagentstop".equals(type)) {
-
             return null;
         }
         Object parent = request.metadata() == null ? null : request.metadata().get("parentClientSessionId");
         if (parent instanceof String value && !value.isBlank()) {
-
             return value.trim();
         }
 
         return null;
     }
 
-    public AgentEvent saveEvent(EventIngestRequest request, AgentSession session, Instant observedAt) {
+    private AgentEvent saveEvent(EventIngestRequest request, String sessionId, Instant observedAt, String humanText) {
         long position = StreamPositionStore.allocate(jdbcTemplate);
         AgentEvent event = new AgentEvent(
                 UUID.randomUUID().toString(),
-                session.id(),
+                sessionId,
                 request.source(),
                 request.clientSessionId(),
                 blankToNull(request.turnId()),
@@ -405,8 +517,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
                 toJson(request.toolOutput()),
                 request.metadata() == null ? Map.of() : request.metadata(),
                 observedAt,
-                HumanTurns.extract(request.eventType(), blankToNull(request.text()))
-                        .orElse(null));
+                humanText);
 
         jdbcTemplate.update(
                 """
@@ -434,23 +545,41 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
         jdbcTemplate.update(
                 "INSERT INTO event_stream_positions(position, event_id) VALUES (?, ?)", position, event.id());
 
-        // The session upsert above holds the SQLite writer/PostgreSQL row lock until this
-        // transaction commits. Compare parsed instants: variable-precision ISO timestamps do
-        // not sort chronologically as strings, and database date functions can lose nanos.
-        Instant lastSeenAt = session.lastSeenAt().isAfter(observedAt) ? session.lastSeenAt() : observedAt;
-        jdbcTemplate.update("""
-            UPDATE agent_sessions
-               SET event_count = event_count + 1,
-                   last_seen_at = ?
-             WHERE id = ?
-            """, lastSeenAt.toString(), session.id());
+        if ("Handoff".equals(event.eventType())
+                && "handoff".equals(event.metadata().get("kind"))
+                && request.cwd() != null
+                && !request.cwd().isBlank()
+                && event.metadata().get("branch") instanceof String branch
+                && BranchHandoffs.valid(branch)
+                && !branch.contains("[REDACTED]")) {
+            jdbcTemplate.update("""
+                INSERT INTO branch_handoffs(event_id, project_scope, branch, observed_key, stream_position)
+                VALUES (?, coalesce(nullif(rtrim(trim(?), '/'), ''), '/'), ?, ?, ?)
+                """, event.id(), request.cwd().trim(), branch, SqlInstant.key(observedAt), position);
+        }
 
         return event;
     }
 
+    private AgentSession advanceSession(SessionForAppend session, Instant observedAt) {
+        // The session upsert above holds the SQLite writer/PostgreSQL row lock until this
+        // transaction commits. Compare parsed instants: variable-precision ISO timestamps do
+        // not sort chronologically as strings, and database date functions can lose nanos.
+        Instant lastSeenAt = session.lastSeenAt().isAfter(observedAt) ? session.lastSeenAt() : observedAt;
+
+        return jdbcTemplate.queryForObject("""
+            UPDATE agent_sessions
+               SET event_count = event_count + 1,
+                   last_seen_at = ?
+             WHERE id = ?
+            RETURNING id, source, client_session_id, title, cwd, summary, started_at, last_seen_at,
+                      event_count, spawned_by, first_human_turn
+            """, this::mapSession, lastSeenAt.toString(), session.id());
+    }
+
+    @Transactional(readOnly = true)
     public Optional<AgentSession> findSession(String source, String clientSessionId) {
         try {
-
             return Optional.ofNullable(jdbcTemplate.queryForObject("""
                 SELECT id, source, client_session_id, title, cwd, summary, started_at, last_seen_at, event_count, spawned_by,
                        first_human_turn
@@ -458,14 +587,13 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
                  WHERE source = ? AND client_session_id = ?
                 """, this::mapSession, source, clientSessionId));
         } catch (EmptyResultDataAccessException ex) {
-
             return Optional.empty();
         }
     }
 
+    @Transactional(readOnly = true)
     public Optional<AgentSession> findSessionById(String id) {
         try {
-
             return Optional.ofNullable(jdbcTemplate.queryForObject("""
                 SELECT id, source, client_session_id, title, cwd, summary, started_at, last_seen_at, event_count, spawned_by,
                        first_human_turn
@@ -473,15 +601,14 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
                  WHERE id = ?
                 """, this::mapSession, id));
         } catch (EmptyResultDataAccessException ex) {
-
             return Optional.empty();
         }
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Map<String, SessionHeader> sessionHeaders(List<String> sessionIds) {
         if (sessionIds == null || sessionIds.isEmpty()) {
-
             return Map.of();
         }
         List<String> ids =
@@ -503,9 +630,54 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
         return Map.copyOf(headers);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public Map<String, EventTextExcerpt> eventTextExcerpts(List<String> ids, int maxCodePoints) {
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        if (ids.size() > 5 || maxCodePoints < 1 || maxCodePoints > 6001) {
+            throw new IllegalArgumentException("Event excerpt request exceeds the read limit.");
+        }
+        String placeholders = String.join(", ", Collections.nCopies(ids.size(), "?"));
+        List<Object> parameters = new ArrayList<>();
+        // SQLite text substr stops at an embedded NUL. A bounded blob slice keeps the suffix,
+        // and casting back lets SQLite use this database's own text encoding.
+        String prefix = postgres ? "substr(text, 1, ?)" : "CAST(substr(CAST(text AS BLOB), 1, ?) AS TEXT)";
+        parameters.add(postgres ? maxCodePoints : maxCodePoints * 4);
+        parameters.addAll(ids);
+        var rows = jdbcTemplate.query(
+                """
+                SELECT id, session_id, source, event_type, observed_at, %s AS excerpt
+                  FROM agent_events WHERE id IN (%s)
+                """.formatted(prefix, placeholders),
+                (row, n) -> new EventTextExcerpt(
+                        row.getString("id"),
+                        row.getString("session_id"),
+                        row.getString("source"),
+                        row.getString("event_type"),
+                        row.getString("observed_at"),
+                        limitCodePoints(row.getString("excerpt"), maxCodePoints)),
+                parameters.toArray());
+        Map<String, EventTextExcerpt> byId = new HashMap<>();
+        for (EventTextExcerpt row : rows) {
+            byId.put(row.eventId(), row);
+        }
+
+        return byId;
+    }
+
+    private static String limitCodePoints(String value, int max) {
+        if (value == null || value.length() <= max || value.codePointCount(0, value.length()) <= max) {
+            return value;
+        }
+
+        return value.substring(0, value.offsetByCodePoints(0, max));
+    }
+
+    @Transactional(readOnly = true)
     public Optional<AgentEvent> findEventById(String id) {
         try {
-
             return Optional.ofNullable(jdbcTemplate.queryForObject("""
                 SELECT id, session_id, source, client_session_id, turn_id, event_type, role, text,
                        tool_name, tool_input_json, tool_output_json, metadata_json, observed_at, human_text
@@ -513,7 +685,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
                  WHERE id = ?
                 """, this::mapEvent, id));
         } catch (EmptyResultDataAccessException ex) {
-
             return Optional.empty();
         }
     }
@@ -523,13 +694,21 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
                 + SqlInstant.column("last_seen_at", postgres).indexColumns() + ")");
     }
 
+    @Transactional(readOnly = true)
     public List<AgentSession> recentSessions(int limit) {
-
         return recentSessions(limit, false);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<AgentSession> recentSessions(int limit, boolean includeChildren, boolean humanOnly) {
+        return recentSessions(limit, includeChildren, humanOnly, true);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AgentSession> recentSessions(
+            int limit, boolean includeChildren, boolean humanOnly, boolean includeSummary) {
         // Parents-only is the default view everywhere (REST list, MCP recentSessions, CLI):
         // spawned_by children surface through their parent's links, not the flat rail.
         List<String> predicates = new ArrayList<>();
@@ -543,10 +722,11 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
 
         return jdbcTemplate.query(
                 """
-                        SELECT id, source, client_session_id, title, cwd, summary, started_at, last_seen_at, event_count, spawned_by,
+                        SELECT id, source, client_session_id, title, cwd, %s AS summary, started_at, last_seen_at, event_count, spawned_by,
                                    first_human_turn
                           FROM agent_sessions
-                        """ + filter
+                        """.formatted(includeSummary ? "summary" : "NULL")
+                        + filter
                         + """
                          ORDER BY %s
                          LIMIT ?
@@ -556,8 +736,8 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
                 limit);
     }
 
+    @Transactional(readOnly = true)
     public List<AgentSession> recentSessionsMissingSummary(int limit) {
-
         return jdbcTemplate.query(
                 """
                 SELECT id, source, client_session_id, title, cwd, summary, started_at, last_seen_at, event_count, spawned_by,
@@ -570,8 +750,8 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<AgentEvent> eventsForSession(String sessionId, int limit, boolean humanOnly) {
-
         return jdbcTemplate.query(
                 """
                         SELECT id, session_id, source, client_session_id, turn_id, event_type, role, text,
@@ -590,10 +770,10 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Optional<TurnFollowup> turnFollowup(String eventId, int limit) {
         Optional<AgentEvent> anchor = findEventById(eventId);
         if (anchor.isEmpty()) {
-
             return Optional.empty();
         }
 
@@ -621,11 +801,9 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
         List<AgentEvent> events = new ArrayList<>();
         for (AgentEvent event : fetched) {
             if (event.humanText() != null) {
-
                 return Optional.of(new TurnFollowup(eventId, events, true));
             }
             if (events.size() == limit) {
-
                 return Optional.of(new TurnFollowup(eventId, events, false));
             }
             events.add(event);
@@ -637,11 +815,11 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     @Override
     public EventFeedResponse feedForSession(
             String sessionId, String query, String before, int limit, boolean humanOnly) {
-
-        return feed(query, false, before, null, List.of(), limit, humanOnly, sessionId);
+        return slottedFeed(query, false, before, null, List.of(), limit, humanOnly, sessionId);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<String> transcriptPathsForSession(String sessionId) {
         List<String> metadataRows = jdbcTemplate.queryForList(
                 """
@@ -678,8 +856,8 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<AgentEvent> conversationEventsForSession(String sessionId) {
-
         return jdbcTemplate.query(
                 """
                 SELECT id, session_id, source, client_session_id, turn_id, event_type, role, text, observed_at
@@ -722,8 +900,26 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
             List<String> projectScopes,
             int limit,
             boolean humanOnly) {
+        return slottedFeed(query, meaningfulOnly, before, since, projectScopes, limit, humanOnly, null);
+    }
 
-        return feed(query, meaningfulOnly, before, since, projectScopes, limit, humanOnly, null);
+    /** Waits for a feed slot holding no connection, then reads inside one read-only transaction. */
+    private EventFeedResponse slottedFeed(
+            String query,
+            boolean meaningfulOnly,
+            String before,
+            String since,
+            List<String> projectScopes,
+            int limit,
+            boolean humanOnly,
+            String hardSessionId) {
+        acquireFeedSlot();
+        try {
+            return streamReads.execute(status ->
+                    feed(query, meaningfulOnly, before, since, projectScopes, limit, humanOnly, hardSessionId));
+        } finally {
+            releaseFeedSlot();
+        }
     }
 
     private EventFeedResponse feed(
@@ -752,9 +948,8 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
             args.add(hardSessionId);
         }
         QueryShape shape = hardSessionId == null ? QueryShape.FEED : QueryShape.SESSION_FEED;
-        boolean usedFts =
-                appendQueryPredicates(
-                        sql, args, facets, meaningfulOnly, humanOnly, projectScopes, null, shape, limit + 1);
+        boolean usedFts = appendQueryPredicates(
+                sql, args, facets, meaningfulOnly, humanOnly, projectScopes, null, shape, limit + 1);
         if (sinceInstant != null) {
             sql.append("   AND ").append(observedTime.expression()).append(" >= ?\n");
             SqlInstant.bind(args, sinceInstant);
@@ -774,12 +969,11 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
         args.add(limit + 1);
 
         List<EventFeedItem> fetched;
-        acquireFeedSlot();
         try {
             fetched =
                     boundedRead(feedDeadline, reads -> reads.query(sql.toString(), this::mapFeedItem, args.toArray()));
         } catch (org.springframework.dao.DataAccessException ex) {
-            if (SqliteReadDeadline.interrupted(ex)) {
+            if (SqliteReadInterrupt.causedBy(ex)) {
                 throw new QueryTimeoutException("Stream feed read exceeded " + feedDeadline, ex);
             }
             if (!usedFts || failedBeforeQuery(ex)) {
@@ -788,11 +982,8 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
             // Fail soft: a broken FTS table must never take the feed down — drop to LIKE and retry.
             ftsIndex.markUnavailable();
             fetched = null;
-        } finally {
-            releaseFeedSlot();
         }
         if (fetched == null) {
-
             return feed(query, meaningfulOnly, before, since, projectScopes, limit, humanOnly, hardSessionId);
         }
         boolean hasMore = fetched.size() > limit;
@@ -813,22 +1004,30 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
             String query, boolean meaningfulOnly, List<String> projectScopes, boolean humanOnly) {
         EventQuery facets = EventQuery.parse(query);
         if (!facets.freeTerms().isEmpty() && !ftsIndex.ready()) {
-
             return EventFacetCounts.skipped("backfill");
         }
-        // Cancelled browser requests can keep scanning long after the tab has moved on.
-        // Optional counts must leave SQLite connections available for capture and replay.
+        // Cancelled browser requests can keep scanning long after the tab has moved on. One count
+        // at a time keeps optional counts from crowding sessions, recall and replay off the readers.
+        // The slot comes before the read-only transaction, which is what leases the reader.
         if (!postgres && !sqliteFacetSlot.tryAcquire()) {
-
             return EventFacetCounts.skipped("busy");
         }
         try {
+            return streamReads.execute(status -> countFacets(facets, meaningfulOnly, projectScopes, humanOnly));
+        } finally {
+            if (!postgres) {
+                sqliteFacetSlot.release();
+            }
+        }
+    }
 
+    private EventFacetCounts countFacets(
+            EventQuery facets, boolean meaningfulOnly, List<String> projectScopes, boolean humanOnly) {
+        try {
             return boundedRead(
                     countDeadline, reads -> countWithin(reads, facets, meaningfulOnly, humanOnly, projectScopes));
         } catch (org.springframework.dao.DataAccessException ex) {
-            if (SqliteReadDeadline.interrupted(ex)) {
-
+            if (SqliteReadInterrupt.causedBy(ex)) {
                 return EventFacetCounts.skipped("timeout");
             }
             if (facets.freeTerms().isEmpty() || failedBeforeQuery(ex)) {
@@ -839,10 +1038,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
             ftsIndex.markUnavailable();
 
             return EventFacetCounts.skipped("backfill");
-        } finally {
-            if (!postgres) {
-                sqliteFacetSlot.release();
-            }
         }
     }
 
@@ -853,69 +1048,73 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
             boolean humanOnly,
             List<String> projectScopes) {
         if (!postgres && !humanOnly && facets.matchesAllRows()) {
-
             return wholeCorpusCounts(reads, meaningfulOnly && !facets.includeAll());
         }
+        Set<Field> includes = countedIncludes(facets);
         // Without counted-field include lists every per-field WHERE is identical, so all four
-        // group-bys plus the total can share one scan (the meaningful predicate makes each
-        // scan ~250ms on the live corpus — paying it once instead of four times matters).
-        // With includes set, drop-own-field makes the predicates genuinely differ per field.
-        if (!hasCountedIncludes(facets)) {
-
-            return onePassCounts(reads, facets, meaningfulOnly, humanOnly, projectScopes);
+        // group-bys plus the total share one scan (the meaningful predicate makes each scan
+        // ~250ms on the live corpus — paying it once instead of four times matters).
+        if (includes.isEmpty()) {
+            return onePassCounts(reads, facets, meaningfulOnly, humanOnly, projectScopes, includes);
         }
-        Long total = queryTotal(reads, facets, meaningfulOnly, humanOnly, projectScopes);
+        // Only an included field needs its own predicate. The others share the total's filter.
+        // PostgreSQL benefits from independent plans on broad filters.
+        EventFacetCounts shared = !postgres && includes.size() <= 2
+                ? onePassCounts(reads, facets, meaningfulOnly, humanOnly, projectScopes, includes)
+                : null;
+        Long total = shared == null
+                ? queryTotal(reads, facets, meaningfulOnly, humanOnly, projectScopes)
+                : Long.valueOf(shared.total());
+        var source = shared == null || includes.contains(Field.SOURCE)
+                ? groupCounts(reads, facets, meaningfulOnly, humanOnly, projectScopes, Field.SOURCE, "e.source", null)
+                : shared.fields().source();
+        var kind = shared == null || includes.contains(Field.KIND)
+                ? groupCounts(reads, facets, meaningfulOnly, humanOnly, projectScopes, Field.KIND, "e.event_type", null)
+                : shared.fields().kind();
+        // Anchoring on tool_name IS NOT NULL lets the planner drive the whole group-by off
+        // idx_agent_events_tool_observed (measured ~11ms) while keeping NULL out of the values.
+        var tool = shared == null || includes.contains(Field.TOOL)
+                ? groupCounts(
+                        reads,
+                        facets,
+                        meaningfulOnly,
+                        humanOnly,
+                        projectScopes,
+                        Field.TOOL,
+                        "e.tool_name",
+                        "e.tool_name IS NOT NULL")
+                : shared.fields().tool();
+        var project = shared == null || includes.contains(Field.PROJECT)
+                ? projectCounts(reads, facets, meaningfulOnly, humanOnly, projectScopes)
+                : shared.fields().project();
 
         return new EventFacetCounts(
-                total == null ? 0L : total,
-                new EventFacetCounts.Fields(
-                        groupCounts(
-                                reads,
-                                facets,
-                                meaningfulOnly,
-                                humanOnly,
-                                projectScopes,
-                                Field.SOURCE,
-                                "e.source",
-                                null),
-                        groupCounts(
-                                reads,
-                                facets,
-                                meaningfulOnly,
-                                humanOnly,
-                                projectScopes,
-                                Field.KIND,
-                                "e.event_type",
-                                null),
-                        // Anchoring on tool_name IS NOT NULL lets the planner drive the whole
-                        // group-by off idx_agent_events_tool_observed (measured ~11ms) while
-                        // also keeping NULL out of the value list.
-                        groupCounts(
-                                reads,
-                                facets,
-                                meaningfulOnly,
-                                humanOnly,
-                                projectScopes,
-                                Field.TOOL,
-                                "e.tool_name",
-                                "e.tool_name IS NOT NULL"),
-                        projectCounts(reads, facets, meaningfulOnly, humanOnly, projectScopes)),
-                null);
+                total == null ? 0L : total, new EventFacetCounts.Fields(source, kind, tool, project), null);
+    }
+
+    private static Set<Field> countedIncludes(EventQuery facets) {
+        Set<Field> includes = EnumSet.noneOf(Field.class);
+        for (Field field : List.of(Field.SOURCE, Field.KIND, Field.TOOL, Field.PROJECT)) {
+            if (!facets.values(field).isEmpty()) {
+                includes.add(field);
+            }
+        }
+
+        return includes;
     }
 
     /**
-     * Two Stream feed reads at most, so with the one count slot the Stream can hold three of the
-     * four pooled SQLite connections and capture always has one. A request that cannot get a slot
-     * soon fails fast instead of queueing ahead of capture for a connection.
+     * Two Stream feed reads at most, so with the one count slot the Stream runs at most three
+     * scans on the four pooled readers and sessions, recall and replay keep one. Capture has its
+     * own writer connection. Callers take the slot before their read-only transaction begins, so
+     * a request waiting here holds no reader; one that cannot get a slot soon fails fast.
      */
     private void acquireFeedSlot() {
         if (postgres) {
-
             return;
         }
         try {
             if (sqliteFeedSlots.tryAcquire(FEED_SLOT_WAIT.toMillis(), TimeUnit.MILLISECONDS)) {
-
                 return;
             }
         } catch (InterruptedException ex) {
@@ -933,51 +1132,20 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
 
     /** A pool timeout says nothing about the FTS table, so it must not switch the index off. */
     private static boolean failedBeforeQuery(org.springframework.dao.DataAccessException ex) {
-
         return ex instanceof CannotGetJdbcConnectionException;
     }
 
-    /** PostgreSQL bounds statements server-side; SQLite needs the client to interrupt the scan. */
+    /**
+     * PostgreSQL bounds statements server-side. On SQLite the Stream's own budget replaces the
+     * read transaction's two-second deadline for this one read: a cold 20 GB ledger legitimately
+     * needs longer for a no-match text walk or the meaningful counts.
+     */
     private <T> T boundedRead(Duration budget, java.util.function.Function<JdbcTemplate, T> read) {
         if (postgres) {
-
             return read.apply(jdbcTemplate);
         }
 
         return SqliteReadDeadline.run(jdbcTemplate, budget, read);
-    }
-
-    private static boolean hasCountedIncludes(EventQuery facets) {
-
-        return !facets.values(Field.SOURCE).isEmpty()
-                || !facets.values(Field.KIND).isEmpty()
-                || !facets.values(Field.TOOL).isEmpty()
-                || !facets.values(Field.PROJECT).isEmpty();
-    }
-
-    /**
-     * One scan, five answers: materialize the matching rows' grouping columns once, then take the
-     * total and all four group-bys off the temp table. Valid only while no counted field carries
-     * an include list (then every per-field WHERE is the same); ordering and the per-field cap
-     * are applied in Java after the single round trip.
-     */
-    private EventFacetCounts onePassCounts(
-            JdbcTemplate reads,
-            EventQuery facets,
-            boolean meaningfulOnly,
-            boolean humanOnly,
-            List<String> projectScopes) {
-        List<Object> args = new ArrayList<>();
-        StringBuilder matched = new StringBuilder()
-                .append("SELECT e.source AS source, e.event_type AS event_type, ")
-                .append("e.tool_name AS tool_name, e.session_id AS session_id\n")
-                .append("  FROM agent_events e\n");
-        appendSessionsJoinIfNeeded(matched, facets, null);
-        matched.append(" WHERE 1=1\n");
-        appendQueryPredicates(
-                matched, args, facets, meaningfulOnly, humanOnly, projectScopes, null, QueryShape.FACETS, 0);
-
-        return readFacetCounts(reads, groupedFacetCounts(matched), args);
     }
 
     /**
@@ -1005,7 +1173,8 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
              GROUP BY 2
             """.formatted(SESSION_CANONICAL_CWD_SQL);
         if (meaningfulOnly) {
-            // Subtract before ranking so an exclusion can promote a formerly 26th value.
+            // Subtract before ranking so an exclusion can promote a formerly 26th value. IS keeps
+            // a NULL source or kind matched to its own excluded bucket.
             String excluded = """
                 SELECT e.source AS source, e.event_type AS event_type, e.tool_name AS tool_name,
                        e.session_id AS session_id
@@ -1020,30 +1189,86 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
                 """.formatted(sql, groupedFacetCounts(excluded));
         }
 
-        return readFacetCounts(reads, sql, List.of());
+        return readFacetCounts(reads, sql, List.of(), false);
+    }
+
+    /** Materialize the matching grouping columns for the total and unaffected facets. */
+    private EventFacetCounts onePassCounts(
+            JdbcTemplate reads,
+            EventQuery facets,
+            boolean meaningfulOnly,
+            boolean humanOnly,
+            List<String> projectScopes,
+            Set<Field> omitted) {
+        List<Object> args = new ArrayList<>();
+        StringBuilder matched = new StringBuilder()
+                .append("SELECT e.source AS source, e.event_type AS event_type, ")
+                .append("e.tool_name AS tool_name, e.session_id AS session_id\n")
+                .append("  FROM agent_events e\n");
+        appendSessionsJoinIfNeeded(matched, facets, null);
+        matched.append(" WHERE 1=1\n");
+        appendQueryPredicates(
+                matched, args, facets, meaningfulOnly, humanOnly, projectScopes, null, QueryShape.FACETS, 0);
+
+        String sql = groupedFacetCounts(matched, omitted);
+        if (!omitted.isEmpty()) {
+            // Counted includes historically rank ties with the database's collation.
+            sql = "SELECT * FROM (" + sql + ") buckets ORDER BY field, cnt DESC, value";
+        }
+
+        return readFacetCounts(reads, sql, args, !omitted.isEmpty());
     }
 
     private static String groupedFacetCounts(CharSequence matched) {
-
-        return """
-            WITH matched AS MATERIALIZED (
-            %s)
-            SELECT 'total' AS field, '' AS value, COUNT(*) AS cnt FROM matched
-            UNION ALL
-            SELECT 'source', source, COUNT(*) FROM matched GROUP BY 2
-            UNION ALL
-            SELECT 'kind', event_type, COUNT(*) FROM matched GROUP BY 2
-            UNION ALL
-            SELECT 'tool', tool_name, COUNT(*) FROM matched WHERE tool_name IS NOT NULL GROUP BY 2
-            UNION ALL
-            SELECT 'project', %s, SUM(t.cnt)
-              FROM (SELECT session_id, COUNT(*) AS cnt FROM matched GROUP BY session_id) t
-              JOIN agent_sessions s ON s.id = t.session_id
-             GROUP BY 2
-            """.formatted(matched, SESSION_CANONICAL_CWD_SQL);
+        return groupedFacetCounts(matched, Set.of());
     }
 
-    private static EventFacetCounts readFacetCounts(JdbcTemplate reads, String sql, List<Object> args) {
+    private static String groupedFacetCounts(CharSequence matched, Set<Field> omitted) {
+        var sql = new StringBuilder("WITH matched AS MATERIALIZED (\n")
+                .append(matched)
+                .append("\n)\n")
+                .append("SELECT 'total' AS field, '' AS value, COUNT(*) AS cnt FROM matched\n");
+        boolean databaseRanked = !omitted.isEmpty();
+        if (!omitted.contains(Field.SOURCE)) {
+            appendFacetGroup(sql, "SELECT 'source', source, COUNT(*) FROM matched GROUP BY 2", databaseRanked);
+        }
+        if (!omitted.contains(Field.KIND)) {
+            appendFacetGroup(sql, "SELECT 'kind', event_type, COUNT(*) FROM matched GROUP BY 2", databaseRanked);
+        }
+        if (!omitted.contains(Field.TOOL)) {
+            appendFacetGroup(
+                    sql,
+                    "SELECT 'tool', tool_name, COUNT(*) FROM matched WHERE tool_name IS NOT NULL GROUP BY 2",
+                    databaseRanked);
+        }
+        if (!omitted.contains(Field.PROJECT)) {
+            appendFacetGroup(sql, """
+                SELECT 'project', %s, SUM(t.cnt)
+                  FROM (SELECT session_id, COUNT(*) AS cnt FROM matched GROUP BY session_id) t
+                  JOIN agent_sessions s ON s.id = t.session_id
+                 GROUP BY 2
+                """.formatted(SESSION_CANONICAL_CWD_SQL), databaseRanked);
+        }
+
+        return sql.toString();
+    }
+
+    private static void appendFacetGroup(StringBuilder sql, String group, boolean databaseRanked) {
+        sql.append("UNION ALL ");
+        if (databaseRanked) {
+            // Keep high-cardinality tools and directories bounded on the JDBC boundary.
+            sql.append("SELECT * FROM (")
+                    .append(group)
+                    .append(" ORDER BY 3 DESC, 2 ASC LIMIT ")
+                    .append(EventFacetCounts.VALUE_LIMIT)
+                    .append(")\n");
+        } else {
+            sql.append(group).append('\n');
+        }
+    }
+
+    private static EventFacetCounts readFacetCounts(
+            JdbcTemplate reads, String sql, List<Object> args, boolean databaseRanked) {
         long[] total = {0};
         Map<String, List<EventFacetCounts.ValueCount>> byField = new java.util.HashMap<>();
         reads.query(
@@ -1063,18 +1288,21 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
         return new EventFacetCounts(
                 total[0],
                 new EventFacetCounts.Fields(
-                        topValues(byField.get("source")),
-                        topValues(byField.get("kind")),
-                        topValues(byField.get("tool")),
-                        topValues(byField.get("project"))),
+                        topValues(databaseRanked, byField.get("source")),
+                        topValues(databaseRanked, byField.get("kind")),
+                        topValues(databaseRanked, byField.get("tool")),
+                        topValues(databaseRanked, byField.get("project"))),
                 null);
     }
 
     /** Count-desc / value-asc, capped — the same order and cap the SQL path applies. */
-    private static List<EventFacetCounts.ValueCount> topValues(List<EventFacetCounts.ValueCount> values) {
+    private static List<EventFacetCounts.ValueCount> topValues(
+            boolean databaseRanked, List<EventFacetCounts.ValueCount> values) {
         if (values == null) {
-
             return List.of();
+        }
+        if (databaseRanked) {
+            return List.copyOf(values);
         }
 
         return values.stream()
@@ -1095,8 +1323,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
         StringBuilder sql = new StringBuilder().append("SELECT COUNT(*)\n").append("  FROM agent_events e\n");
         appendSessionsJoinIfNeeded(sql, facets, null);
         sql.append(" WHERE 1=1\n");
-        appendQueryPredicates(
-                sql, args, facets, meaningfulOnly, humanOnly, projectScopes, null, QueryShape.FACETS, 0);
+        appendQueryPredicates(sql, args, facets, meaningfulOnly, humanOnly, projectScopes, null, QueryShape.FACETS, 0);
 
         return reads.queryForObject(sql.toString(), Long.class, args.toArray());
     }
@@ -1165,7 +1392,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     }
 
     private EventFacetCounts.ValueCount mapValueCount(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {
-
         return new EventFacetCounts.ValueCount(rs.getString("value"), rs.getLong("cnt"));
     }
 
@@ -1221,7 +1447,9 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
         }
         List<String> exactCwds = facets.values(Field.PROJECT_EXACT);
         if (!exactCwds.isEmpty()) {
-            sql.append("   AND ").append(projectPredicate(exactCwds, shape, pageLimit)).append("\n");
+            sql.append("   AND ")
+                    .append(projectPredicate(exactCwds, shape, pageLimit))
+                    .append("\n");
             args.addAll(exactCwds);
         }
         appendProjectGroup(sql, args, facets.projectGroups(), projectScopes, shape, pageLimit);
@@ -1308,6 +1536,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Optional<String> summarySource(String sessionId) {
         List<String> sources = jdbcTemplate.queryForList(
                 "SELECT summary_source FROM agent_sessions WHERE id = ?", String.class, sessionId);
@@ -1315,13 +1544,16 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
         return sources.stream().filter(Objects::nonNull).findFirst();
     }
 
+    @Transactional(readOnly = true)
     public StorageStats stats() {
-        Long sessions = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM agent_sessions", Long.class);
-        Long events = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM agent_events", Long.class);
-
-        return new StorageStats(sessions == null ? 0 : sessions, events == null ? 0 : events);
+        return jdbcTemplate.queryForObject(
+                """
+                SELECT (SELECT COUNT(*) FROM agent_sessions) AS sessions,
+                       (SELECT COUNT(*) FROM agent_events) AS events
+                """, (rs, rowNum) -> new StorageStats(rs.getLong("sessions"), rs.getLong("events")));
     }
 
+    @Transactional(readOnly = true)
     public DashboardStats dashboardStats() {
         StorageStats totals = stats();
 
@@ -1375,7 +1607,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     }
 
     private List<DashboardStats.BreakdownCount> countBy(String sql, Object... args) {
-
         return jdbcTemplate.query(
                 sql,
                 (rs, rowNum) -> new DashboardStats.BreakdownCount(rs.getString("name"), rs.getLong("count")),
@@ -1383,7 +1614,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     }
 
     private List<DashboardStats.DailyCount> dailyCounts(String sql, Object... args) {
-
         return jdbcTemplate.query(
                 sql, (rs, rowNum) -> new DashboardStats.DailyCount(rs.getString("day"), rs.getLong("count")), args);
     }
@@ -1396,7 +1626,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
             QueryShape shape,
             int pageLimit) {
         if (projectGroups.isEmpty()) {
-
             return;
         }
         List<String> scopes = projectScopes == null ? List.of() : projectScopes;
@@ -1418,7 +1647,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
                 && ProjectEventScan.choose(jdbcTemplate, canonicalCwds, pageLimit, postgres)
                         == ProjectEventScan.Plan.CHRONOLOGY;
         if (!walk) {
-
             return sessionsInProjects(canonicalCwds.size());
         }
         String placeholders = String.join(", ", Collections.nCopies(canonicalCwds.size(), "?"));
@@ -1440,7 +1668,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     private static void appendInList(
             StringBuilder sql, List<Object> args, String columnExpr, List<String> values, boolean negated) {
         if (values.isEmpty()) {
-
             return;
         }
         sql.append("   AND ")
@@ -1453,7 +1680,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
 
     private static void appendCwdLikes(StringBuilder sql, List<Object> args, List<String> values, boolean negated) {
         if (values.isEmpty()) {
-
             return;
         }
         if (negated) {
@@ -1474,7 +1700,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     }
 
     private AgentSession mapSession(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {
-
         return new AgentSession(
                 rs.getString("id"),
                 rs.getString("source"),
@@ -1534,7 +1759,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
 
     private static FeedCursor parseBefore(String before) {
         if (before == null || before.isBlank()) {
-
             return null;
         }
         String[] parts = before.split("\\|", 2);
@@ -1542,7 +1766,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
             throw new IllegalArgumentException("Invalid before cursor. Expected '<observedAt>|<id>'.");
         }
         try {
-
             return new FeedCursor(Instant.parse(parts[0]), parts[1]);
         } catch (DateTimeParseException ex) {
             throw new IllegalArgumentException("Invalid before cursor. Expected '<observedAt>|<id>'.", ex);
@@ -1551,11 +1774,9 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
 
     private static Instant parseSince(String since) {
         if (since == null || since.isBlank()) {
-
             return null;
         }
         try {
-
             return Instant.parse(since);
         } catch (DateTimeParseException ex) {
             throw new IllegalArgumentException("Invalid since timestamp.", ex);
@@ -1563,7 +1784,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     }
 
     private static String cursorFor(EventFeedItem item) {
-
         return item.observedAt() + "|" + item.id();
     }
 
@@ -1573,11 +1793,9 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
 
     private String toJson(Object value) {
         if (value == null) {
-
             return null;
         }
         try {
-
             return objectMapper.writeValueAsString(value);
         } catch (JsonProcessingException ex) {
             throw new IllegalArgumentException("Unable to serialize event payload", ex);
@@ -1586,14 +1804,11 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
 
     private Map<String, Object> fromJsonMap(String json) {
         if (json == null || json.isBlank()) {
-
             return Map.of();
         }
         try {
-
             return objectMapper.readValue(json, MAP_TYPE);
         } catch (JsonProcessingException ex) {
-
             return Map.of("unparsed", json);
         }
     }
@@ -1603,12 +1818,11 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
         if ("antigravity".equals(source)
                 && metadata.get("rawHook") instanceof Map<?, ?> raw
                 && (raw.containsKey("result") || raw.containsKey("error"))
-                && "posttooluse".equals(EventTypes.normalize(eventType))) {
+                && EventTypes.isToolCompletion(eventType)) {
             try {
                 // Only the historical hook is re-read: lifted output must retain its stored precision.
                 metadata.put("rawHook", exactLegacyHookReader.readValue(json));
             } catch (JsonProcessingException ex) {
-
                 // Preserve the original parsed envelope if a legacy value exceeds the decimal reader's limits.
                 return metadata;
             }
@@ -1627,7 +1841,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     }
 
     private static String blankToNull(String value) {
-
         return value == null || value.isBlank() ? null : value;
     }
 }

@@ -37,7 +37,7 @@ class ReturnSpacingTest(unittest.TestCase):
     def test_first_return_and_nested_returns(self):
         before = "class A {\n    int f(boolean yes) {\n        if (yes) {\n            return 1;\n        }\n        return 2;\n    }\n}\n"
         after = self.format(before).stdout
-        self.assertIn("if (yes) {\n\n            return", after)
+        self.assertIn("if (yes) {\n            return", after)
         self.assertIn("        }\n\n        return", after)
         self.assertEqual(after, self.format(after).stdout)
 
@@ -66,11 +66,10 @@ class ReturnSpacingTest(unittest.TestCase):
         expected = source.replace("        // return fake;", "\n        // return fake;")
         self.assertEqual(expected, self.format(source).stdout)
 
-    def test_non_block_return_gets_spacing_without_guessing_comment_attachment(self):
+    def test_non_block_return_stays_attached_to_its_header(self):
         source = "class A {\n    int f(boolean yes) {\n        if (yes)\n            return 1;\n        label:\n            return 2;\n    }\n}\n"
         after = self.format(source).stdout
-        self.assertIn("if (yes)\n\n            return", after)
-        self.assertIn("label:\n\n            return", after)
+        self.assertEqual(source, after)
 
     def test_leading_comments_in_switch_and_unbraced_control_bodies_stay_attached(self):
         bodies = [
@@ -89,20 +88,34 @@ class ReturnSpacingTest(unittest.TestCase):
                 source = "class A {\n    int f(boolean yes) {\n        " + body + "\n        return 0;\n    }\n}\n"
                 after = self.format(source).stdout
                 self.assertNotIn("// reason\n\n", after)
-                self.assertTrue("\n\n            // reason" in after or "\n\n                // reason" in after)
+                self.assertIn(body, after)
                 self.assertEqual(after, self.format(after).stdout)
 
-    def test_inline_unbraced_return_and_inline_leading_comment_are_split_safely(self):
+    def test_inline_unbraced_return_and_inline_leading_comment_stay_together(self):
         source = "class A {\n    int f(boolean yes) {\n        if (yes) /* explain */ return 1;\n        return 2;\n    }\n}\n"
         after = self.format(source).stdout
-        self.assertIn("if (yes)\n\n            /* explain */ return 1;", after)
+        self.assertIn("if (yes) /* explain */ return 1;", after)
         self.assertEqual(after, self.format(after).stdout)
 
     def test_crlf_is_preserved(self):
-        source = "class A {\r\n    int f() {\r\n        return 1;\r\n    }\r\n}\r\n"
+        source = "class A {\r\n    int f() {\r\n        int n = 1;\r\n        return n;\r\n    }\r\n}\r\n"
         raw = subprocess.run(["java", "-cp", str(self.classes), "BlankBeforeReturn"],
                              input=source.encode(), capture_output=True, check=True, timeout=20).stdout
         self.assertEqual(source.replace("        return", "\r\n        return").encode(), raw)
+
+    def test_existing_header_gaps_are_removed_without_detaching_comments(self):
+        source = (
+            "class A {\n    int f(boolean yes) {\n        if (yes) {\n\n"
+            "            // explain the result\n            return 1;\n        } else\n\n"
+            "            return 2;\n    }\n}\n"
+        )
+        expected = source.replace("{\n\n", "{\n").replace("else\n\n", "else\n")
+        self.assertEqual(expected, self.format(source).stdout)
+        self.assertEqual(expected, self.format(expected).stdout)
+
+    def test_a_detached_header_comment_keeps_its_spacing(self):
+        source = "class A {\n    int value() {\n        // method note\n\n        return 1;\n    }\n}\n"
+        self.assertEqual(source, self.format(source).stdout)
 
     def test_parse_errors_and_escaped_trivia_fail_without_output(self):
         sources = ["class A { int f( { return 1; } }",
@@ -136,7 +149,7 @@ switch(s.getAsInt()) {case 3: return new Local().value();default: return 0;} }
         run("javac", "-d", str(before_classes), str(program))
         before_output = run("java", "-cp", str(before_classes), "Program").stdout
         include = str(fixture.relative_to(ROOT)) + "/*.java"
-        command = ("mvn", "-q", "-Pjava-format", "-Djava.format.includes=" + include)
+        command = (str(ROOT / "mvnw"), "-q", "-Pjava-format", "-Djava.format.includes=" + include)
         first_check = run(*command, "spotless:check", check=False)
         self.assertNotEqual(first_check.returncode, 0, "Unformatted fixture should fail check before apply")
         run(*command, "spotless:apply")

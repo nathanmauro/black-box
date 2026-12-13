@@ -23,7 +23,7 @@ class ClientOnboardingPlannerTest {
         Path home = tempDir.resolve("home");
         Path repo = tempDir.resolve("repo");
         Files.createDirectories(home);
-        Files.createDirectories(repo);
+        fixtureHooks(repo);
 
         var report = planner.plan(home, repo, "http://127.0.0.1:8766/", false);
 
@@ -49,7 +49,7 @@ class ClientOnboardingPlannerTest {
         Path repo = tempDir.resolve("repo");
         Path claudeSettings = home.resolve(".claude/settings.json");
         Files.createDirectories(claudeSettings.getParent());
-        Files.createDirectories(repo);
+        fixtureHooks(repo);
         Files.writeString(claudeSettings, """
                 {
                   "theme": "dark",
@@ -89,12 +89,56 @@ class ClientOnboardingPlannerTest {
     }
 
     @Test
+    void standaloneJarSkipsMissingHookScriptsAndPreservesExistingConfigs() throws Exception {
+        Path home = tempDir.resolve("home");
+        Path repo = Files.createDirectory(tempDir.resolve("release"));
+        Path settings = home.resolve(".claude/settings.json");
+        Files.createDirectories(settings.getParent());
+        Files.writeString(settings, "{\"theme\":\"night\"}");
+        var report = planner.plan(home, repo, "http://127.0.0.1:8766", true);
+        assertThat(report.targets())
+                .extracting(ClientOnboardingPlanner.TargetResult::status)
+                .containsExactly("skipped_missing_hooks", "skipped_missing_hooks", "created");
+        assertThat(report.targets().getFirst().message()).contains("--repo-root", "sba-recall-hook.sh");
+        assertThat(Files.readString(settings)).isEqualTo("{\"theme\":\"night\"}");
+        assertThat(home.resolve(".codex/hooks.json")).doesNotExist();
+    }
+
+    @Test
+    void captureRequiresAnExecutableScriptAndCodexNeedsOnlyReadableRecall() throws Exception {
+        Path repo = tempDir.resolve("source tree's copy");
+        Path home = tempDir.resolve("home");
+        fixtureHooks(repo);
+        Path capture = repo.resolve("scripts/hooks/sba-agent-hook.sh");
+        assertThat(capture.toFile().setExecutable(false, false)).isTrue();
+        var report = planner.plan(home, repo, "http://127.0.0.1:8766", true);
+        assertThat(report.targets())
+                .extracting(ClientOnboardingPlanner.TargetResult::status)
+                .containsExactly("skipped_missing_hooks", "created", "created");
+        JsonNode codex = mapper.readTree(home.resolve(".codex/hooks.json").toFile());
+        String command = codex.at("/hooks/SessionStart/0/hooks/0/command").asText();
+        var process = new ProcessBuilder("sh", "-c", command)
+                .redirectErrorStream(true)
+                .start();
+        assertThat(process.waitFor()).isZero();
+        assertThat(new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8))
+                .isEqualTo("fixture recall --client codex");
+    }
+
+    private void fixtureHooks(Path repo) throws Exception {
+        Path hooks = Files.createDirectories(repo.resolve("scripts/hooks"));
+        Files.writeString(hooks.resolve("sba-recall-hook.sh"), "printf 'fixture recall %s %s' \"$1\" \"$2\"");
+        Path capture = Files.writeString(hooks.resolve("sba-agent-hook.sh"), "#!/bin/sh\nexit 0\n");
+        assertThat(capture.toFile().setExecutable(true)).isTrue();
+    }
+
+    @Test
     void refusesToOverwriteMalformedJsonDotfiles() throws Exception {
         Path home = tempDir.resolve("home");
         Path repo = tempDir.resolve("repo");
         Path claudeSettings = home.resolve(".claude/settings.json");
         Files.createDirectories(claudeSettings.getParent());
-        Files.createDirectories(repo);
+        fixtureHooks(repo);
         Files.writeString(claudeSettings, "{not valid json", StandardCharsets.UTF_8);
 
         var report = planner.plan(home, repo, "http://127.0.0.1:8766", true);

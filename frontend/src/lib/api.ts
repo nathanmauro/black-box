@@ -170,6 +170,8 @@ export type ProjectBroadcast = RecalledBroadcast & {
   stale: boolean;
 };
 
+export type BroadcastAction = "resolve" | "renew" | "abandon";
+
 export type BroadcastListResponse = {
   broadcasts: ProjectBroadcast[];
   count: number;
@@ -400,6 +402,11 @@ export type ProjectTimelineResponse = {
   offset: number;
   count: number;
   items: ProjectTimelineBlock[];
+};
+
+export type ProjectTimelinePage = Omit<ProjectTimelineResponse, "offset" | "count"> & {
+  count: number | null;
+  nextBefore: string | null;
 };
 
 export type TrajectoryCaptureKind = "decision" | "handoff" | "observation" | "meld" | "projection";
@@ -640,10 +647,12 @@ export function getSessions(
   limit = 250,
   includeChildren = false,
   humanOnly = false,
+  options: { includeSummary?: boolean } = {},
 ): Promise<AgentSession[]> {
   const params = new URLSearchParams({ limit: String(limit) });
   if (includeChildren) params.set("includeChildren", "true");
   if (humanOnly) params.set("humanOnly", "true");
+  if (options.includeSummary === false) params.set("includeSummary", "false");
   return getJson(`/api/sessions?${params.toString()}`);
 }
 
@@ -651,8 +660,23 @@ export function getSession(id: string): Promise<AgentSession> {
   return getJson(`/api/sessions/${encodeURIComponent(id)}`);
 }
 
-export function getEvent(id: string): Promise<AgentEvent> {
-  return getJson(`/api/events/${encodeURIComponent(id)}`);
+export function getEvent(id: string, signal?: AbortSignal): Promise<AgentEvent> {
+  return getJson(`/api/events/${encodeURIComponent(id)}`, signal);
+}
+
+/** An optional archive may expire after capture. Keep its exact redacted JSON bytes. */
+export async function getCommandArchive(
+  eventId: string,
+  signal: AbortSignal,
+): Promise<Blob | null> {
+  const response = await apiRequest(`/api/events/${encodeURIComponent(eventId)}/command-output`, {
+    headers: { Accept: "application/json" },
+    signal,
+    cache: "no-store",
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) await readJson<never>(response);
+  return response.blob();
 }
 
 /** What the agent did after a human turn, up to (not including) the next one. */
@@ -692,6 +716,21 @@ export function search(q: string, limit = 80, humanOnly = false): Promise<Search
       humanOnly ? "&humanOnly=true" : ""
     }`,
   );
+}
+
+export type PaletteSearchHit = Pick<
+  AgentEvent,
+  "id" | "sessionId" | "source" | "eventType" | "observedAt"
+> & { label: string };
+
+export function searchPalette(
+  q: string,
+  limit = 8,
+  humanOnly = false,
+): Promise<PaletteSearchHit[]> {
+  const params = new URLSearchParams({ q, limit: String(limit), view: "palette" });
+  if (humanOnly) params.set("humanOnly", "true");
+  return getJson(`/api/search?${params}`);
 }
 
 export function getEventFeed(params: EventFeedParams = {}): Promise<EventFeedResponse> {
@@ -865,6 +904,16 @@ export function captureDecision(request: CaptureDecisionRequest): Promise<Ingest
   return postJson("/api/decisions", request);
 }
 
+export function reviewBroadcast(
+  broadcast: ProjectBroadcast,
+  action: BroadcastAction,
+): Promise<ProjectBroadcast> {
+  return postJson(`/api/broadcasts/${encodeURIComponent(broadcast.id)}/review`, {
+    action,
+    expectedUpdatedAt: broadcast.updatedAt,
+  });
+}
+
 export function getBroadcasts(params: BroadcastListParams = {}): Promise<BroadcastListResponse> {
   const query = new URLSearchParams();
   const project = params.project?.trim();
@@ -908,8 +957,8 @@ export function getEvidence(params: EvidenceListParams = {}): Promise<EvidenceLi
   return getJson(`/api/evidence${suffix ? `?${suffix}` : ""}`);
 }
 
-export function getIdeaDetail(ideaKey: string): Promise<IdeaDetail> {
-  return getJson(`/api/ideas/detail?ideaKey=${encodeURIComponent(ideaKey)}`);
+export function getIdeaDetail(ideaKey: string, signal?: AbortSignal): Promise<IdeaDetail> {
+  return getJson(`/api/ideas/detail?ideaKey=${encodeURIComponent(ideaKey)}`, signal);
 }
 
 // Dry run only: the migration endpoint writes nothing unless apply=true, which the UI never sends.
@@ -963,6 +1012,16 @@ export function getProjectTimeline(
 ): Promise<ProjectTimelineResponse> {
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   return getJson(`/api/projects/${encodeURIComponent(key)}/timeline?${params.toString()}`);
+}
+
+export function getProjectTimelinePage(
+  key: string,
+  limit = 250,
+  before?: string,
+): Promise<ProjectTimelinePage> {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (before) params.set("before", before);
+  return getJson(`/api/projects/${encodeURIComponent(key)}/timeline/page?${params.toString()}`);
 }
 
 export function getProjectTrajectory(key: string): Promise<ProjectTrajectoryResponse> {

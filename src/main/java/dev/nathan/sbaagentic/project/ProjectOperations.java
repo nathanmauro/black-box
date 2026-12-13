@@ -13,6 +13,8 @@ public interface ProjectOperations {
 
     ProjectTimelineResponse timeline(String projectKey, int limit, int offset);
 
+    ProjectTimelinePage latestTimeline(String projectKey, int limit, String before);
+
     List<ProjectSavedMeld> melds(String projectKey);
 
     ProjectAlias putAlias(ProjectAliasRequest request);

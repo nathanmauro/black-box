@@ -33,7 +33,7 @@ function fixture(javaExit = 0, buildExit = 0, waitForSignal = false) {
     path.join(repo, "application.yml"),
     "spring.datasource.url: jdbc:sqlite:decoy.db\n",
   );
-  writeFileSync(path.join(bin, "mvn"), `#!/bin/sh\nexit ${buildExit}\n`, { mode: 0o700 });
+  writeFileSync(path.join(repo, "mvnw"), `#!/bin/sh\nexit ${buildExit}\n`, { mode: 0o700 });
   writeFileSync(
     path.join(bin, "java"),
     `#!${process.execPath}

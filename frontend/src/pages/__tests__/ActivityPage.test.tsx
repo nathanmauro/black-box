@@ -231,6 +231,7 @@ describe("ActivityPage", () => {
       "true",
     );
 
+    await screen.findByLabelText("Find sessions");
     const rail = document.querySelector(".session-list-pane") as HTMLElement;
     const detail = document.querySelector(".session-detail-pane") as HTMLElement;
     expect(await within(rail).findByText("Focused session")).toBeInTheDocument();

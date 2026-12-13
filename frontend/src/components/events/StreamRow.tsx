@@ -1,9 +1,10 @@
+import { displayEventType } from "../../lib/eventType";
 import { A } from "@solidjs/router";
 import { For, Show } from "solid-js";
 import type { EventFeedItem } from "../../lib/api";
 import { timeAgo, truncatePath } from "../../lib/format";
 import { GENERIC_MARK, kindMarkOf } from "../../lib/presenters/marks";
-import { LANDMARK_KINDS } from "../../lib/streamGroups";
+import { isStreamLandmark } from "../../lib/streamGroups";
 import { sessionConversationRole } from "../../lib/sessionTranscript";
 import ActivityGlyph from "../ActivityGlyph";
 import KindBadge from "../KindBadge";
@@ -33,16 +34,17 @@ const BADGE_LABELS: Record<string, string> = { UserPromptSubmit: "Prompt" };
 export default function StreamRow(props: StreamRowProps) {
   const item = () => props.item;
   const headline = () => eventHeadline(item());
-  const landmark = () => LANDMARK_KINDS.has(item().eventType ?? "");
+  const kind = () => displayEventType(item().eventType);
+  const landmark = () => isStreamLandmark(item().eventType);
   const mark = () => kindMarkOf(item());
 
   const glyph = () => {
-    if (item().eventType === "UserPromptSubmit") {
+    if (kind() === "UserPromptSubmit") {
       return "user";
     }
 
-    if (landmark() || item().eventType === "Projection") {
-      return item().eventType;
+    if (landmark() || kind() === "Projection") {
+      return kind();
     }
 
     if (mark().label !== GENERIC_MARK) {
@@ -65,7 +67,7 @@ export default function StreamRow(props: StreamRowProps) {
         classList={{
           "stream-row": true,
           "stream-row--landmark": landmark(),
-          [`stream-row--landmark-${kindClass(item().eventType)}`]: landmark(),
+          [`stream-row--landmark-${kindClass(kind())}`]: landmark(),
         }}
         aria-expanded={props.expanded}
         aria-label={headline()}
@@ -92,7 +94,7 @@ export default function StreamRow(props: StreamRowProps) {
             </span>
           }
         >
-          <KindBadge kind={item().eventType} label={BADGE_LABELS[item().eventType ?? ""]} />
+          <KindBadge kind={item().eventType} label={BADGE_LABELS[kind()]} />
         </Show>
         <span class="stream-row-headline" title={headline()}>
           <For each={eventHeadlineSpans(item())}>
@@ -109,7 +111,7 @@ export default function StreamRow(props: StreamRowProps) {
         </time>
       </button>
       {props.expanded ? (
-        <div class={`stream-row-expanded stream-row-expanded--${kindClass(item().eventType)}`}>
+        <div class={`stream-row-expanded stream-row-expanded--${kindClass(kind())}`}>
           {/* Session title and context-zone actions live on RunHeader (spec §4.3); the card
               keeps only the precise per-event position link — the §9 vocabulary. */}
           <div class="stream-row-expanded-head">
@@ -126,7 +128,9 @@ export default function StreamRow(props: StreamRowProps) {
           </div>
           <Show
             when={props.humanMode}
-            fallback={<EventRenderer event={item()} textExpanded={props.textExpanded} />}
+            fallback={
+              <EventRenderer event={item()} textExpanded={props.textExpanded} offerCitation />
+            }
           >
             {/* The headline unclamps when expanded, so the turn itself is not repeated here. */}
             <TurnFollowup eventId={item().id} textExpanded={props.textExpanded} />

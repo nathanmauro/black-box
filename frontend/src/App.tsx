@@ -11,7 +11,7 @@ type AppProps = {
   children?: JSX.Element;
 };
 
-type UtilityLinkId = "stream" | "browse" | "projects" | "recall" | "ideas" | "broadcasts";
+type UtilityLinkId = "board" | "stream" | "browse" | "projects" | "recall" | "ideas" | "broadcasts";
 
 const UTILITY_LINKS: Array<{
   id: UtilityLinkId;
@@ -19,6 +19,7 @@ const UTILITY_LINKS: Array<{
   label: string;
   icon: UtilityIconKind;
 }> = [
+  { id: "board", href: "/board", label: "Board", icon: "board" },
   { id: "stream", href: "/", label: "Stream", icon: "activity" },
   { id: "browse", href: "/?view=browse", label: "Browse", icon: "browse" },
   { id: "projects", href: "/projects", label: "Projects", icon: "projects" },
@@ -31,11 +32,43 @@ export default function App(props: AppProps) {
   const live = createLiveStore();
   const location = useLocation();
   const bare = () => location.pathname === "/companion";
-  const broadcasts = createLiveBroadcasts(() => (bare() ? null : {}), live);
+  const [params] = useSearchParams<{ view?: string; project?: string; projectKey?: string }>();
+  const onBoard = () => location.pathname === "/board";
+  // The Board reads each scoped category separately. Skip the global badge read on this route.
+  const { list: broadcasts } = createLiveBroadcasts(() => {
+    if (bare() || onBoard()) return null;
+    if (location.pathname === "/broadcasts" && params.project) return { project: params.project };
+    return {};
+  }, live);
   const attentionCount = createMemo(() =>
-    broadcasts.error ? 0 : broadcasts().broadcasts.filter(needsAttention).length,
+    onBoard() || broadcasts.error ? 0 : broadcasts().broadcasts.filter(needsAttention).length,
   );
-  const [params] = useSearchParams<{ view?: string }>();
+  function utilityHref(item: (typeof UTILITY_LINKS)[number]) {
+    if (item.id === "board") {
+      if (location.pathname.startsWith("/projects/"))
+        return (
+          "/board?" +
+          new URLSearchParams({
+            projectKey: location.pathname.slice("/projects/".length),
+          })
+        );
+      if (params.project)
+        return (
+          "/board?" +
+          new URLSearchParams(
+            location.pathname === "/" || location.pathname === "/stream"
+              ? { projectKey: params.project }
+              : { project: params.project },
+          )
+        );
+      if (onBoard() && params.projectKey)
+        return "/board?" + new URLSearchParams({ projectKey: params.projectKey });
+    }
+    const boardProject = params.project || params.projectKey;
+    if (item.id === "broadcasts" && onBoard() && boardProject)
+      return "/broadcasts?" + new URLSearchParams({ project: boardProject });
+    return item.href;
+  }
   const [paletteOpen, setPaletteOpen] = createSignal(false);
   const [sourcesOpen, setSourcesOpen] = createSignal(false);
   let sourcesMenuRef: HTMLDivElement | undefined;
@@ -115,7 +148,7 @@ export default function App(props: AppProps) {
                   <For each={UTILITY_LINKS}>
                     {(item) => (
                       <a
-                        href={item.href}
+                        href={utilityHref(item)}
                         class="utility-icon-link"
                         aria-current={
                           isCurrentLink(item.id, location.pathname, params.view)
@@ -240,7 +273,15 @@ function isCurrentLink(id: UtilityLinkId, path: string, view?: string): boolean 
 }
 
 type UtilityIconKind =
-  "activity" | "browse" | "projects" | "recall" | "ideas" | "broadcasts" | "sources" | "human";
+  | "board"
+  | "activity"
+  | "browse"
+  | "projects"
+  | "recall"
+  | "ideas"
+  | "broadcasts"
+  | "sources"
+  | "human";
 
 function UtilityIcon(props: { kind: UtilityIconKind }) {
   if (props.kind === "activity") {
@@ -313,12 +354,22 @@ function UtilityIcon(props: { kind: UtilityIconKind }) {
 
   return (
     <svg class="utility-icon" viewBox="0 0 20 20" aria-hidden="true">
-      <path d="M3.2 5.4h13.6" />
-      <path d="M3.2 10h13.6" />
-      <path d="M3.2 14.6h13.6" />
-      <circle cx="7.2" cy="5.4" r="1.5" />
-      <circle cx="12.6" cy="10" r="1.5" />
-      <circle cx="9.4" cy="14.6" r="1.5" />
+      <Show
+        when={props.kind === "board"}
+        fallback={
+          <>
+            <path d="M3.2 5.4h13.6" />
+            <path d="M3.2 10h13.6" />
+            <path d="M3.2 14.6h13.6" />
+            <circle cx="7.2" cy="5.4" r="1.5" />
+            <circle cx="12.6" cy="10" r="1.5" />
+            <circle cx="9.4" cy="14.6" r="1.5" />
+          </>
+        }
+      >
+        <rect x="3" y="3.5" width="14" height="13" rx="1.5" />
+        <path d="M9 4v12M9 9h8" />
+      </Show>
     </svg>
   );
 }

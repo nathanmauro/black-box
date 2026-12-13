@@ -50,14 +50,6 @@ fi
 # writes drop that expected error. The reader's own status still decides the outcome.
 pipe_text() { printf '%s' "$1" 2>/dev/null; }
 
-# Tolerate non-JSON stdin: wrap it so the text is still captured rather than dropped.
-if pipe_text "$RAW" | jq -e . >/dev/null 2>&1; then
-    PAYLOAD="$RAW"
-else
-    PAYLOAD="$(pipe_text "$RAW" | jq -n --rawfile t /dev/stdin '{hook_event_name: "RawText", prompt: $t}' 2>/dev/null)" ||
-        PAYLOAD="$(pipe_text "$RAW" | jq -Rs '{hook_event_name: "RawText", prompt: .}' 2>/dev/null)"
-fi
-
 # Bash can spill large here-strings to disk. Durable input must stay in a pipe until sanitized.
 jq_payload() {
     if [[ "${SBA_CAPTURE_DURABLE:-0}" == "1" ]]; then
@@ -76,36 +68,88 @@ read_identity() {
     value="${value%"${value##*[!$'\n']}"}"
     printf -v "$1" '%s' "$value"
 }
-{
-    read_identity EVENT_TYPE
-    read_identity SESSION_ID
-    read_identity TURN_ID
-    read_identity CWD
-    read_identity TOOL_NAME
-    read_identity AGENT_ID
-    read_identity AGENT_TYPE
-} < <(jq_payload -j '
+MESSAGE_FILTER='.prompt // .last_assistant_message // .lastAssistantMessage // .message'
+IDENTITY_FILTER='
   def identity: if type == "string" then gsub("\u0000"; "") else . end;
-  (.hook_event_name // .hookEventName // .event // "HookEvent" | identity), "\u0000",
+  def self_mcp:
+    (.tool_name // .toolName // "") as $top |
+    (if (.toolCall | type) == "object" then .toolCall else {} end) as $call |
+    (if ($call | length) == 0 then false else
+      $source | gsub("^[\\x00-\\x20]+|[\\x00-\\x20]+$"; "") | ascii_downcase == "antigravity" end) as $agy |
+    (if $agy and ($top | type) == "string" and ($top | test("^\\s*$"))
+     then $call.name else $top end) as $tool |
+    if ($tool | type) != "string" then false
+    elif ($tool | startswith("mcp__")) then
+      $tool | test("^mcp__(sba[-_]agentic|black[-_]box([-_]context)?|codex_apps__black_box_context)__[A-Za-z0-9_][A-Za-z0-9_.-]*$")
+    elif $tool == "call_mcp_tool" then
+      ([.tool_input, .toolInput, (if $agy then $call.args else null end)]
+       | map(select(. != null)) | .[0]) as $args |
+      if ($args | type) != "object" then false else
+        ($args.ServerName // $args.serverName // $args.server_name) as $server |
+        ($args.ToolName // $args.toolName // $args.tool_name) as $method |
+        ($server | type) == "string" and ($server | test("^(sba[-_]agentic|black[-_]box([-_]context)?)$"))
+          and ($method | type) == "string" and ($method | test("^[A-Za-z0-9_][A-Za-z0-9_.-]*$"))
+      end
+    else false end;
+  (if $single then select(length == 1) | .[0] | objects else . end) |
+  (.hook_event_name // .hookEventName // .event // "HookEvent" | identity) as $event |
+  $event, "\u0000", ($event | tostring | ascii_downcase | gsub("[^a-z0-9]"; "")), "\u0000",
   (.session_id // .sessionId // .conversation_id // .conversationId // .turn_id // .turnId //
     "unknown-session" | identity), "\u0000",
   (.turn_id // .turnId // "" | identity), "\u0000",
   (.cwd // .workspace // env.PWD | identity), "\u0000",
   (.tool_name // .toolName // "" | identity), "\u0000",
   (.agent_id // .agentId // "" | identity), "\u0000",
-  (.agent_type // .agentType // "" | identity), "\u0000"
-')
-# Hook names vary by client and version (for example UserPromptSubmit, user_prompt_submit, and
-# pre-tool-use). Compare a separator-free, case-insensitive key while preserving the original event
-# type in the recorded payload.
-EVENT_KEY="$(printf '%s' "$EVENT_TYPE" | LC_ALL=C tr A-Z a-z | LC_ALL=C tr -cd a-z0-9)"
+  (.agent_type // .agentType // "" | identity), "\u0000",
+  self_mcp, "\u0000", (('"${MESSAGE_FILTER}"' // "") == ""), "\u0000"
+'
+
+read_hook_identity() {
+    local single="$1"
+    shift
+    {
+        read_identity EVENT_TYPE
+        read_identity EVENT_KEY
+        read_identity SESSION_ID
+        read_identity TURN_ID
+        read_identity CWD
+        read_identity TOOL_NAME
+        read_identity AGENT_ID
+        read_identity AGENT_TYPE
+        read_identity SELF_MCP
+        IFS= read -r -d '' NO_MESSAGE
+    } < <(pipe_text "$PAYLOAD" | jq -j "$@" --arg source "$SOURCE" --argjson single "$single" "$IDENTITY_FILTER")
+}
+
+# Slurp validates the whole document before emitting an identity. Most hooks are single JSON
+# objects. Non-JSON, scalars and multi-document inputs retain their legacy handling below.
+PAYLOAD="$RAW"
+if ! read_hook_identity true -s 2>/dev/null; then
+    if ! pipe_text "$RAW" | jq -e . >/dev/null 2>&1; then
+        PAYLOAD="$(pipe_text "$RAW" | jq -n --rawfile t /dev/stdin '{hook_event_name: "RawText", prompt: $t}' 2>/dev/null)" ||
+            PAYLOAD="$(pipe_text "$RAW" | jq -Rs '{hook_event_name: "RawText", prompt: .}' 2>/dev/null)"
+    fi
+    read_hook_identity false
+fi
+if [[ "$SELF_MCP" == "true" && ("$EVENT_KEY" == "posttooluse" || "$EVENT_KEY" == "posttoolusefailure") ]]; then
+    # A Black Box MCP response can contain recorder data even when the tool fails.
+    exit 0
+fi
 # A tool result already has a structured output column. Only a separate message belongs in text.
 TEXT_FILTER='
   def stringify: if type == "string" then . else tojson end;
-  (.prompt // .last_assistant_message // .lastAssistantMessage // .message //
-    (if $eventKey == "posttooluse" then null
+  ('"${MESSAGE_FILTER}"' //
+    (if $eventKey == "posttooluse" or $eventKey == "posttoolusefailure" then null
      else .tool_response // .toolResponse // .tool_output // .toolOutput end) // "") | stringify'
-TEXT="$(jq_payload -r --arg eventKey "$EVENT_KEY" "$TEXT_FILTER")"
+# Ordinary tool completions have structured output and no separate text. Avoid parsing
+# and serializing an empty string; a supplied message keeps the full legacy text path.
+EMPTY_TOOL_TEXT=false
+TEXT=""
+if [[ "$NO_MESSAGE" == true && ("$EVENT_KEY" == "posttooluse" || "$EVENT_KEY" == "posttoolusefailure") ]]; then
+    EMPTY_TOOL_TEXT=true
+else
+    TEXT="$(jq_payload -r --arg eventKey "$EVENT_KEY" "$TEXT_FILTER")"
+fi
 ROLE="agent"
 case "$EVENT_KEY" in
 userpromptsubmit | beforesubmitprompt)
@@ -116,7 +160,7 @@ stop | assistantmessage | subagentstop)
         ROLE="assistant"
     fi
     ;;
-pretooluse | posttooluse)
+pretooluse | posttooluse | posttoolusefailure)
     ROLE="tool"
     ;;
 esac
@@ -174,11 +218,13 @@ def hook_extras($inputValue; $primary; $agy; $text):
      ((.key == "tool_response" or .key == "toolResponse" or .key == "tool_output" or
        .key == "toolOutput") and .value == $primary) or (.key as $key | $agy | has($key))) | not));
 def compact_post_tool($raw; $durable):
-  if $eventKey != "posttooluse" then . else
+  if $eventKey != "posttooluse" and $eventKey != "posttoolusefailure" then . else
     # The recorder trims characters through U+0020 and lowercases the source before persistence.
     ($source | gsub("^[\\x00-\\x20]+|[\\x00-\\x20]+$"; "") | ascii_downcase == "antigravity") as $antigravity |
     ($raw | first_output) as $primary |
-    (if $antigravity then ($raw | result_fields) else {} end) as $agy |
+    (if $antigravity then ($raw | result_fields)
+     elif $eventKey == "posttoolusefailure" then ($raw | with_entries(select(.key == "error")))
+     else {} end) as $agy |
     if $antigravity and ($raw.toolCall | type) == "object" then
       .toolInput = ([$raw.tool_input, $raw.toolInput, $raw.toolCall.args] | map(select(. != null)) | .[0]) |
       if ((.toolName // "") | test("^\\s*$")) and ($raw.toolCall.name | type) == "string"
@@ -236,15 +282,11 @@ fi
 # the C locale). For those alone, apply the recorder's 50,000-unit scalar clip here, keeping a
 # code-point prefix at least as long as the one it stores, so the event is still recorded.
 CLIP_SCALARS=false
-PAYLOAD_BYTES="$(
-    LC_ALL=C
-    printf '%s' "${#PAYLOAD}"
-)"
-TEXT_BYTES="$(
-    LC_ALL=C
-    printf '%s' "${#TEXT}"
-)"
-if ((PAYLOAD_BYTES > 20000000 || TEXT_BYTES > 20000000)); then
+large_input() {
+    local LC_ALL=C
+    ((${#PAYLOAD} > 20000000 || ${#TEXT} > 20000000))
+}
+if large_input; then
     CLIP_SCALARS=true
 fi
 
@@ -253,7 +295,11 @@ fi
 # payload must be exactly one JSON document, as --argjson required.
 {
     printf '%s\n' "$PAYLOAD"
-    pipe_text "$TEXT" | jq -n --rawfile t /dev/stdin '$t' 2>/dev/null || pipe_text "$TEXT" | jq -Rs .
+    if [[ "$EMPTY_TOOL_TEXT" == true ]]; then
+        printf '""\n'
+    else
+        pipe_text "$TEXT" | jq -n --rawfile t /dev/stdin '$t' 2>/dev/null || pipe_text "$TEXT" | jq -Rs .
+    fi
 } | jq -n \
     --arg eventKey "$EVENT_KEY" \
     --arg source "$SOURCE" \

@@ -3,6 +3,7 @@ import type { AgentSession, ProjectSummary } from "./api";
 import {
   clearRememberedProjectKey,
   findProjectByIdentifier,
+  indexProjectIdentifiers,
   primaryProjectScope,
   projectMatchesSession,
   projectScopes,
@@ -49,6 +50,40 @@ const projects: ProjectSummary[] = [
 ];
 
 describe("project helpers", () => {
+  it("indexes identifiers with the same first-match precedence as a catalog scan", () => {
+    const withCollision = [
+      {
+        ...projects[0],
+        scopes: [
+          { projectKey: "alias-key", canonicalKey: "/pc/alpha/", label: "A", primary: true },
+        ],
+      },
+      {
+        ...projects[1],
+        scopes: [{ projectKey: "/pc/alpha", canonicalKey: "/pc/beta", label: "B", primary: true }],
+      },
+      { ...projects[1], projectKey: "empty-cwd", canonicalKey: "", scopes: [] },
+    ];
+
+    for (const list of [withCollision, [...withCollision].reverse()]) {
+      const lookup = indexProjectIdentifiers(list);
+
+      for (const key of [
+        null,
+        "",
+        " ",
+        "alias-key",
+        "/pc/alpha",
+        "/pc/alpha/",
+        " /pc/beta/ ",
+        "empty-cwd",
+        "__no_project__",
+        "other",
+      ]) {
+        expect(lookup(key)).toBe(findProjectByIdentifier(list, key));
+      }
+    }
+  });
   it("derives short names and searchable text", () => {
     expect(projectShortName(projects[0])).toBe("sba-agentic");
     expect(projectSearchText(projects[0])).toContain("sba-agentic");

@@ -189,8 +189,14 @@ class OutboxTest(unittest.TestCase):
             [str(HOOK), source], input=data, text=True, capture_output=True, env=env, timeout=7
         )
 
+    def connection(self, *, autocommit=False):
+        path = self.directory / outbox.DB_NAME
+        if autocommit:
+            return contextlib.closing(sqlite3.connect(str(path), isolation_level=None))
+        return contextlib.closing(sqlite3.connect(str(path)))
+
     def rows(self):
-        with sqlite3.connect(str(self.directory / outbox.DB_NAME)) as database:
+        with self.connection() as database:
             database.row_factory = sqlite3.Row
             return [dict(row) for row in database.execute("SELECT * FROM captures ORDER BY id")]
 
@@ -232,6 +238,118 @@ class OutboxTest(unittest.TestCase):
         self.assertTrue(outbox.canonical_uuid(rows[0]["capture_id"]))
         self.assertNotIn("sanitizerVersion", stored)
         self.assertEqual(rows[0]["sanitizer_version"], 1)
+
+    def test_self_mcp_responses_never_open_an_outbox_or_contact_the_recorder(self):
+        server = self.server()
+        cases = [
+            ("claude", {"tool_name": "mcp__sba-agentic__captureDecision"}),
+            ("codex", {"toolName": "mcp__sba_agentic__recallContext"}),
+            ("codex", {"tool_name": "mcp__codex_apps__black_box_context__fetch_record"}),
+            ("claude", {"tool_name": "mcp__black-box__searchContext"}),
+            (
+                "antigravity",
+                {
+                    "tool_name": "call_mcp_tool",
+                    "tool_input": {
+                        "ServerName": "sba_agentic",
+                        "ToolName": "captureEvidence",
+                        "Arguments": {},
+                    },
+                },
+            ),
+            (
+                "antigravity",
+                {
+                    "toolCall": {
+                        "name": "call_mcp_tool",
+                        "args": {
+                            "ServerName": "sba-agentic",
+                            "ToolName": "recallContext",
+                            "Arguments": {},
+                        },
+                    }
+                },
+            ),
+        ]
+
+        def run(case):
+            durable, kind, (source, fields) = case
+            return self.hook(
+                {
+                    "session_id": "self-response",
+                    "hook_event_name": kind,
+                    "result": "fixture-only response",
+                    **fields,
+                },
+                server.origin,
+                source,
+                {"SBA_CAPTURE_DURABLE": durable},
+            )
+
+        with ThreadPoolExecutor(max_workers=4) as workers:
+            deliveries = [
+                (durable, kind, case)
+                for durable in ("0", "1")
+                for kind in ("post-tool-use", "post_tool_use_failure")
+                for case in cases
+            ]
+            for result in workers.map(run, deliveries):
+                self.assertEqual(result.returncode, 0)
+                self.assertEqual(result.stderr, "")
+        self.assertEqual(server.received, [])
+        self.assertFalse(self.directory.exists())
+
+    def test_self_mcp_filter_preserves_neighboring_tools_and_deliberate_repetitions(self):
+        server = self.server()
+        cases = [
+            ("PostToolUse", {"tool_name": "mcp__black-box-mirror__recallContext"}),
+            ("PostToolUse", {"tool_name": "mcp__other__recallContext"}),
+            ("PostToolUseFailure", {"tool_name": "mcp__other__recallContext"}),
+            (
+                "PostToolUse",
+                {"tool_name": "Bash", "tool_input": {"command": "mcp__sba-agentic__recallContext"}},
+            ),
+            (
+                "PostToolUse",
+                {
+                    "toolCall": {
+                        "name": "call_mcp_tool",
+                        "args": {
+                            "ServerName": "other",
+                            "ToolName": "recallContext",
+                            "Arguments": {"ServerName": "sba-agentic"},
+                        },
+                    }
+                },
+            ),
+            (
+                "PostToolUse",
+                {"tool_name": "Edit", "toolCall": {"name": "mcp__sba-agentic__recallContext"}},
+            ),
+            ("PreToolUse", {"tool_name": "mcp__sba_agentic__captureDecision"}),
+            ("Stop", {"tool_name": "mcp__sba-agentic__recallContext"}),
+        ]
+        for kind, fields in cases:
+            result = self.hook(
+                {"session_id": "fixture", "hook_event_name": kind, **fields},
+                server.origin,
+                "antigravity",
+            )
+            self.assertEqual(result.returncode, 0)
+        for _ in range(2):
+            self.hook(
+                {
+                    "session_id": "fixture",
+                    "hook_event_name": "Observation",
+                    "prompt": "same intentional capture",
+                },
+                server.origin,
+            )
+        events = [json.loads(raw)["event"] for _, raw in server.received]
+        self.assertEqual(
+            [e["eventType"] for e in events], [kind for kind, _ in cases] + ["Observation"] * 2
+        )
+        self.assertEqual(len(server.committed), len(events))
 
     def test_raw_hook_jq_input_never_uses_a_regular_temporary_file(self):
         real_jq = shutil.which("jq")
@@ -557,9 +675,7 @@ class OutboxTest(unittest.TestCase):
         self.assertEqual(
             json.loads(row["event_bytes"])["text"], "token=[REDACTED] neighboring=evidence"
         )
-        with sqlite3.connect(
-            str(self.directory / outbox.DB_NAME), isolation_level=None
-        ) as database:
+        with self.connection(autocommit=True) as database:
             database.execute("BEGIN IMMEDIATE")
             database.execute("UPDATE captures SET attempts=attempts+1")
             disk = b"".join(
@@ -597,9 +713,7 @@ class OutboxTest(unittest.TestCase):
         self.assertEqual(saved["toolOutput"]["stdout"], "[REDACTED]")
         self.assertTrue(saved["text"].endswith("…[truncated]"))
         # Force a live rollback journal so privacy inspection covers old page images too.
-        with sqlite3.connect(
-            str(self.directory / outbox.DB_NAME), isolation_level=None
-        ) as database:
+        with self.connection(autocommit=True) as database:
             database.execute("BEGIN IMMEDIATE")
             database.execute("UPDATE captures SET attempts=attempts+1")
             disk = b"".join(
@@ -1338,7 +1452,7 @@ class OutboxTest(unittest.TestCase):
     def test_cli_enqueue_waits_for_short_startup_writer_lock(self):
         queue = outbox.Queue(self.directory)
         queue.close()
-        with sqlite3.connect(str(self.directory / outbox.DB_NAME), isolation_level=None) as holder:
+        with self.connection(autocommit=True) as holder:
             holder.execute("BEGIN IMMEDIATE")
             with ThreadPoolExecutor(max_workers=1) as worker:
                 pending = worker.submit(self.cli, "enqueue", event("short-lock"))
@@ -1500,7 +1614,7 @@ class OutboxTest(unittest.TestCase):
     def test_constructor_deadline_closes_partial_handles(self):
         queue = outbox.Queue(self.directory)
         queue.close()
-        with sqlite3.connect(str(self.directory / outbox.DB_NAME), isolation_level=None) as holder:
+        with self.connection(autocommit=True) as holder:
             holder.execute("BEGIN IMMEDIATE")
             incomplete = outbox.Queue.__new__(outbox.Queue)
             with self.assertRaisesRegex(outbox.OutboxError, "^deadline$"):
@@ -1568,7 +1682,7 @@ class OutboxTest(unittest.TestCase):
     def test_cli_sustained_lock_exhausts_one_deadline_without_acceptance(self):
         queue = outbox.Queue(self.directory)
         queue.close()
-        with sqlite3.connect(str(self.directory / outbox.DB_NAME), isolation_level=None) as holder:
+        with self.connection(autocommit=True) as holder:
             holder.execute("BEGIN IMMEDIATE")
             started = time.monotonic()
             result = self.cli("enqueue", event("expired"), extra=("--max-seconds", "0.35"))
@@ -1600,7 +1714,7 @@ class OutboxTest(unittest.TestCase):
         env.update(PATH=str(wrapper) + os.pathsep + env["PATH"], OUTBOX_GROUP_AUDIT=str(audit))
         queue = outbox.Queue(self.directory)
         queue.close()
-        with sqlite3.connect(str(self.directory / outbox.DB_NAME), isolation_level=None) as holder:
+        with self.connection(autocommit=True) as holder:
             holder.execute("BEGIN IMMEDIATE")
             started = time.monotonic()
             process = subprocess.Popen(
@@ -1715,7 +1829,7 @@ class OutboxTest(unittest.TestCase):
         self.assertTrue(all(result.returncode == 0 for result in results))
         self.assertIn(b"queue_full", self.cli("enqueue", event("after contention")).stderr)
         self.assertEqual(len(self.rows()), outbox.MAX_QUEUE_ROWS)
-        with sqlite3.connect(str(self.directory / outbox.DB_NAME)) as database:
+        with self.connection() as database, database:
             database.execute("DELETE FROM captures WHERE id != (SELECT min(id) FROM captures)")
             database.execute("UPDATE captures SET logical_bytes=?", (outbox.MAX_QUEUE_BYTES - 1,))
         result = self.cli("enqueue", event("byte quota"))
@@ -1747,9 +1861,7 @@ class OutboxTest(unittest.TestCase):
         sender = self.start_drain(server.origin)
         self.assertTrue(server.entered.wait(2))
         # A real competing SQLite writer blocks only the acknowledgement-delete transaction.
-        with sqlite3.connect(
-            str(self.directory / outbox.DB_NAME), isolation_level=None
-        ) as database:
+        with self.connection(autocommit=True) as database:
             database.execute("BEGIN IMMEDIATE")
             server.release.set()
             self.assertTrue(server.ack_sent.wait(2))
@@ -2019,6 +2131,26 @@ class OutboxTest(unittest.TestCase):
             self.assertEqual(normalized["eventType"], event_type)
             self.assertEqual(normalized["toolInput"], {"command": "echo fixture"})
             self.assertEqual(normalized["toolOutput"], {"stdout": "preferred"})
+        self.assertEqual(self.rows(), [])
+
+    def test_failed_command_keeps_the_error_through_durable_delivery(self):
+        server = self.server()
+        self.hook(
+            {
+                "session_id": "failed-command",
+                "hook_event_name": "post_tool_use_failure",
+                "tool_name": "Bash",
+                "tool_use_id": "call",
+                "error": "fixture failed",
+            },
+            server.origin,
+            source="claude",
+        )
+        event = json.loads(server.received[-1][1])["event"]
+        self.assertEqual(event["role"], "tool")
+        self.assertEqual(event["toolOutput"], {"error": "fixture failed"})
+        self.assertEqual(event["metadata"], {"tool_use_id": "call"})
+        self.assertIsNone(event["text"])
         self.assertEqual(self.rows(), [])
 
     def test_post_tool_output_preserves_results_and_provenance_without_queueing_raw_fields(self):

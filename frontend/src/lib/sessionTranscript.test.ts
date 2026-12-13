@@ -5,6 +5,7 @@ import {
   isSessionReaderEvent,
   isSessionMemoryEvent,
   mergeSessionEvents,
+  mergeSessionPages,
   sessionConversationRole,
 } from "./sessionTranscript";
 
@@ -19,6 +20,24 @@ function event(overrides: Partial<AgentEvent> & Pick<AgentEvent, "id" | "observe
 }
 
 describe("session transcript event merging", () => {
+  it("keeps distinct server IDs with repeated tool output across queries, pages and live updates", () => {
+    const first = event({
+      id: "first",
+      toolName: "Bash",
+      toolInputJson: '{"command":"echo one"}',
+      toolOutputJson: '{"output":"ok"}',
+      observedAt: "2026-08-30T14:00:01.000000001Z",
+    });
+    const second = { ...first, id: "second", toolInputJson: '{"command":"echo two"}' };
+    const repeated = { ...first, id: "again", observedAt: "2026-08-30T14:00:01.000000002Z" };
+
+    expect(mergeSessionPages([first, second], [second, repeated])).toEqual([
+      repeated,
+      second,
+      first,
+    ]);
+  });
+
   it("prefers recorded ids while deduplicating equivalent messages and tool pairs", () => {
     const recorded = [
       event({
@@ -94,6 +113,7 @@ describe("session transcript event merging", () => {
     const prompt = event({ id: "prompt", observedAt: "2026-10-03T12:00:00.123456789Z" });
     const olderPrompt = event({ id: "older-prompt", observedAt: "2026-10-03T12:00:00.123456787Z" });
     const head = mergeSessionEvents([target], [prompt]);
+
     expect(head.map((item) => item.id)).toEqual(["prompt", "target"]);
     expect(mergeSessionEvents(head, [target, olderPrompt]).map((item) => item.id)).toEqual([
       "prompt",
@@ -111,6 +131,7 @@ describe("session transcript event merging", () => {
       event({ id: "b", observedAt: "2026-10-03T12:00:00.000Z" }),
       event({ id: "y", observedAt: "2026-10-03T12:00:00.000000Z" }),
     ];
+
     expect(mergeSessionEvents(recorded, transcript).map((item) => item.id)).toEqual([
       "z",
       "a",
@@ -127,6 +148,7 @@ describe("session transcript event merging", () => {
       event({ id: "before-extended", observedAt: "9999-12-31T23:59:59.999999999Z" }),
       event({ id: "extended", observedAt: "+10000-01-01T00:00:00Z" }),
     ];
+
     expect(mergeSessionEvents(rows, []).map((item) => item.id)).toEqual([
       "positive",
       "extended",
@@ -139,10 +161,12 @@ describe("session transcript event merging", () => {
   it("retains Date fallback and invalid tie behavior alongside canonical precision", () => {
     const invalid = event({ id: "invalid", observedAt: "invalid" });
     const missing = event({ id: "missing", observedAt: "" });
+
     Reflect.deleteProperty(missing, "observedAt"); // Simulate a legacy response missing its timestamp.
     const offset = event({ id: "offset", observedAt: "2026-10-03T13:00:00.123+01:00" });
     const equal = event({ id: "equal", observedAt: "2026-10-03T12:00:00.123000000Z" });
     const later = event({ id: "later", observedAt: "2026-10-03T12:00:00.123000001Z" });
+
     // A fallback between two canonical values must not collapse their precise comparison.
     for (const rows of [
       [equal, offset, later],
@@ -150,6 +174,7 @@ describe("session transcript event merging", () => {
       [offset, equal, later],
     ]) {
       const merged = mergeSessionEvents([invalid, ...rows], [missing]);
+
       expect(merged[0].id).toBe("later");
       expect(merged.slice(1, 3).map((item) => item.id)).toEqual(
         rows.filter((item) => item !== later).map((item) => item.id),
@@ -171,6 +196,7 @@ describe("session transcript event merging", () => {
       id: "beyond",
       observedAt: "2026-10-03T12:00:10.001Z",
     });
+
     expect(
       mergeSessionEvents([recorded], [atBoundary, beyondBoundary]).map((item) => item.id),
     ).toEqual(["beyond", "recorded"]);
@@ -221,6 +247,7 @@ describe("numeric tool payload identity", () => {
       turnId: "same-turn",
       observedAt: "2026-10-03T12:00:00Z",
     };
+
     return mergeSessionEvents(
       [event({ ...tool, id: "recorded", [field]: left })],
       [event({ ...tool, id: "transcript", [field]: right })],
@@ -239,11 +266,12 @@ describe("numeric tool payload identity", () => {
     ["1e-400", "0"],
     ["-1e-400", "0"],
   ])("retains distinct numeric values %s and %s for input and output", (left, right) => {
-    for (const field of ["toolOutputJson", "toolInputJson"] as const)
+    for (const field of ["toolOutputJson", "toolInputJson"] as const) {
       expect(mergePayloads(`{"reference":${left}}`, `{"reference":${right}}`, field)).toEqual([
         "recorded",
         "transcript",
       ]);
+    }
   });
 
   it.each([
@@ -259,6 +287,7 @@ describe("numeric tool payload identity", () => {
 
   it("compacts outside-string whitespace for identical inexact JSON without normalizing string contents", () => {
     const left = '{"reference":9007199254740993,"label":"two  spaces"}';
+
     expect(
       mergePayloads(left, '{\n "reference" : 9007199254740993, "label" : "two  spaces"\n}'),
     ).toEqual(["recorded"]);
@@ -281,13 +310,16 @@ describe("numeric tool payload identity", () => {
     const label = 'quoted "9007199254740993" \\ path 1e400 { [ with  spaces';
     const left = JSON.stringify({ label, count: 1 });
     const right = JSON.stringify({ count: 1.0, label }, null, 2);
+
     expect(mergePayloads(left, right)).toEqual(["recorded"]);
     const inexact = left.replace('"count":1', '"count":9007199254740993');
+
     expect(mergePayloads(inexact, inexact.replace('"count":', '"count": '))).toEqual(["recorded"]);
   });
 
   it("keeps identity categories distinct from arbitrary invalid-text payloads", () => {
     const raw = '{"n":9007199254740993}';
+
     expect(mergePayloads(raw, `raw-json:${raw}`)).toEqual(["recorded", "transcript"]);
     expect(mergePayloads('{"n":1}', 'json:{"n":1}')).toEqual(["recorded", "transcript"]);
     expect(mergePayloads("invalid   text", "invalid text")).toEqual(["recorded"]);
@@ -296,6 +328,7 @@ describe("numeric tool payload identity", () => {
   it("bounds huge exponent work without expanding decimal powers", () => {
     const exponent = "9".repeat(12_000);
     const left = `{"n":1e${exponent}}`;
+
     expect(mergePayloads(left, left.replace("1e", "2e"))).toEqual(["recorded", "transcript"]);
     expect(mergePayloads(left, `{ "n" : 1e${exponent} }`)).toEqual(["recorded"]);
     expect(mergePayloads(`{"n":1e-${exponent}}`, '{"n":0}')).toEqual(["recorded", "transcript"]);
@@ -304,6 +337,7 @@ describe("numeric tool payload identity", () => {
   it("uses bounded raw identity for deeply nested JSON and preserves string whitespace", () => {
     const wrap = (text: string) =>
       '{"item":'.repeat(2200) + JSON.stringify(text) + "}".repeat(2200);
+
     expect(mergePayloads(wrap("two  spaces"), wrap("two spaces"))).toEqual([
       "recorded",
       "transcript",
@@ -315,12 +349,14 @@ describe("numeric tool payload identity", () => {
 
   it("handles long inline significands without decimal expansion", () => {
     const value = `1${"0".repeat(30_000)}1e-30001`;
+
     expect(mergePayloads(`{"n":${value}}`, '{"n":1}')).toEqual(["recorded", "transcript"]);
     expect(mergePayloads(`{"n":${value}}`, `{ "n": ${value} }`)).toEqual(["recorded"]);
   });
 
   it("keeps the existing bounded long-payload path usable without claiming collision freedom", () => {
     const left = JSON.stringify({ padding: "x".repeat(40_000), n: 9007199254740992 });
+
     expect(mergePayloads(left, left)).toEqual(["recorded"]);
     expect(mergePayloads(left, left.replace("9007199254740992", "9007199254740993"))).toEqual([
       "recorded",
@@ -340,6 +376,7 @@ describe("session transcript reading and search", () => {
         role: "assistant",
         text: "Recorded possibilities",
       });
+
       expect(isSessionMemoryEvent(projection)).toBe(true);
       expect(isSessionReaderEvent(projection)).toBe(false);
       expect(sessionConversationRole(projection)).toBeNull();

@@ -36,7 +36,8 @@ launching a coding agent.
 
 ### Run a disposable demo
 
-On **macOS or Linux**, install Java 21+, Maven 3.9+, Bash, `curl`, `jq`, and `lsof`, then:
+On **macOS or Linux**, install a JDK (21+), Git, Bash, `curl`, `unzip`, `jq`, and `lsof`.
+Then run the quickstart.
 
 ```bash
 git clone https://github.com/nathanmauro/black-box.git
@@ -44,12 +45,11 @@ cd black-box
 ./scripts/quickstart.sh
 ```
 
-The script builds the app, starts a private scratch database, runs the capture-and-recall example,
-and serves the UI at [localhost:8766](http://localhost:8766), opening it automatically on macOS.
-Model calls, external summaries, and editor
-launching are disabled for the demo. An occupied port is refused; choose another with
-`SBA_DEMO_PORT=8877 ./scripts/quickstart.sh`. The script prints how to stop its process and remove
-its scratch directory when you are done.
+The script builds the app with the checked-in Maven Wrapper, starts a private scratch database,
+and runs the capture-and-recall example. It serves the UI at [localhost:8766](http://localhost:8766)
+and opens it automatically on macOS. The demo disables model calls, external summaries, and editor
+launching. If that port is in use, run `SBA_DEMO_PORT=8877 ./scripts/quickstart.sh`.
+The script prints how to stop its process and remove its scratch directory when you are done.
 
 For a persistent installation, downloads, Windows guidance, and service setup, follow the
 [installation guide](docs/installation.md).
@@ -59,6 +59,7 @@ The earlier [v0.2.0](https://github.com/nathanmauro/black-box/releases/tag/v0.2.
 decision-ledger narrowing and still includes the retired task board; see its
 [release boundaries](docs/releases/v0.2.0.md) and [board retirement notes](docs/board-retirement.md)
 before upgrading an existing installation.
+Current source builds serve the [coordination Board](docs/project-continuity.md#board) at `/board`.
 
 ## Connect your agents
 
@@ -70,8 +71,9 @@ claude mcp add --transport http --scope user black-box http://localhost:8766/mcp
 ```
 
 (Existing client registrations using the historical `sba-agentic` alias continue working unchanged.)
-Or preview hooks, MCP commands, and the bundled agent skill in one dry-run command with
-`./scripts/blackbox init` (pass `--apply` to write them). Use your chosen port if it differs. Once
+From a source checkout, `./scripts/blackbox init` prints MCP registration commands and previews
+client hook and project skill files. Pass `--apply` to write available files, then run the printed
+registration commands for your clients. Use your chosen port if it differs. Once
 registered against a running server, agents can call `recallContext` at the start of a task and
 `captureDecision` or `captureHandoff` at closeout. Opt-in hooks can also record session events
 (including Claude `Stop` responses) or inject a compact startup recall packet; see
@@ -113,11 +115,11 @@ project-scoped recall. The browser interface remains available without the nativ
 | Scope               | Self-hosted memory and lineage server; it records and retrieves context rather than executing coding agents, and no hosted service is offered here.                                                                                                                                                                                                                                       |
 
 **Data and access:** the default server listens on `127.0.0.1:8766` without authentication. Network
-exposure requires [authentication and HTTPS](docs/authentication.md). When model summarization runs,
-the default source configuration invokes an external Codex wrapper that sends transcript text to
-that provider; choose a model-disabled or `SBA_SUMMARY_BACKEND=local` setup in the
-[installation guide](docs/installation.md) to keep summarization local. Ingestion redaction is
-best-effort; see [configuration and redaction limits](docs/operations.md#configuration).
+exposure requires [authentication and HTTPS](docs/authentication.md). Source builds default to
+`SBA_SUMMARY_BACKEND=none`. Set `local` to use a configured local model, or `external` to run
+a summary command. The bundled external Codex command sends transcript text to that provider.
+The published v0.3.0 JAR predates this default. Its [installation instructions](docs/installation.md)
+use the `offline` profile. Ingestion redaction is best-effort. See [redaction limits](docs/operations.md#configuration).
 
 ## Architecture and measured behavior
 
@@ -148,10 +150,11 @@ The backend uses Java 21, Spring Boot, and Spring Modulith. The frontend uses So
 its built assets are included in the JAR. Node is needed for frontend development, not for running a
 downloaded release.
 
-Run commands from the repository root:
+Run commands from the repository root. On first use, `./mvnw` downloads and verifies the pinned
+Maven distribution.
 
 ```bash
-mvn test
+./mvnw test
 (cd frontend && npm ci && npm test)
 (cd frontend && npm run check)
 (cd frontend && npm run build)
@@ -160,7 +163,8 @@ mvn test
 
 Use a separate checkout for verification builds if a service is running from your working copy;
 packaging replaces files under `target/`. The full verification path includes packaged browser
-journeys against disposable storage. See
+journeys against disposable storage. To run the privacy check on staged filenames and text, use
+`python3 -B scripts/privacy/public_privacy.py`. See
 [frontend standards](docs/frontend-standards.md), [Java formatting](docs/java-formatting.md),
 [Java test stories](docs/java-tests.md), [architecture](docs/architecture.md), and
 [package conventions](docs/architecture/package-conventions.md).

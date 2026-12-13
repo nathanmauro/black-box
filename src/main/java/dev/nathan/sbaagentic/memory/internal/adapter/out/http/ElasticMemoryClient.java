@@ -38,7 +38,6 @@ public class ElasticMemoryClient implements MemoryRetrievalOperations {
     @Override
     public MemoryRetrievalStatus status() {
         if (!elasticsearch.isEnabled()) {
-
             return MemoryRetrievalStatus.disabled("elasticsearch disabled");
         }
         try {
@@ -48,8 +47,7 @@ public class ElasticMemoryClient implements MemoryRetrievalOperations {
 
             return MemoryRetrievalStatus.available(ask.getMemoryIndex());
         } catch (RestClientException ex) {
-
-            return MemoryRetrievalStatus.unavailable(ex.getMessage());
+            return MemoryRetrievalStatus.unavailable(ProviderFailure.detail("Elasticsearch", ex));
         }
     }
 
@@ -122,19 +120,17 @@ public class ElasticMemoryClient implements MemoryRetrievalOperations {
 
             return mapHits(response);
         } catch (RestClientException ex) {
-            throw new MemoryRetrievalUnavailable(ex.getMessage());
+            throw new MemoryRetrievalUnavailable(ProviderFailure.detail("Elasticsearch", ex));
         }
     }
 
     static List<MemoryHit> mapHits(Map<?, ?> response) {
         Object hitsObject = response == null ? null : response.get("hits");
         if (!(hitsObject instanceof Map<?, ?> hits)) {
-
             return List.of();
         }
         Object hitList = hits.get("hits");
         if (!(hitList instanceof List<?> list)) {
-
             return List.of();
         }
         List<MemoryHit> mapped = new ArrayList<>();
@@ -170,7 +166,6 @@ public class ElasticMemoryClient implements MemoryRetrievalOperations {
             for (String field : List.of("text", "content", "summary", "title")) {
                 Object fragments = highlight.get(field);
                 if (fragments instanceof List<?> list && !list.isEmpty()) {
-
                     return clamp(
                             String.join(
                                     " ... ", list.stream().map(String::valueOf).toList()),
@@ -186,7 +181,6 @@ public class ElasticMemoryClient implements MemoryRetrievalOperations {
         for (String key : keys) {
             Object value = map.get(key);
             if (value instanceof String text && !text.isBlank()) {
-
                 return text;
             }
         }
@@ -195,18 +189,15 @@ public class ElasticMemoryClient implements MemoryRetrievalOperations {
     }
 
     private static String string(Object value) {
-
         return value == null ? "" : String.valueOf(value);
     }
 
     private static double number(Object value) {
-
         return value instanceof Number number ? number.doubleValue() : 0.0;
     }
 
     private static String clamp(String value, int max) {
         if (value == null) {
-
             return "";
         }
 

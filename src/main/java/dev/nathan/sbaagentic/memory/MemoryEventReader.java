@@ -1,5 +1,6 @@
 package dev.nathan.sbaagentic.memory;
 
+import dev.nathan.sbaagentic.query.EventQuery;
 import dev.nathan.sbaagentic.recording.AgentEvent;
 import java.time.Instant;
 import java.util.List;
@@ -8,7 +9,6 @@ import java.util.List;
 public interface MemoryEventReader {
 
     default List<AgentEvent> searchEvents(String query, List<String> projectScopes, int limit) {
-
         return searchEvents(query, projectScopes, limit, false);
     }
 
@@ -16,14 +16,18 @@ public interface MemoryEventReader {
     List<AgentEvent> searchEvents(String query, List<String> projectScopes, int limit, boolean humanOnly);
 
     default List<AgentEvent> searchEvents(String query, int limit) {
-
         return searchEvents(query, List.of(), limit);
+    }
+
+    default List<PaletteSearchHit> paletteHits(EventQuery query, List<String> scopes, int limit, boolean humanOnly) {
+        throw new UnsupportedOperationException("Palette search is not supported by this reader.");
     }
 
     List<String> distinctFieldValues(String field, String prefix, int limit);
 
     List<AgentEvent> recall(List<String> eventTypes, String scopeLike, Instant since, int limit);
 
+    /** Legacy scope matching inspects each candidate's text, captured repo and working directory. */
     List<RecallCandidate> recallCandidates(List<String> eventTypes, Instant since);
 
     /** Project scopes are exact canonical paths; null means global, empty means match nothing. */
@@ -44,7 +48,6 @@ public interface MemoryEventReader {
     }
 
     default java.util.Map<String, DecisionRelation> decisionRelations(List<String> eventIds) {
-
         return java.util.Map.of();
     }
 

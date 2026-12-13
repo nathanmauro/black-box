@@ -22,6 +22,7 @@ import org.springframework.jdbc.UncategorizedSQLException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.RowMapper;
+import org.springframework.transaction.support.TransactionOperations;
 import org.sqlite.SQLiteErrorCode;
 import org.sqlite.SQLiteException;
 
@@ -88,7 +89,7 @@ class SqliteReadDeadlineTest {
 
     @Test
     void interruptedCountsReportTimeoutAndInterruptedFeedsFailAsQueryTimeouts() {
-        var store = new RecordingSqlStore(new InterruptedQueries(), new ObjectMapper(), Clock.systemUTC(), null);
+        var store = fixtureStore(new InterruptedQueries());
 
         assertThat(store.facetCounts("is:all", false)).isEqualTo(EventFacetCounts.skipped("timeout"));
         assertThatThrownBy(() -> store.feed("", false, null, null, List.of(), 50, false))
@@ -116,6 +117,13 @@ class SqliteReadDeadlineTest {
     }
 
     /** Every statement fails the way a progress-handler interrupt does. */
+    /** The fixture template has no DataSource, so the store's write transactions run inline. */
+    private static RecordingSqlStore fixtureStore(JdbcTemplate reads) {
+
+        return new RecordingSqlStore(
+                reads, new ObjectMapper(), Clock.systemUTC(), null, "sqlite", TransactionOperations.withoutTransaction());
+    }
+
     private static final class InterruptedQueries extends JdbcTemplate {
         @Override
         public void query(String sql, RowCallbackHandler handler, Object... args) {

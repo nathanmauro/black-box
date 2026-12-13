@@ -13,6 +13,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class SessionDagService implements DagOperations {
@@ -24,6 +25,7 @@ public class SessionDagService implements DagOperations {
         this.eventRepository = eventRepository;
     }
 
+    @Transactional(readOnly = true)
     public DagResponse forSession(String sessionId) {
         if (sessionId == null || sessionId.isBlank()) {
             throw new IllegalArgumentException("Session id is required");
@@ -56,7 +58,6 @@ public class SessionDagService implements DagOperations {
     }
 
     private static String sessionNodeId(String sessionId) {
-
         return "session:" + sessionId;
     }
 

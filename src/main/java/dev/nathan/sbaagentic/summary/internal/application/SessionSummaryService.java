@@ -52,6 +52,9 @@ public class SessionSummaryService implements SummaryOperations {
         AgentSession session = repository
                 .findSessionById(sessionId)
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Session not found"));
+        if (!summaryBackend.enabled()) {
+            throw new ResponseStatusException(SERVICE_UNAVAILABLE, "Model summaries are disabled");
+        }
         List<AgentEvent> events = new ArrayList<>(repository.eventsForSession(sessionId, summaryEventLimit(session)));
         Collections.reverse(events);
 
@@ -106,7 +109,7 @@ public class SessionSummaryService implements SummaryOperations {
 
         return HandoffSummary.from(recent, session.firstHumanTurn())
                 .map(handoff -> recordHandoffSummary(session, handoff))
-                .orElseGet(() -> summarize(sessionId));
+                .orElseGet(() -> summaryBackend.enabled() ? summarize(sessionId) : session);
     }
 
     private AgentSession recordHandoffSummary(AgentSession session, HandoffSummary handoff) {
@@ -138,7 +141,10 @@ public class SessionSummaryService implements SummaryOperations {
         List<AgentSession> missing = repository.recentSessionsMissingSummary(safeLimit);
         List<AgentSession> summarized = new ArrayList<>();
         for (AgentSession session : missing) {
-            summarized.add(summarizeFinished(session.id()));
+            AgentSession updated = summarizeFinished(session.id());
+            if (updated.summary() != null && !updated.summary().isBlank()) {
+                summarized.add(updated);
+            }
         }
 
         return new SummaryBackfillResult(safeLimit, summarized.size(), summarized);

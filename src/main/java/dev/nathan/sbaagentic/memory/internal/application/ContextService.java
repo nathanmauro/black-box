@@ -13,6 +13,7 @@ import dev.nathan.sbaagentic.memory.ReciprocalRankFusion;
 import dev.nathan.sbaagentic.memory.internal.application.RecallTelemetry.Sample;
 import dev.nathan.sbaagentic.memory.internal.application.port.MemoryVectorStore;
 import dev.nathan.sbaagentic.memory.internal.application.port.MemoryVectorStore.ScoredKey;
+import dev.nathan.sbaagentic.memory.internal.application.port.RankedRecallReader;
 import dev.nathan.sbaagentic.memory.internal.application.port.TextEmbedder;
 import dev.nathan.sbaagentic.memory.internal.domain.BroadcastDigest;
 import dev.nathan.sbaagentic.memory.internal.domain.EmbeddingVector;
@@ -23,6 +24,7 @@ import dev.nathan.sbaagentic.recording.Titles;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -132,7 +134,6 @@ public class ContextService implements MemoryRecallOperations {
      */
     @Override
     public RecallResult recall(String scope, int withinHours, List<String> kinds, Integer limit) {
-
         return recall(scope, null, null, withinHours, kinds, limit, false);
     }
 
@@ -171,11 +172,9 @@ public class ContextService implements MemoryRecallOperations {
      */
     private List<String> broadcastScopes(List<String> projectScopes, String legacyScope) {
         if (projectScopes != null) {
-
             return projectScopes;
         }
         if (legacyScope == null || !legacyScope.strip().startsWith("/")) {
-
             return List.of();
         }
 
@@ -185,7 +184,6 @@ public class ContextService implements MemoryRecallOperations {
     /** A broken broadcast read must never cost the caller its recall. */
     private RecallResult withBroadcasts(RecallResult result, List<String> scopes) {
         if (result == null || scopes == null || scopes.isEmpty()) {
-
             return result;
         }
         try {
@@ -256,25 +254,44 @@ public class ContextService implements MemoryRecallOperations {
                                 : trimmedScope.toLowerCase(Locale.ROOT))
                         + "%";
 
+        RankedRecallReader ranked = explicit && repository instanceof RankedRecallReader reader ? reader : null;
         long lexicalStarted = System.nanoTime();
-        List<AgentEvent> lexicalEvents;
+        Map<String, AgentEvent> eventsById = new LinkedHashMap<>();
+        List<MemoryHit> lexicalHits;
         try {
-            lexicalEvents = explicit || includeSuperseded
-                    ? repository.recallFiltered(
-                            eventTypes, scopeLike, since, RECALL_LIMIT, projectScopes, explicit, includeSuperseded)
-                    : repository.recall(eventTypes, scopeLike, since, RECALL_LIMIT);
-            sample.lexicalCandidates = lexicalEvents.size();
+            if (ranked != null) {
+                lexicalHits =
+                        ranked
+                                .lexicalRecallIds(
+                                        eventTypes, scopeLike, since, RECALL_LIMIT, projectScopes, includeSuperseded)
+                                .stream()
+                                .map(id -> rankHit(id, 0.0))
+                                .toList();
+            } else {
+                List<AgentEvent> lexicalEvents = explicit || includeSuperseded
+                        ? repository.recallFiltered(
+                                eventTypes, scopeLike, since, RECALL_LIMIT, projectScopes, explicit, includeSuperseded)
+                        : repository.recall(eventTypes, scopeLike, since, RECALL_LIMIT);
+                lexicalHits = lexicalEvents.stream()
+                        .peek(event -> eventsById.putIfAbsent(event.id(), event))
+                        .map(event -> toMemoryHit(event, 0.0))
+                        .toList();
+            }
+            sample.lexicalCandidates = lexicalHits.size();
         } finally {
             sample.lexicalNanos = System.nanoTime() - lexicalStarted;
         }
-        Map<String, AgentEvent> eventsById = new LinkedHashMap<>();
-        List<MemoryHit> lexicalHits = lexicalEvents.stream()
-                .peek(event -> eventsById.putIfAbsent(event.id(), event))
-                .map(event -> toMemoryHit(event, 0.0))
-                .toList();
 
         SemanticRecall semantic = semanticRecall(
-                trimmedScope, eventTypes, since, eventsById, sample, projectScopes, explicit, includeSuperseded);
+                trimmedScope,
+                eventTypes,
+                since,
+                eventsById,
+                sample,
+                projectScopes,
+                explicit,
+                includeSuperseded,
+                ranked);
         List<MemoryHit> rankedHits = semantic.available()
                 ? ReciprocalRankFusion.fuse(lexicalHits, semantic.hits(), RECALL_LIMIT)
                 : ReciprocalRankFusion.fuse(lexicalHits, List.of(), RECALL_LIMIT);
@@ -283,8 +300,15 @@ public class ContextService implements MemoryRecallOperations {
 
         // Fusion still ranks the full RECALL_LIMIT candidate pool; only the returned page is
         // bounded. Narrowing the pool instead would change which items win, not just how many.
+        if (ranked != null && !rankedHits.isEmpty()) {
+            List<String> ids = rankedHits.stream().map(MemoryHit::id).toList();
+            for (AgentEvent event :
+                    ranked.recallPageEvents(ids, resolvedLimit, eventTypes, since, projectScopes, includeSuperseded)) {
+                eventsById.put(event.id(), event);
+            }
+        }
         List<MemoryHit> returnedHits = rankedHits.stream()
-                .filter(hit -> hit != null && eventsById.containsKey(hit.id()))
+                .filter(hit -> eventsById.containsKey(hit.id()))
                 .limit(resolvedLimit)
                 .toList();
         var semanticIds = semantic.hits().stream().map(MemoryHit::id).collect(java.util.stream.Collectors.toSet());
@@ -312,7 +336,8 @@ public class ContextService implements MemoryRecallOperations {
             Sample sample,
             List<String> projectScopes,
             boolean explicit,
-            boolean includeSuperseded) {
+            boolean includeSuperseded,
+            RankedRecallReader ranked) {
         if (trimmedScope == null || trimmedScope.isBlank()) {
             sample.fallbackReason = "blank_scope";
 
@@ -343,14 +368,23 @@ public class ContextService implements MemoryRecallOperations {
             sample.embeddingProbeNanos = System.nanoTime() - started;
         }
 
-        Map<String, RecallCandidate> candidatesByKey;
+        Map<String, RecallCandidate> candidatesByKey = Map.of();
         Predicate<String> keyFilter;
         try {
-            candidatesByKey = semanticCandidates(eventTypes, since, projectScopes, explicit, includeSuperseded);
-            sample.semanticCandidates = candidatesByKey.size();
-            // Explicit project constraints were applied in SQL before ranking. A literal topic
-            // match must not discard synonymous semantic hits inside the selected project.
-            keyFilter = explicit ? candidatesByKey::containsKey : semanticKeyFilter(candidatesByKey, trimmedScope);
+            if (ranked != null) {
+                // The vector store ranks every eligible ID, including older nonlexical matches.
+                var keys = new HashSet<String>();
+                for (String id : ranked.eligibleRecallIds(eventTypes, since, projectScopes, includeSuperseded)) {
+                    if (id != null) keys.add(eventVectorKey(id));
+                }
+                sample.semanticCandidates = keys.size();
+                keyFilter = keys::contains;
+            } else {
+                candidatesByKey = semanticCandidates(
+                        eventTypes, since, projectScopes, explicit || includeSuperseded, includeSuperseded);
+                sample.semanticCandidates = candidatesByKey.size();
+                keyFilter = explicit ? candidatesByKey::containsKey : semanticKeyFilter(candidatesByKey, trimmedScope);
+            }
         } catch (RuntimeException ex) {
             sample.fallbackReason = "candidates_error";
 
@@ -373,7 +407,7 @@ public class ContextService implements MemoryRecallOperations {
 
         started = System.nanoTime();
         try {
-            List<ScoredKey> scoredKeys = vectorStore.knn(query, RECALL_LIMIT, keyFilter);
+            List<ScoredKey> scoredKeys = vectorStore.knnEvents(query, RECALL_LIMIT, keyFilter);
             List<MemoryHit> hits = new ArrayList<>();
             for (ScoredKey scored : scoredKeys) {
                 if (!admitsSemanticScore(scored.score())) {
@@ -381,7 +415,9 @@ public class ContextService implements MemoryRecallOperations {
                     continue;
                 }
                 sample.gateAdmitted++;
-                MemoryHit hit = semanticHit(scored, candidatesByKey, eventsById);
+                MemoryHit hit = ranked != null
+                        ? explicitSemanticHit(scored, keyFilter)
+                        : semanticHit(scored, candidatesByKey, eventsById);
                 if (hit != null) hits.add(hit);
             }
             sample.vectorOutcome = "success";
@@ -421,7 +457,6 @@ public class ContextService implements MemoryRecallOperations {
                 .map(ContextService::eventVectorKey)
                 .toList();
         if (unscoredKeys.isEmpty()) {
-
             return scores;
         }
 
@@ -453,10 +488,10 @@ public class ContextService implements MemoryRecallOperations {
             List<String> eventTypes,
             Instant since,
             List<String> projectScopes,
-            boolean explicit,
+            boolean filtered,
             boolean includeSuperseded) {
         Map<String, RecallCandidate> candidates = new LinkedHashMap<>();
-        List<RecallCandidate> source = explicit || includeSuperseded
+        List<RecallCandidate> source = filtered
                 ? repository.recallCandidatesFiltered(eventTypes, since, projectScopes, includeSuperseded)
                 : repository.recallCandidates(eventTypes, since);
         for (RecallCandidate candidate : source) {
@@ -476,7 +511,6 @@ public class ContextService implements MemoryRecallOperations {
         return key -> {
             RecallCandidate candidate = candidatesByKey.get(key);
             if (candidate == null) {
-
                 return false;
             }
 
@@ -487,11 +521,9 @@ public class ContextService implements MemoryRecallOperations {
     private static boolean anchoredScope(
             Map<String, RecallCandidate> candidatesByKey, String trimmedScope, String scopeNeedle) {
         if (trimmedScope == null || trimmedScope.isBlank()) {
-
             return false;
         }
         if (pathOrIdScope(trimmedScope)) {
-
             return true;
         }
 
@@ -500,7 +532,6 @@ public class ContextService implements MemoryRecallOperations {
 
     private static boolean pathOrIdScope(String scope) {
         if (scope == null || scope.isBlank()) {
-
             return false;
         }
         String stripped = scope.strip();
@@ -511,7 +542,6 @@ public class ContextService implements MemoryRecallOperations {
     private static boolean literalScopeMatches(RecallCandidate candidate, String scopeNeedle) {
         AgentEvent event = candidate.event();
         if (event == null) {
-
             return false;
         }
 
@@ -523,15 +553,24 @@ public class ContextService implements MemoryRecallOperations {
     }
 
     private static boolean containsIgnoreCase(String value, String lowerNeedle) {
-
         return value != null && value.toLowerCase(Locale.ROOT).contains(lowerNeedle);
+    }
+
+    private static MemoryHit explicitSemanticHit(ScoredKey scored, Predicate<String> eligible) {
+        if (!eligible.test(scored.key())) return null;
+
+        return rankHit(scored.key().substring(VECTOR_EVENT_PREFIX.length()), scored.score());
+    }
+
+    /** Fusion consumes only the identity and rank. Explicit recall hydrates the returned page once. */
+    private static MemoryHit rankHit(String id, double score) {
+        return new MemoryHit(id, score, null, null, null, null, null, null, null, null);
     }
 
     private static MemoryHit semanticHit(
             ScoredKey scored, Map<String, RecallCandidate> candidatesByKey, Map<String, AgentEvent> eventsById) {
         RecallCandidate candidate = candidatesByKey.get(scored.key());
         if (candidate == null || candidate.event() == null) {
-
             return null;
         }
         eventsById.putIfAbsent(candidate.event().id(), candidate.event());
@@ -541,7 +580,6 @@ public class ContextService implements MemoryRecallOperations {
 
     private static List<String> resolveKinds(List<String> kinds) {
         if (kinds == null || kinds.isEmpty()) {
-
             return DEFAULT_RECALL_KINDS;
         }
         List<String> resolved = new ArrayList<>();
@@ -561,7 +599,6 @@ public class ContextService implements MemoryRecallOperations {
     private static RecalledItem toRecalledItem(
             AgentEvent event, Double score, MemoryEventReader.DecisionRelation relation) {
         if (event == null) {
-
             return null;
         }
         Map<String, Object> meta = event.metadata() == null ? Map.of() : event.metadata();
@@ -653,12 +690,10 @@ public class ContextService implements MemoryRecallOperations {
     }
 
     private static String eventVectorKey(String eventId) {
-
         return VECTOR_EVENT_PREFIX + eventId;
     }
 
     private static String firstNonBlank(String first, String second) {
-
         return notBlank(first) ? first : second;
     }
 
@@ -668,7 +703,6 @@ public class ContextService implements MemoryRecallOperations {
                 if (item instanceof Map<?, ?> map) {
                     String title = str(map.get("title"));
                     if (notBlank(title)) {
-
                         return title;
                     }
                 }
@@ -682,7 +716,6 @@ public class ContextService implements MemoryRecallOperations {
         if (value instanceof List<?> list) {
             for (Object item : list) {
                 if (item instanceof Map<?, ?> map && notBlank(str(map.get("title")))) {
-
                     return asDouble(map.get("confidence"));
                 }
             }
@@ -692,31 +725,25 @@ public class ContextService implements MemoryRecallOperations {
     }
 
     private static boolean notBlank(String value) {
-
         return value != null && !value.isBlank();
     }
 
     private static String escapeLike(String value) {
-
         return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
     private static String str(Object value) {
-
         return value == null ? null : String.valueOf(value);
     }
 
     private static Double asDouble(Object value) {
         if (value instanceof Number number) {
-
             return number.doubleValue();
         }
         if (value instanceof String text && !text.isBlank()) {
             try {
-
                 return Double.parseDouble(text.trim());
             } catch (NumberFormatException ignored) {
-
                 return null;
             }
         }
@@ -742,12 +769,10 @@ public class ContextService implements MemoryRecallOperations {
     private record SemanticRecall(boolean available, EmbeddingVector query, List<MemoryHit> hits) {
 
         private static SemanticRecall available(EmbeddingVector query, List<MemoryHit> hits) {
-
             return new SemanticRecall(true, query, hits);
         }
 
         private static SemanticRecall unavailable() {
-
             return new SemanticRecall(false, null, List.of());
         }
     }

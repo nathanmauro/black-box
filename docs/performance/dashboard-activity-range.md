@@ -33,6 +33,33 @@ breakdown queries still inspect the wider history. Timing assertions are deliber
 
 ## Verification
 
+### Can the original timestamp indexes be retired?
+
+The raw `idx_agent_events_observed` index still supplies the dashboard's bounded timestamp
+range. Its normalized-instant counterpart serves a different ordering expression. Removing
+both the raw event-time index and three other legacy indexes on a scratch copy changed
+the daily query from a range search to a full covering scan of the tool-name index.
+
+The copy contained 685,173 events. The chart's reference date was the last recorded day so
+its 14 buckets contained real activity. Using the packaged SQLite 3.45.3 driver, one warmup
+and five measured reads per configuration gave the following medians.
+
+| Raw indexes                 | Daily query | Query plan                   |
+| --------------------------- | ----------: | ---------------------------- |
+| Present                     |     25.7 ms | Bounded raw timestamp search |
+| Temporarily removed on copy |     77.9 ms | Full covering index scan     |
+| Restored on copy            |     47.5 ms | Bounded raw timestamp search |
+
+Every ordered result matched across all three runs. Six other query shapes covered recent
+sessions, the human feed and count, one session's event page and count, and facet counts
+grouped by session. All six used normalized chronology indexes in this fixture. Across the
+four original indexes, SQLite attributed 85,798,912 bytes to event time, 78,241,792 to
+session/event time, 1,822,720 to human event time, and 724,992 to session last-seen time.
+These figures describe allocated index pages. Proving equivalent production plans for all
+callers of the other three indexes remains a separate retirement step.
+
+### Regression coverage
+
 - The query-plan assertion fails on the previous implementation and passes with the bounds.
 - Results match the previous SQL across both chart edges, including nanosecond text, midnight,
   SQLite's `24:00:00` form, space-separated dates and offsets through `+14:00` and `-14:00`.

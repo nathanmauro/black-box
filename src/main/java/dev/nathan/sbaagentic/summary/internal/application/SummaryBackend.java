@@ -21,9 +21,17 @@ public class SummaryBackend implements ProjectMeldSummarizer {
         this.externalSummaryClient = externalSummaryClient;
     }
 
+    boolean enabled() {
+
+        return !"none".equals(properties.getBackend());
+    }
+
     @Override
     public String summarize(String transcript) {
-        if ("external".equalsIgnoreCase(properties.getBackend())) {
+        if (!enabled()) {
+            throw new IllegalStateException("Model summaries are disabled");
+        }
+        if ("external".equals(properties.getBackend())) {
 
             return externalSummaryClient
                     .summarize(transcript)
@@ -35,7 +43,7 @@ public class SummaryBackend implements ProjectMeldSummarizer {
     }
 
     public String title(String sourceText) {
-        if ("external".equalsIgnoreCase(properties.getBackend())) {
+        if (!"local".equals(properties.getBackend())) {
 
             return titleFromSummary(sourceText);
         }

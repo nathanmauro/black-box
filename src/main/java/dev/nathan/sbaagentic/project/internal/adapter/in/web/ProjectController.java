@@ -15,9 +15,10 @@ import dev.nathan.sbaagentic.project.ProjectMeldSaveRequest;
 import dev.nathan.sbaagentic.project.ProjectOperations;
 import dev.nathan.sbaagentic.project.ProjectSavedMeld;
 import dev.nathan.sbaagentic.project.ProjectSummary;
+import dev.nathan.sbaagentic.project.ProjectTimelinePage;
 import dev.nathan.sbaagentic.project.ProjectTimelineResponse;
-import dev.nathan.sbaagentic.project.ProjectTrajectoryResponse;
 import dev.nathan.sbaagentic.project.internal.application.CodeNavigationException;
+import dev.nathan.sbaagentic.query.SnapshotCache;
 import dev.nathan.sbaagentic.recording.AgentSession;
 import java.util.List;
 import java.util.Set;
@@ -34,6 +35,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.server.ResponseStatusException;
 
 @RestController
@@ -44,45 +46,43 @@ public class ProjectController {
     private final ProjectMeldOperations projectMeldService;
     private final ProjectGraphOperations projectGraphService;
     private final CodeNavigationOperations codeNavigationService;
+    private final SnapshotCache snapshots;
 
     public ProjectController(
             ProjectOperations projectService,
             ProjectMeldOperations projectMeldService,
             ProjectGraphOperations projectGraphService,
-            CodeNavigationOperations codeNavigationService) {
+            CodeNavigationOperations codeNavigationService,
+            SnapshotCache snapshots) {
         this.projectService = projectService;
         this.projectMeldService = projectMeldService;
         this.projectGraphService = projectGraphService;
         this.codeNavigationService = codeNavigationService;
+        this.snapshots = snapshots;
     }
 
     @GetMapping("/projects")
     public List<ProjectSummary> projects() {
-
         return projectService.projects();
     }
 
     @GetMapping("/projects/code-scopes")
     public List<CodeProjectScope> codeScopes() {
-
         return codeNavigationService.codeScopes();
     }
 
     @PostMapping("/open-in-editor")
     public CodeNavigationResult openInEditor(@RequestBody CodeReference reference) {
-
         return codeNavigationService.openInEditor(reference);
     }
 
     @PostMapping("/reveal-in-finder")
     public CodeNavigationResult revealInFinder(@RequestBody CodeReference reference) {
-
         return codeNavigationService.revealInFinder(reference);
     }
 
     @PutMapping("/project-aliases")
     public ProjectAlias putProjectAlias(@RequestBody ProjectAliasRequest request) {
-
         return projectService.putAlias(request);
     }
 
@@ -98,7 +98,6 @@ public class ProjectController {
             @PathVariable String projectKey,
             @RequestParam(defaultValue = "100") int limit,
             @RequestParam(defaultValue = "false") boolean humanOnly) {
-
         return projectService.sessions(projectKey, safeLimit(limit), humanOnly);
     }
 
@@ -107,25 +106,33 @@ public class ProjectController {
             @PathVariable String projectKey,
             @RequestParam(defaultValue = "50") int limit,
             @RequestParam(defaultValue = "0") int offset) {
-
         return projectService.timeline(projectKey, safeLimit(limit), safeOffset(offset));
     }
 
-    @GetMapping("/projects/{projectKey}/graph")
-    public ProjectTrajectoryResponse projectGraph(@PathVariable String projectKey) {
+    @GetMapping("/projects/{projectKey}/timeline/page")
+    public ProjectTimelinePage latestTimeline(
+            @PathVariable String projectKey,
+            @RequestParam(defaultValue = "250") int limit,
+            @RequestParam(required = false) String before) {
+        try {
+            return projectService.latestTimeline(projectKey, limit, before);
+        } catch (IllegalArgumentException invalid) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, invalid.getMessage(), invalid);
+        }
+    }
 
-        return projectGraphService.graph(projectKey);
+    @GetMapping("/projects/{projectKey}/graph")
+    public ResponseEntity<?> projectGraph(@PathVariable String projectKey, WebRequest request) {
+        return snapshots.json(projectKey, request, () -> projectGraphService.graph(projectKey));
     }
 
     @GetMapping("/projects/{projectKey}/melds")
     public List<ProjectSavedMeld> projectMelds(@PathVariable String projectKey) {
-
         return projectService.melds(projectKey);
     }
 
     @GetMapping("/melds/{id}")
     public ProjectSavedMeld savedMeld(@PathVariable String id) {
-
         return projectMeldService.get(id);
     }
 
@@ -148,14 +155,12 @@ public class ProjectController {
 
     @PostMapping("/melds")
     public ProjectSavedMeld saveProjectMeld(@RequestBody ProjectMeldSaveRequest request) {
-
         return projectMeldService.save(request);
     }
 
     @PostMapping("/projects/{projectKey}/melds/preview")
     public ProjectMeldPreviewResponse previewProjectMeld(
             @PathVariable String projectKey, @RequestBody ProjectMeldPreviewRequest request) {
-
         return projectMeldService.preview(projectKey, request);
     }
 
@@ -176,12 +181,10 @@ public class ProjectController {
     }
 
     private static int safeLimit(int limit) {
-
         return Math.max(1, Math.min(limit, 250));
     }
 
     private static int safeOffset(int offset) {
-
         return Math.max(0, offset);
     }
 

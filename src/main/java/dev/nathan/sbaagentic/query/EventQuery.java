@@ -46,7 +46,6 @@ public final class EventQuery {
         static Field byAlias(String name) {
             for (Field field : values()) {
                 if (field.aliases.contains(name)) {
-
                     return field;
                 }
             }
@@ -186,79 +185,62 @@ public final class EventQuery {
 
     /** Included values for one facet field, in query order; empty when the facet is unset. */
     public List<String> values(Field field) {
-
         return List.copyOf(values.get(field));
     }
 
     /** Excluded ({@code -}/{@code NOT}-negated) values for one facet field. */
     public List<String> excluded(Field field) {
-
         return List.copyOf(excluded.get(field));
     }
 
     /** The {@code session:} reference (session id or client session id); last one wins. */
     public Optional<String> sessionRef() {
-
         return Optional.ofNullable(sessionRef);
     }
 
     /** The lower time bound from {@code since:}/{@code last:}; last one wins. */
     public Optional<TimeSpec> sinceSpec() {
-
         return Optional.ofNullable(sinceSpec);
     }
 
     /** The upper time bound from {@code until:}; last one wins. */
     public Optional<TimeSpec> untilSpec() {
-
         return Optional.ofNullable(untilSpec);
     }
 
     /** True when {@code is:all} is present; overrides the wire {@code meaningful=true} param. */
     public boolean includeAll() {
-
         return includeAll;
     }
 
     /** Free-text terms; each is an independent AND-ed match (quoted phrases stay one term). */
     public List<String> freeTerms() {
-
         return freeTerms;
     }
 
     /** Hidden logical-project scopes ({@code project_group:}); alias for that field's values. */
     public List<String> projectGroups() {
-
         return values(Field.PROJECT_GROUP);
     }
 
     /** True when anything beyond free text was recognised (facets, session, time, {@code is:all}). */
     public boolean hasAnyFacet() {
+        return includeAll || hasFacetFilters();
+    }
+
+    /** No restrictions on which event rows match; is:all only disables the meaningful default. */
+    public boolean matchesAllRows() {
+        return freeTerms.isEmpty() && !hasFacetFilters();
+    }
+
+    private boolean hasFacetFilters() {
         for (Field field : Field.values()) {
             if (!values.get(field).isEmpty() || !excluded.get(field).isEmpty()) {
-
                 return true;
             }
         }
 
-        return sessionRef != null || sinceSpec != null || untilSpec != null || includeAll;
-    }
-
-    /** No restriction on which event rows match; {@code is:all} only disables the meaningful default. */
-    public boolean matchesAllRows() {
-
-        return freeTerms.isEmpty() && !(hasAnyFacet() && !onlyIncludeAll());
-    }
-
-    private boolean onlyIncludeAll() {
-        for (Field field : Field.values()) {
-            if (!values.get(field).isEmpty() || !excluded.get(field).isEmpty()) {
-
-                return false;
-            }
-        }
-
-        return sessionRef == null && sinceSpec == null && untilSpec == null;
+        return sessionRef != null || sinceSpec != null || untilSpec != null;
     }
 
     /** Splits on whitespace but keeps double-quoted spans (incl. {@code field:"two words"}) together. */
@@ -322,7 +304,6 @@ public final class EventQuery {
 
     private static String stripQuotes(String value) {
         if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
-
             return value.substring(1, value.length() - 1);
         }
 

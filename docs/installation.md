@@ -7,11 +7,11 @@ This guide covers three ways to get it running, platform support, and what data 
 
 ## Choose a path
 
-| Path | Use it when | Needs |
-| --- | --- | --- |
-| [Release JAR](#run-the-release-jar) | You want the last published build without cloning the repository | Java 21+ |
-| [Source build](#build-from-source) | You want the current `main` branch, the hook scripts, or the service templates | Java 21+, Maven 3.9+, Git |
-| [Isolated demo](#try-the-isolated-demo) | You want to see capture and recall work before connecting a real agent | Source checkout, Java 21+, Maven 3.9+, Bash, `curl`, `jq`, `lsof` |
+| Path                                    | Use it when                                                                    | Needs                                                         |
+| --------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| [Release JAR](#run-the-release-jar)     | You want the last published build without cloning the repository               | Java 21+                                                      |
+| [Source build](#build-from-source)      | You want the current `main` branch, the hook scripts, or the service templates | JDK 21+, Git, `curl`, `unzip`                                 |
+| [Isolated demo](#try-the-isolated-demo) | You want to see capture and recall work before connecting a real agent         | Source checkout, JDK 21+, Bash, `curl`, `unzip`, `jq`, `lsof` |
 
 The `0.4.0` build packages `target/black-box-0.4.0.jar` ([v0.4.0 release notes](releases/v0.4.0.md)).
 The earlier published [v0.2.0](releases/v0.2.0.md) JAR (`sba-agentic-0.2.0.jar`, 2026-09-20) predates
@@ -22,16 +22,16 @@ only for working on the frontend itself (see [frontend standards](frontend-stand
 
 ## Platform support
 
-| Capability | macOS | Linux | Windows |
-| --- | --- | --- | --- |
-| Run the server JAR (Java 21) | Supported | Supported | Not qualified; see [manual command](#windows-unverified) |
-| Build from source with Maven | Supported (primary development platform) | Supported (CI runs on Ubuntu) | Not qualified |
-| `scripts/quickstart.sh` and `scripts/demo.sh` | Supported | Supported (bash, `jq`, `lsof`) | Not supported natively |
-| Background service | `launchd` template and `scripts/deploy-local.sh` | `systemd --user` unit template | None supplied |
-| Capture and recall hooks (`scripts/hooks/*.sh`) | Supported | Supported | Not supported natively (bash, `jq`, Python `fcntl`) |
-| Durable hook outbox to a loopback server | Supported | Supported | Not supported |
-| Durable outbox to an HTTPS server | Supported (bearer read from macOS Keychain) | Not available | Not available |
-| macOS companion panel (`companion/macos`) | Supported | Not applicable | Not applicable |
+| Capability                                      | macOS                                            | Linux                          | Windows                                                  |
+| ----------------------------------------------- | ------------------------------------------------ | ------------------------------ | -------------------------------------------------------- |
+| Run the server JAR (Java 21)                    | Supported                                        | Supported                      | Not qualified; see [manual command](#windows-unverified) |
+| Build from source with Maven                    | Supported (primary development platform)         | Supported (CI runs on Ubuntu)  | Not qualified                                            |
+| `scripts/quickstart.sh` and `scripts/demo.sh`   | Supported                                        | Supported (bash, `jq`, `lsof`) | Not supported natively                                   |
+| Background service                              | `launchd` template and `scripts/deploy-local.sh` | `systemd --user` unit template | None supplied                                            |
+| Capture and recall hooks (`scripts/hooks/*.sh`) | Supported                                        | Supported                      | Not supported natively (bash, `jq`, Python `fcntl`)      |
+| Durable hook outbox to a loopback server        | Supported                                        | Supported                      | Not supported                                            |
+| Durable outbox to an HTTPS server               | Supported (bearer read from macOS Keychain)      | Not available                  | Not available                                            |
+| macOS companion panel (`companion/macos`)       | Supported                                        | Not applicable                 | Not applicable                                           |
 
 "Not qualified" means it is not covered by this repository's documented qualification or CI.
 The manual Windows JAR command below is a starting point that still needs verification on Windows.
@@ -76,7 +76,7 @@ java -jar .\black-box-0.4.0.jar --spring.profiles.active=offline
 ```bash
 git clone https://github.com/nathanmauro/black-box.git
 cd black-box
-mvn -q -DskipTests package
+./mvnw -q -DskipTests package
 java -jar target/black-box-0.4.0.jar --spring.profiles.active=offline
 ```
 
@@ -87,7 +87,7 @@ model calls, memory/Ask embeddings, Elasticsearch, and continuation synthesis in
 `SBA_MEMORY_EMBEDDING_ENABLED=false`, `SBA_ASK_EMBEDDING_ENABLED=false`, and
 `SBA_ELASTICSEARCH_ENABLED=false`).
 
-Run `mvn test` for the backend suite. Never run `mvn package` in a checkout whose JAR a running
+Run `./mvnw test` for the backend suite. Never run `./mvnw package` in a checkout whose JAR a running
 service is using: packaging replaces the file under the live process.
 [Operations](operations.md#run-as-a-service) explains how to run and update a service safely.
 
@@ -115,18 +115,18 @@ is not a promise that nothing leaves the machine.
   Activating the `offline` profile switches summaries to compacted transcripts (`local`
   with `SBA_LOCAL_AI_ENABLED=false`) and disables memory embeddings, Ask embeddings, Elasticsearch,
   and continuation synthesis.
-- **Session summaries default to an external CLI when `offline` is not active.** With no
-  configuration, a terminal event (`SessionEnd`, `Stop`, or `SubagentStop`) automatically schedules
-  a summary through [`scripts/summarize-with-codex.sh`](../scripts/summarize-with-codex.sh), which
-  sends transcript text to the Codex CLI and its provider. Set `--spring.profiles.active=offline` or
-  `SBA_SUMMARY_BACKEND=local` to avoid this.
+- **Current source builds disable model-generated summaries by default.** A terminal event
+  (`SessionEnd`, `Stop`, or `SubagentStop`) can save a qualifying handoff as the session summary.
+  Set `SBA_SUMMARY_BACKEND=external` to opt into a summary command. The bundled
+  [Codex wrapper](../scripts/summarize-with-codex.sh) sends transcript text to the Codex CLI and its
+  provider. The published v0.3.0 JAR defaults to this external mode.
 - **"Local" model endpoints are whatever you point them at.** `SBA_SUMMARY_BACKEND=local` calls
   `SBA_LOCAL_AI_BASE_URL` (default `http://localhost:1234`, for LM Studio or another
   OpenAI-compatible server). Recall embeddings call `SBA_MEMORY_EMBEDDING_URL` (default
   `http://localhost:11434`, an Ollama-style endpoint). If you point either at a remote host, text
   goes there. Set **both** `SBA_SUMMARY_BACKEND=local` and `SBA_LOCAL_AI_ENABLED=false` to disable
-  summary model calls and use a compacted transcript; disabling local AI alone leaves the default
-  external backend selected. `SBA_MEMORY_EMBEDDING_ENABLED=false` disables memory embeddings, and
+  summary model calls and use a compacted transcript. Disabling local AI has no effect on an
+  external summary command. `SBA_MEMORY_EMBEDDING_ENABLED=false` disables memory embeddings, and
   recall stays lexical. Disable Ask embeddings separately with `SBA_ASK_EMBEDDING_ENABLED=false`.
 - **Optional integrations send what you configure them to send**, such as an Elasticsearch index,
   Ask embeddings (`SBA_ASK_EMBEDDING_URL`), an authenticated HTTPS deployment, or the

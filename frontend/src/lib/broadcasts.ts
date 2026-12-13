@@ -24,7 +24,7 @@ export function createLiveBroadcasts(
     onCleanup(unsubscribe);
   }
 
-  return list;
+  return { list, refetch };
 }
 
 /** Items that need a human's eye: hazards above info, blockers, and stale tentacles. */

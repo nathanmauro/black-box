@@ -3,20 +3,23 @@ package dev.nathan.sbaagentic.platform.internal.adapter.in.sse;
 import dev.nathan.sbaagentic.lineage.SessionLineageOperations;
 import dev.nathan.sbaagentic.lineage.SessionLink;
 import dev.nathan.sbaagentic.platform.internal.application.StreamEventSnapshot;
+import dev.nathan.sbaagentic.platform.internal.application.port.StreamReplay;
 import dev.nathan.sbaagentic.recording.AgentEvent;
 import dev.nathan.sbaagentic.recording.AgentSession;
 import dev.nathan.sbaagentic.recording.RecordingCatalog;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
 
 @Component
 public class StreamPayloadFactory {
 
-    private static final Pattern WHITESPACE = Pattern.compile("\\s+");
+    private static final int PREVIEW_LENGTH = 240;
 
     private final RecordingCatalog recording;
     private final SessionLineageOperations lineage;
@@ -27,7 +30,6 @@ public class StreamPayloadFactory {
     }
 
     public StreamEvents.EventAppended eventAppended(AgentSession session, AgentEvent event) {
-
         return new StreamEvents.EventAppended(
                 event.sessionId(),
                 event.source(),
@@ -42,8 +44,27 @@ public class StreamPayloadFactory {
                 parentSessionIdFromSpawnedBy(session.source(), session.spawnedBy()));
     }
 
-    public StreamEvents.EventAppended eventAppended(StreamEventSnapshot snapshot) {
+    List<EventBroadcaster.Frame> replayFrames(List<StreamReplay.Entry> entries) {
+        // A replay page can contain thousands of events from the same session. Resolve its
+        // lineage once, including absent parents, and read it afresh on the next page.
+        Map<String, Optional<String>> parents = new HashMap<>();
+        List<EventBroadcaster.Frame> frames = new ArrayList<>(entries.size());
+        for (var entry : entries) {
+            var event = entry.event();
+            StreamEvents.EventAppended payload = null;
+            if (event != null) {
+                var parent = parents.computeIfAbsent(
+                        event.sessionId(),
+                        id -> Optional.ofNullable(parentSessionId(id, event.source(), event.spawnedBy())));
+                payload = eventAppended(event, parent.orElse(null));
+            }
+            frames.add(new EventBroadcaster.Frame(entry.cursor(), payload));
+        }
 
+        return frames;
+    }
+
+    private StreamEvents.EventAppended eventAppended(StreamEventSnapshot snapshot, String parent) {
         return new StreamEvents.EventAppended(
                 snapshot.sessionId(),
                 snapshot.source(),
@@ -55,7 +76,7 @@ public class StreamPayloadFactory {
                 snapshot.cwd(),
                 snapshot.role(),
                 preview(snapshot.text()),
-                parentSessionId(snapshot.sessionId(), snapshot.source(), snapshot.spawnedBy()));
+                parent);
     }
 
     public StreamEvents.SessionUpdated sessionUpdated(AgentSession session) {
@@ -79,7 +100,6 @@ public class StreamPayloadFactory {
     private String parentSessionId(String sessionId, String source, String spawnedBy) {
         String parentFromSpawnedBy = parentSessionIdFromSpawnedBy(source, spawnedBy);
         if (parentFromSpawnedBy != null) {
-
             return parentFromSpawnedBy;
         }
 
@@ -87,7 +107,6 @@ public class StreamPayloadFactory {
     }
 
     private static String firstParent(List<SessionLink> links) {
-
         return links.stream().findFirst().map(SessionLink::parentSessionId).orElse(null);
     }
 
@@ -95,7 +114,6 @@ public class StreamPayloadFactory {
         if (spawnedBy != null && !spawnedBy.isBlank()) {
             Optional<AgentSession> parent = recording.findSession(source, spawnedBy);
             if (parent.isPresent()) {
-
                 return parent.get().id();
             }
         }
@@ -114,21 +132,48 @@ public class StreamPayloadFactory {
 
     private List<SessionLink> safeLinksWhereChild(String sessionId) {
         try {
-
             return lineage.linksWhereChild(sessionId);
         } catch (RuntimeException ex) {
-
             return List.of();
         }
     }
 
-    private static String preview(String text) {
+    static String preview(String text) {
         if (text == null || text.isBlank()) {
-
             return null;
         }
-        String collapsed = WHITESPACE.matcher(text.trim()).replaceAll(" ");
 
-        return collapsed.length() <= 240 ? collapsed : collapsed.substring(0, 240);
+        int cursor = 0;
+        while (cursor < text.length() && text.charAt(cursor) <= ' ') {
+            cursor++;
+        }
+        var result = new StringBuilder(Math.min(PREVIEW_LENGTH, text.length() - cursor));
+        int lastContent = 0;
+        boolean space = false;
+        while (cursor < text.length() && result.length() < PREVIEW_LENGTH) {
+            char c = text.charAt(cursor++);
+            // The wire format uses Java regex ASCII whitespace; trim() additionally removes
+            // other ASCII controls at the ends. Keep both rules, including UTF-16 truncation.
+            boolean whitespace = c == ' ' || (c >= '\t' && c <= '\r');
+            if (!whitespace || !space) {
+                result.append(whitespace ? ' ' : c);
+            }
+            space = whitespace;
+            if (c > ' ') {
+                lastContent = result.length();
+            }
+        }
+        if (lastContent < result.length()) {
+            // The prefix ended inside potential trailing whitespace. Keep it only if later
+            // content would make it interior in the full normalized string.
+            while (cursor < text.length() && text.charAt(cursor) <= ' ') {
+                cursor++;
+            }
+            if (cursor == text.length()) {
+                result.setLength(lastContent);
+            }
+        }
+
+        return result.toString();
     }
 }

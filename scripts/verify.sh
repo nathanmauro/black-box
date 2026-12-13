@@ -17,11 +17,17 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 RUN_E2E=false
 for arg in "$@"; do
-  case "$arg" in
+    case "$arg" in
     --e2e) RUN_E2E=true ;;
-    -h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) echo "unknown argument: $arg" >&2; exit 2 ;;
-  esac
+    -h | --help)
+        sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
+        exit 0
+        ;;
+    *)
+        echo "unknown argument: $arg" >&2
+        exit 2
+        ;;
+    esac
 done
 
 step() { printf '\n==> %s\n' "$*"; }
@@ -37,8 +43,13 @@ step "git diff --check (whitespace errors in tracked changes)"
 git diff --check
 git diff --cached --check
 
+step "Tracked public-repository data"
+python3 -B -m unittest discover -s scripts/privacy -p 'test_*.py'
+python3 -B scripts/privacy/public_privacy.py
+
 step "Hook durability and deployment recovery"
 ./scripts/test-agent-hook.sh
+./scripts/test-recall-hook.sh
 ./scripts/test-deploy-local.sh
 
 step "Cloud startup configuration guard (offline)"
@@ -50,8 +61,8 @@ python3 -B -m unittest discover -s scripts/storage -p 'test_*.py'
 step "Demo launcher isolation (no service or model calls)"
 python3 -B -m unittest discover -s scripts/demo -p 'test_*.py'
 
-step "Java suite: mvn -B -q test"
-mvn -B -q test
+step "Java suite: ./mvnw -B -q test"
+./mvnw -B -q test
 
 step "Frontend: eslint"
 (cd frontend && npm run lint --silent)
@@ -59,15 +70,15 @@ step "Frontend: eslint"
 step "Frontend: prettier --check"
 (cd frontend && npm run format:check --silent)
 
-step "Frontend: type check"
-(cd frontend && npx tsc --noEmit)
+step "Frontend type check and packaged asset comparison"
+./scripts/check-frontend-assets.sh
 
 step "Frontend: vitest"
 (cd frontend && npm test --silent)
 
 if [ "$RUN_E2E" = true ]; then
-  step "Frontend: Playwright e2e (packages a jar)"
-  (cd frontend && npm run e2e)
+    step "Frontend: Playwright e2e (packages a jar)"
+    (cd frontend && npm run e2e)
 fi
 
 step "verify.sh passed"

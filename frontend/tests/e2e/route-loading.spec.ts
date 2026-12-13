@@ -45,9 +45,11 @@ for (const path of ["/", "/companion"]) {
     // The eager baseline loaded 341,154 bytes on either route. Count every requested chunk,
     // including statically imported shared code, so a smaller entry alone cannot pass.
     expect(bytes).toBeLessThan(path === "/" ? 250_000 : 110_000);
-    expect(loaded.some((script) => /(?:Projects|Recall|Ideas|Graph)Page-/.test(script.file))).toBe(
-      false,
-    );
+    expect(
+      loaded.some((script) =>
+        /(?:Board|Projects|Recall|Ideas|Graph|Sessions)Page-/.test(script.file),
+      ),
+    ).toBe(false);
 
     if (path === "/companion") {
       expect(loaded.some((script) => /(?:Activity|Sessions)Page-/.test(script.file))).toBe(false);

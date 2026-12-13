@@ -1,10 +1,17 @@
 package dev.nathan.sbaagentic.platform.internal.adapter.in.web;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.forwardedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import dev.nathan.sbaagentic.platform.internal.adapter.in.web.security.WebSecurityConfiguration;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -12,6 +19,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
@@ -26,7 +35,7 @@ class SpaForwardingTest {
     MockMvc mvc;
 
     @ParameterizedTest(name = "{0} opens the application")
-    @ValueSource(strings = {"/sessions/abc-123", "/search", "/stream", "/ideas", "/broadcasts", "/companion"})
+    @ValueSource(strings = {"/sessions/abc-123", "/search", "/stream", "/ideas", "/board", "/broadcasts", "/companion"})
     void browserDeepLinksForwardToIndex(String route) throws Exception {
         mvc.perform(get(route)).andExpect(status().isOk()).andExpect(forwardedUrl("/index.html"));
     }
@@ -38,8 +47,27 @@ class SpaForwardingTest {
     }
 
     @Test
-    @DisplayName("The retired board page no longer opens the application")
-    void retiredBoardRouteIsNotForwarded() throws Exception {
-        mvc.perform(get("/board")).andExpect(status().isNotFound());
+    void onlyVersionedBuildAssetsAreImmutable() throws Exception {
+        String index = new ClassPathResource("static/index.html").getContentAsString(StandardCharsets.UTF_8);
+        var asset = Pattern.compile("src=\"(/assets/[^\"]+\\.js)\"").matcher(index);
+        assertThat(asset.find()).isTrue();
+
+        mvc.perform(get(asset.group(1)))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "max-age=31536000, private, immutable"));
+        for (String path : List.of("/index.html", "/manifest.webmanifest", "/favicon.svg")) {
+            mvc.perform(get(path))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
+        }
+        mvc.perform(get("/assets/missing.js"))
+                .andExpect(status().isNotFound())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, not(containsString("immutable"))));
+    }
+
+    @Test
+    @DisplayName("Retired task-board subroutes never reach the coordination board")
+    void retiredTaskBoardRoutesAreNotForwarded() throws Exception {
+        mvc.perform(get("/board/tasks")).andExpect(status().isNotFound());
     }
 }

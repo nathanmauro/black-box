@@ -1,4 +1,5 @@
 import EmptyState from "../components/EmptyState";
+import { displayEventType } from "../lib/eventType";
 import { A, useLocation, useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import {
   createEffect,
@@ -12,7 +13,6 @@ import {
   type JSX,
 } from "solid-js";
 import BroadcastList from "../components/BroadcastList";
-import KindBadge from "../components/KindBadge";
 import SavedBraidsReader from "../components/SavedBraidsReader";
 import ProjectNavigation from "../components/ProjectNavigation";
 import ProjectPicker from "../components/ProjectPicker";
@@ -24,7 +24,7 @@ import {
   getProjectMelds,
   getProjects,
   getProjectSessions,
-  getProjectTimeline,
+  getProjectTimelinePage,
   getProjectTrajectory,
   mergeProjectAlias,
   type AgentEvent,
@@ -34,7 +34,7 @@ import {
   type ProjectScope,
   type ProjectSummary,
   type ProjectTimelineBlock,
-  type ProjectTimelineResponse,
+  type ProjectTimelinePage,
   type ProjectTrajectoryResponse,
 } from "../lib/api";
 import { createLiveBroadcasts } from "../lib/broadcasts";
@@ -108,18 +108,53 @@ function ProjectCatalog() {
     async (key) => (key ? getProjectSessions(key, SESSION_LIMIT) : []),
     { initialValue: [] },
   );
-  const [timeline, { refetch: refetchTimeline }] = createResource(
+  const [timeline, { refetch: refetchTimeline, mutate: updateTimeline }] = createResource(
     () => (storyView() === "timeline" ? selectedKey() : null),
-    async (key) => (key ? getLatestProjectTimeline(key) : emptyTimeline()),
+    async (key) => (key ? getProjectTimelinePage(key, TIMELINE_LIMIT) : emptyTimeline()),
     { initialValue: emptyTimeline() },
   );
+  const [olderRequest, setOlderRequest] = createSignal<ProjectTimelinePage>();
+  const [olderError, setOlderError] = createSignal<{
+    page: ProjectTimelinePage;
+    message: string;
+  }>();
+
+  async function loadOlder() {
+    const current = timeline();
+    const key = selectedKey();
+    if (!key || !current.nextBefore || olderRequest() === current) return;
+    setOlderRequest(current);
+    setOlderError(undefined);
+    try {
+      const older = await getProjectTimelinePage(key, TIMELINE_LIMIT, current.nextBefore);
+      if (
+        selectedKey() === key &&
+        storyView() === "timeline" &&
+        !timeline.error &&
+        timeline() === current
+      ) {
+        updateTimeline({
+          ...current,
+          items: [...current.items, ...older.items],
+          nextBefore: older.nextBefore,
+        });
+      }
+    } catch (error) {
+      if (olderRequest() === current && selectedKey() === key) {
+        setOlderError({ page: current, message: errorMessage(error) });
+      }
+    } finally {
+      if (olderRequest() === current) setOlderRequest(undefined);
+    }
+  }
+
   const [trajectory, { refetch: refetchTrajectory }] = createResource(
     () => (trajectoryNeeded() ? selectedKey() : null),
     async (key) => (key ? getProjectTrajectory(key) : emptyTrajectory()),
     { initialValue: emptyTrajectory() },
   );
   // projectKey is an opaque route id; the broadcast list resolves aliases from the canonical path.
-  const broadcasts = createLiveBroadcasts(() => {
+  const { list: broadcasts } = createLiveBroadcasts(() => {
     const canonical = selectedProject()?.canonicalKey;
 
     return canonical ? { project: canonical } : null;
@@ -158,7 +193,7 @@ function ProjectCatalog() {
   const storylineCount = createMemo(() =>
     storyView() === "trajectory"
       ? `${trajectoryGraph().nodes.length.toLocaleString()} ${trajectoryGraph().nodes.length === 1 ? "node" : "nodes"}`
-      : `${timelineValue().count.toLocaleString()} ${timelineValue().count === 1 ? "block" : "blocks"}`,
+      : `${(timelineValue().count ?? 0).toLocaleString()} ${timelineValue().count === 1 ? "block" : "blocks"}`,
   );
 
   createEffect(() => {
@@ -484,6 +519,19 @@ function ProjectCatalog() {
                                   <For each={timelineValue().items}>
                                     {(block) => <TimelineBlock block={block} project={project()} />}
                                   </For>
+                                  <Show when={olderError()?.page === timelineValue()}>
+                                    <p role="alert">{olderError()?.message}</p>
+                                  </Show>
+                                  <Show when={timelineValue().nextBefore}>
+                                    <button
+                                      type="button"
+                                      class="btn"
+                                      disabled={olderRequest() === timelineValue()}
+                                      onClick={() => void loadOlder()}
+                                    >
+                                      Load older blocks
+                                    </button>
+                                  </Show>
                                 </Show>
                               </Show>
                             </Show>
@@ -605,6 +653,9 @@ function ProjectHeader(props: { project: ProjectSummary }) {
         <p title={primary().canonicalKey}>{truncatePath(primary().canonicalKey)}</p>
       </div>
       <div class="project-header-actions" aria-label="Project actions">
+        <A href={"/board?" + new URLSearchParams({ project: primary().canonicalKey })}>
+          Open board
+        </A>
         <A href={activityHref(props.project, "browse")}>Activity Browse</A>
         <A href={recallHref(props.project)}>Resume this project</A>
       </div>
@@ -1021,54 +1072,7 @@ function TimelineBlockCard(props: { block: ProjectTimelineBlock; project: Projec
     return <SavedMeldTimelineCard block={props.block} project={props.project} />;
   }
 
-  if (
-    normalizeEventType(props.block.eventType || props.block.blockType || props.block.sourceType) ===
-    "Projection"
-  ) {
-    return <ProjectionTimelineCard block={props.block} />;
-  }
-
   return <EventRenderer event={timelineBlockToEvent(props.block)} />;
-}
-
-function ProjectionTimelineCard(props: { block: ProjectTimelineBlock }) {
-  const metadata = createMemo(() => metadataRecord(props.block.metadata));
-  const paths = createMemo(() => projectionPaths(metadata().paths));
-  const basis = createMemo(() => metadataValue(metadata(), "basis", ""));
-  const headline = createMemo(
-    () => props.block.headline || paths()[0]?.title || "Projected futures",
-  );
-
-  return (
-    <article class="event-card">
-      <div class="event-card-head">
-        <SourceDot source={props.block.source} />
-        <KindBadge kind="Projection" />
-        <strong>{truncatePath(headline())}</strong>
-        <span class="event-card-time">{timeAgo(props.block.observedAt)}</span>
-      </div>
-      <Show when={basis()}>{(text) => <p class="event-rationale">{truncatePath(text())}</p>}</Show>
-      <Show
-        when={paths().length}
-        fallback={props.block.text ? <p class="reader-text">{props.block.text}</p> : null}
-      >
-        <div class="metadata-list">
-          <span>paths</span>
-          <ul>
-            <For each={paths()}>
-              {(path) => (
-                <li>
-                  <strong>{truncatePath(path.title)}</strong>
-                  {path.description ? ` - ${truncatePath(path.description)}` : ""}
-                  {path.confidence === undefined ? "" : ` (${Math.round(path.confidence * 100)}%)`}
-                </li>
-              )}
-            </For>
-          </ul>
-        </div>
-      </Show>
-    </article>
-  );
 }
 
 function SavedMeldTimelineCard(props: { block: ProjectTimelineBlock; project: ProjectSummary }) {
@@ -1191,47 +1195,13 @@ function recallHref(project: ProjectSummary): string {
   return `/recall?${query.toString()}`;
 }
 
-function newestFirst(response: ProjectTimelineResponse): ProjectTimelineResponse {
-  return {
-    ...response,
-    items: [...response.items].sort(
-      (left, right) => timestampValue(right.observedAt) - timestampValue(left.observedAt),
-    ),
-  };
-}
-
-async function getLatestProjectTimeline(projectKey: string): Promise<ProjectTimelineResponse> {
-  const probe = await getProjectTimeline(projectKey, 1, 0);
-
-  if (probe.count <= 1) {
-    return newestFirst(probe);
-  }
-
-  let expectedCount = probe.count;
-  let page = probe;
-
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const offset = Math.max(0, expectedCount - TIMELINE_LIMIT);
-
-    page = await getProjectTimeline(projectKey, TIMELINE_LIMIT, offset);
-
-    if (page.count === expectedCount) {
-      return newestFirst(page);
-    }
-
-    expectedCount = page.count;
-  }
-
-  return newestFirst(page);
-}
-
-function emptyTimeline(): ProjectTimelineResponse {
+function emptyTimeline(): ProjectTimelinePage {
   return {
     projectKey: "",
     canonicalKey: "",
     label: "",
     limit: TIMELINE_LIMIT,
-    offset: 0,
+    nextBefore: null,
     count: 0,
     items: [],
   };
@@ -1263,10 +1233,6 @@ function saveProjectStoryView(view: ProjectStoryView): void {
   } catch {
     // Storage failures degrade to the in-memory tab state for this session.
   }
-}
-
-function timestampValue(value: string | null | undefined): number {
-  return value ? Date.parse(value) || 0 : 0;
 }
 
 function errorMessage(error: unknown, fallback = "Unable to load this project data."): string {
@@ -1306,7 +1272,7 @@ function futureSourceLabel(value: string): string {
 }
 
 function timelineBlockLabel(block: ProjectTimelineBlock): string {
-  return normalizeEventType(block.eventType || block.blockType || block.sourceType);
+  return displayEventType(block.eventType || block.blockType || block.sourceType || "Timeline");
 }
 
 function timelineBlockToEvent(block: ProjectTimelineBlock): AgentEvent {
@@ -1315,7 +1281,9 @@ function timelineBlockToEvent(block: ProjectTimelineBlock): AgentEvent {
     sessionId: block.sessionId || block.id,
     source: block.source || "unknown",
     clientSessionId: block.clientSessionId || "",
-    eventType: normalizeEventType(block.eventType || block.blockType || block.sourceType),
+    eventType: displayEventType(
+      block.eventType || block.blockType || block.sourceType || "Timeline",
+    ),
     role: block.role || undefined,
     text: block.text || block.headline || "",
     toolName: block.toolName || undefined,
@@ -1331,7 +1299,9 @@ function timelineMetadata(block: ProjectTimelineBlock): unknown {
     block.metadata && typeof block.metadata === "object" && !Array.isArray(block.metadata)
       ? { ...(block.metadata as Record<string, unknown>) }
       : {};
-  const eventType = normalizeEventType(block.eventType || block.blockType || block.sourceType);
+  const eventType = displayEventType(
+    block.eventType || block.blockType || block.sourceType || "Timeline",
+  );
 
   if (eventType === "Decision") {
     if (!metadata.decision && block.headline) {
@@ -1352,64 +1322,6 @@ function timelineMetadata(block: ProjectTimelineBlock): unknown {
   }
 
   return Object.keys(metadata).length ? metadata : block.metadata;
-}
-
-function normalizeEventType(value: string | null | undefined): string {
-  const normalized = String(value || "Timeline").toLowerCase();
-
-  if (normalized === "decision") {
-    return "Decision";
-  }
-
-  if (normalized === "handoff") {
-    return "Handoff";
-  }
-
-  if (normalized === "observation") {
-    return "Observation";
-  }
-
-  if (normalized === "projection") {
-    return "Projection";
-  }
-
-  if (normalized === "idea") {
-    return "Idea";
-  }
-
-  return value || "Timeline";
-}
-
-function projectionPaths(
-  value: unknown,
-): Array<{ title: string; description?: string; confidence?: number }> {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-
-  return value.flatMap((path) => {
-    if (!path || typeof path !== "object" || Array.isArray(path)) {
-      return [];
-    }
-
-    const record = path as Record<string, unknown>;
-    const title = typeof record.title === "string" ? record.title.trim() : "";
-
-    if (!title) {
-      return [];
-    }
-
-    const description =
-      typeof record.description === "string" && record.description.trim()
-        ? record.description.trim()
-        : undefined;
-    const confidence =
-      typeof record.confidence === "number" && Number.isFinite(record.confidence)
-        ? Math.max(0, Math.min(1, record.confidence))
-        : undefined;
-
-    return [{ title, description, confidence }];
-  });
 }
 
 function projectScopeOrigin(scope: ProjectScope): string {

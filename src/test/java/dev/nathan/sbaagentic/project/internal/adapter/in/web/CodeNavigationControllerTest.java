@@ -17,6 +17,7 @@ import dev.nathan.sbaagentic.project.ProjectMeldOperations;
 import dev.nathan.sbaagentic.project.ProjectOperations;
 import dev.nathan.sbaagentic.project.internal.application.CodeNavigationError;
 import dev.nathan.sbaagentic.project.internal.application.CodeNavigationException;
+import dev.nathan.sbaagentic.query.SnapshotCache;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,7 +37,8 @@ class CodeNavigationControllerTest {
                 mock(ProjectOperations.class),
                 mock(ProjectMeldOperations.class),
                 mock(ProjectGraphOperations.class),
-                navigation);
+                navigation,
+                mock(SnapshotCache.class));
         mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
     }
 

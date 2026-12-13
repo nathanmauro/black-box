@@ -16,8 +16,13 @@ public final class EventTypes {
 
     private EventTypes() {}
 
-    public static String normalize(String eventType) {
+    public static boolean isToolCompletion(String eventType) {
+        String type = normalize(eventType);
 
+        return type.equals("posttooluse") || type.equals("posttoolusefailure");
+    }
+
+    public static String normalize(String eventType) {
         return eventType == null ? "" : eventType.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
     }
 }

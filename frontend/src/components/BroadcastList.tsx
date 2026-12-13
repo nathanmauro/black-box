@@ -1,11 +1,12 @@
-import { For, Show } from "solid-js";
+import { For, Show, type JSX } from "solid-js";
 import type { ProjectBroadcast, RecalledBroadcast } from "../lib/api";
 import { timeAgo, truncatePath } from "../lib/format";
 
 type BroadcastRow = RecalledBroadcast & Partial<Pick<ProjectBroadcast, "projectScope" | "stale">>;
 
-type BroadcastListProps = {
-  broadcasts: BroadcastRow[];
+type BroadcastListProps<T extends BroadcastRow> = {
+  broadcasts: T[];
+  actions?: (row: T) => JSX.Element;
   /** Show each row's project; only useful when the list spans projects. */
   showProject?: boolean;
   now?: number;
@@ -18,7 +19,7 @@ const KIND_LABELS: Record<string, string> = {
 };
 
 /** The live per-project set agents publish with setBroadcast, most urgent first. */
-export default function BroadcastList(props: BroadcastListProps) {
+export default function BroadcastList<T extends BroadcastRow>(props: BroadcastListProps<T>) {
   return (
     <ul class="broadcast-list">
       <For each={props.broadcasts}>
@@ -59,6 +60,7 @@ export default function BroadcastList(props: BroadcastListProps) {
                 {(expiresAt) => <> · {expiryLabel(expiresAt(), props.now)}</>}
               </Show>
             </small>
+            {props.actions?.(broadcast)}
           </li>
         )}
       </For>

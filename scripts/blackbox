@@ -5,8 +5,9 @@
 # Usage:
 #   ./scripts/blackbox demo
 #   ./scripts/blackbox start [--offline] [--port=8766]
+#   ./scripts/blackbox doctor --url=http://127.0.0.1:8766 [--check]
 #   ./scripts/blackbox status [--url=http://127.0.0.1:8766]
-#   ./scripts/blackbox init [--apply] [--url=http://127.0.0.1:8766]
+#   ./scripts/blackbox init [--dry-run | --apply] [--url=http://127.0.0.1:8766]
 #   ./scripts/blackbox export-adr [--project=<path>] [--output=<dir>] [--apply]
 #   ./scripts/blackbox <doctor|sessions|search|ingest|summarize|summarize-missing|embeddings-backfill> [args...]
 
@@ -47,8 +48,8 @@ ensure_jar() {
       printf 'Error: a running process holds %s; build from an isolated checkout instead.\n' "$expected" >&2
       exit 1
     fi
-    printf 'Building Black Box jar (mvn -q -DskipTests package)...\n' >&2
-    (cd "$PROJECT_DIR" && mvn -q -DskipTests package)
+    printf 'Building Black Box jar (./mvnw -q -DskipTests package)...\n' >&2
+    "$PROJECT_DIR/mvnw" -f "$PROJECT_DIR/pom.xml" -q -DskipTests package >&2
     jar="$(find_jar)"
   fi
   if [[ -z "$jar" || ! -f "$jar" ]]; then
@@ -65,14 +66,18 @@ Usage: ./scripts/blackbox <command> [options]
 High-level commands:
   demo                               Run the isolated quickstart demo (throwaway DB + sample recall)
   start [--offline] [--port=8766]    Start the Black Box server (--offline disables all external/model calls)
+  doctor --url=<server> [--check]    Read recorder health from a running server
+                                     --check exits 0 for ok, 1 for alert, 2 for unknown
   status [--url=http://127.0.0.1:8766]
                                      Check a running Black Box server's /api/status endpoint
 
+  init [--dry-run | --apply]         Print MCP commands and preview available hooks and the project skill
+                                     --apply writes the listed files without opening the database
+
 CLI commands (run directly against the local database without starting the HTTP server):
-  init [--apply] [--url=...]         Preview or apply MCP commands, client hooks, and agent skill
   export-adr [--project=...] [--apply]
                                      Preview or export project Decisions to Markdown ADRs (docs/adr/)
-  doctor                             Show storage statistics and optional model/index health
+  doctor                             Show storage, model, index and local recorder health
   sessions [--limit=25]              List recent recorded sessions
   search <query> [--limit=25]        Search recorded events
   ingest [--text=<note>] [...]       Capture a manual event
@@ -84,60 +89,112 @@ EOF
 
 cmd="${1:-help}"
 case "$cmd" in
-  -h|--help|help)
-    if [[ $# -gt 1 ]]; then
-      JAR="$(ensure_jar)"
-      exec java -jar "$JAR" "$@"
-    fi
-    usage
-    exit 0
-    ;;
-  demo)
-    shift
-    exec "${PROJECT_DIR}/scripts/quickstart.sh" "$@"
-    ;;
-  start)
-    shift
-    offline=0
-    port="${SBA_PORT:-8766}"
-    pass_args=()
-    for arg in "$@"; do
-      case "$arg" in
-        --offline)
-          offline=1
-          ;;
-        --port=*)
-          port="${arg#--port=}"
-          ;;
-        *)
-          pass_args+=("$arg")
-          ;;
-      esac
-    done
-    JAR="$(ensure_jar)"
-    if [[ "$offline" -eq 1 ]]; then
-      exec java -jar "$JAR" --spring.profiles.active=offline --server.port="$port" "${pass_args[@]+"${pass_args[@]}"}"
-    else
-      exec java -jar "$JAR" --server.port="$port" "${pass_args[@]+"${pass_args[@]}"}"
-    fi
-    ;;
-  status)
-    shift
-    url="${SBA_AGENTIC_URL:-http://127.0.0.1:8766}"
-    for arg in "$@"; do
-      case "$arg" in
-        --url=*) url="${arg#--url=}" ;;
-      esac
-    done
-    if command -v jq >/dev/null 2>&1; then
-      curl -fsS "${url%/}/api/status" | jq .
-    else
-      curl -fsS "${url%/}/api/status"
-      printf '\n'
-    fi
-    ;;
-  *)
+-h | --help | help)
+  if [[ $# -gt 1 ]]; then
     JAR="$(ensure_jar)"
     exec java -jar "$JAR" "$@"
+  fi
+  usage
+  exit 0
+  ;;
+demo)
+  shift
+  exec "${PROJECT_DIR}/scripts/quickstart.sh" "$@"
+  ;;
+start)
+  shift
+  offline=0
+  port="${SBA_PORT:-8766}"
+  pass_args=()
+  for arg in "$@"; do
+    case "$arg" in
+    --offline)
+      offline=1
+      ;;
+    --port=*)
+      port="${arg#--port=}"
+      ;;
+    *)
+      pass_args+=("$arg")
+      ;;
+    esac
+  done
+  JAR="$(ensure_jar)"
+  if [[ "$offline" -eq 1 ]]; then
+    exec java -jar "$JAR" --spring.profiles.active=offline --server.port="$port" "${pass_args[@]+"${pass_args[@]}"}"
+  else
+    exec java -jar "$JAR" --server.port="$port" "${pass_args[@]+"${pass_args[@]}"}"
+  fi
+  ;;
+doctor)
+  # Preserve the standalone JAR command and its Spring options unless remote mode is selected.
+  remote=0
+  check=0
+  unknown=""
+  url="${SBA_AGENTIC_URL:-http://127.0.0.1:8766}"
+  for arg in "${@:2}"; do
+    case "$arg" in
+    --help | -h)
+      usage
+      exit 0
+      ;;
+    --url=*)
+      url="${arg#--url=}"
+      remote=1
+      ;;
+    --check)
+      check=1
+      remote=1
+      ;;
+    *) unknown="$arg" ;;
+    esac
+  done
+  if [[ "$remote" -eq 0 ]]; then
+    JAR="$(ensure_jar)"
+    exec java -jar "$JAR" "$@"
+  fi
+  if [[ -n "$unknown" ]]; then
+    printf 'Unknown remote doctor option: %s\n' "$unknown" >&2
+    exit 64
+  fi
+  case "$url" in
+  http://* | https://*) ;;
+  *)
+    printf 'Expected an HTTP(S) recorder URL.\n' >&2
+    exit 64
     ;;
+  esac
+  # Fetch separately so transport failures keep the curl exit status.
+  report="$(curl -fsS --connect-timeout 3 --max-time 15 -- "${url%/}/api/diagnostics/doctor")"
+  python3 -c '
+import json, sys
+try:
+    report = json.load(sys.stdin)
+    status = report["status"]
+    code = {"ok": 0, "alert": 1, "unknown": 2}[status]
+except (ValueError, TypeError, KeyError):
+    sys.exit(65)
+print(json.dumps(report, indent=2))
+sys.exit(code if sys.argv[1] == "1" else 0)
+' "$check" <<<"$report"
+  ;;
+status)
+  shift
+  url="${SBA_AGENTIC_URL:-http://127.0.0.1:8766}"
+  for arg in "$@"; do
+    case "$arg" in
+    --url=*) url="${arg#--url=}" ;;
+    esac
+  done
+  if command -v jq >/dev/null 2>&1; then
+    curl -fsS "${url%/}/api/status" | jq .
+  else
+    curl -fsS "${url%/}/api/status"
+    printf '\n'
+  fi
+  ;;
+*)
+  JAR="$(ensure_jar)"
+  exec java -jar "$JAR" "$@"
+  ;;
 esac

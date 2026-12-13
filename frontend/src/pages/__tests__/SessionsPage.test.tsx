@@ -1707,6 +1707,49 @@ describe("SessionsPage", () => {
     expect(getEvent).not.toHaveBeenCalled();
   });
 
+  it("scrolls to each deep link once across live transcript refreshes", async () => {
+    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
+    const scrolled: string[] = [];
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+      configurable: true,
+      value(this: HTMLElement) {
+        scrolled.push(this.id);
+      },
+    });
+    try {
+      let appended!: (event: EventAppended) => void;
+      const live: LiveStore = {
+        status: () => "live",
+        events: () => [],
+        onEventAppended: (callback) => {
+          appended = callback;
+          return () => {};
+        },
+        onSessionUpdated: () => () => {},
+      };
+      const [target, setTarget] = createSignal("evt-decision");
+      render(() => (
+        <LiveStoreContext.Provider value={live}>
+          <SessionsPage selectedSessionId="session-1" targetEventId={target()} />
+        </LiveStoreContext.Provider>
+      ));
+      await waitFor(() => expect(scrolled).toContain("event-evt-decision"));
+      scrolled.length = 0;
+      const fresh = { ...events[4], id: "fresh-deep-link", text: "Extra live reading evidence" };
+      vi.mocked(getSessionTranscript).mockResolvedValue(transcriptResponse([...events, fresh]));
+      appended(fresh);
+      await screen.findByText("Extra live reading evidence");
+      expect(scrolled).not.toContain("event-evt-decision");
+      setTarget("evt-assistant");
+      await waitFor(() => expect(scrolled).toContain("event-evt-assistant"));
+      setTarget("evt-decision");
+      await waitFor(() => expect(scrolled).toContain("event-evt-decision"));
+    } finally {
+      if (original) Object.defineProperty(HTMLElement.prototype, "scrollIntoView", original);
+      else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+    }
+  });
+
   it("hydrates and highlights an exact target outside the capped session event batch", async () => {
     const olderTarget: AgentEvent = {
       id: "evt-older-decision",

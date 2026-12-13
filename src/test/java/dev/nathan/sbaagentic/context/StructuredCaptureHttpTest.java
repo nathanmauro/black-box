@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.nathan.sbaagentic.TemporarySqliteDatabase;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -22,12 +23,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.context.ContextConfiguration;
 
 /** Real Streamable HTTP capture/error/recall paths against an isolated relational store. */
+@ContextConfiguration(initializers = TemporarySqliteDatabase.class)
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
-            "spring.datasource.url=jdbc:sqlite:${java.io.tmpdir}/bb-capture-http-${random.uuid}.db",
             "sba.local-ai.enabled=false",
             "sba.elasticsearch.enabled=false",
             "sba.memory.embedding.enabled=false",
@@ -82,6 +84,57 @@ class StructuredCaptureHttpTest {
                 }
             }
         }
+    }
+
+    @Test
+    void fetchIndexedIdsInRequestOrderWithOneBoundForBothBodies() throws Exception {
+        initialize();
+        var shortArgs = validArguments("captureObservation");
+        shortArgs.put("text", "First short source");
+        String shortId =
+                textJson(call("captureObservation", shortArgs)).path("eventId").asText();
+        var longArgs = validArguments("captureObservation");
+        longArgs.put("text", "Long source\n" + "🧪\n\"".repeat(2000));
+        String longId =
+                textJson(call("captureObservation", longArgs)).path("eventId").asText();
+        var fetchedResult = call("recallContext", Map.of("ids", List.of(shortId, "missing", longId, shortId)));
+        String text = fetchedResult.path("content").get(0).path("text").asText();
+        assertThat(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)).hasSizeLessThanOrEqualTo(6000);
+        var fetched = textJson(fetchedResult);
+        assertThat(fetched.path("mode").asText()).isEqualTo("fetch");
+        assertThat(fetched.path("items")).hasSize(2);
+        assertThat(fetched.path("missingIds").get(0).asText()).isEqualTo("missing");
+        assertThat(fetched.path("items").get(0).path("text").asText()).isEqualTo("First short source");
+        assertThat(fetched.path("items").get(1).path("eventId").asText()).isEqualTo(longId);
+        assertThat(fetched.path("items").get(1).path("text").asText())
+                .startsWith("Long source")
+                .endsWith("…");
+        assertThat(fetched.path("truncated").asBoolean()).isTrue();
+        var repeat = textJson(call(
+                "recallContext",
+                Map.of(
+                        "ids",
+                        List.of(shortId, "missing", longId, shortId),
+                        "ifUnchanged",
+                        fetched.path("receipt").asText())));
+        assertThat(repeat.path("mode").asText()).isEqualTo("unchanged");
+        assertThat(repeat.has("items")).isFalse();
+        assertThat(call("recallContext", Map.of("ids", List.of(shortId), "project", "/elsewhere"))
+                        .path("isError")
+                        .asBoolean())
+                .isTrue();
+    }
+
+    @Test
+    void sqliteExactFetchIncludesCanonicalTextAfterAnEmbeddedNul() throws Exception {
+        initialize();
+        var args = validArguments("captureObservation");
+        args.put("text", "first\u0000second🧪");
+        String id = textJson(call("captureObservation", args)).path("eventId").asText();
+        String canonical = get("/api/events/" + id).path("text").asText();
+        assertThat(canonical).contains("second");
+        var fetched = textJson(call("recallContext", Map.of("ids", List.of(id))));
+        assertThat(fetched.path("items").get(0).path("text").asText()).isEqualTo(canonical);
     }
 
     @Test

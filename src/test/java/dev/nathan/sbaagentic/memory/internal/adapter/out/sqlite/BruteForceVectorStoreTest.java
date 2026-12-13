@@ -83,6 +83,20 @@ class BruteForceVectorStoreTest {
     }
 
     @Test
+    void eventRecallDoesNotReadOrDecodeSummaryBlobs() {
+        Fixture fixture = fixture();
+        fixture.embeddingStore().upsert(stored("event", "kept", new float[] {1, 0}));
+        fixture.embeddingStore().upsert(stored("session_summary", "unused", new float[] {1, 0}));
+        fixture.jdbcTemplate()
+                .update("UPDATE memory_embeddings SET vector = ? WHERE target_kind = 'session_summary'", new byte[] {1
+                });
+
+        assertThat(fixture.vectorStore().knnEvents(query(1, 0), 5, key -> true))
+                .extracting(ScoredKey::key)
+                .containsExactly("event:kept");
+    }
+
+    @Test
     void emptyCorpusReturnsEmptyResults() {
         Fixture fixture = fixture();
 

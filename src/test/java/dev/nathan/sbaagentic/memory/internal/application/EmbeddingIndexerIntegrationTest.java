@@ -1,7 +1,9 @@
 package dev.nathan.sbaagentic.memory.internal.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
+import dev.nathan.sbaagentic.TemporarySqliteDatabase;
 import dev.nathan.sbaagentic.memory.internal.application.port.TextEmbedder;
 import dev.nathan.sbaagentic.memory.internal.domain.EmbeddingVector;
 import dev.nathan.sbaagentic.recording.AgentEvent;
@@ -11,6 +13,7 @@ import dev.nathan.sbaagentic.recording.EventRecorder;
 import dev.nathan.sbaagentic.recording.IngestResponse;
 import dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite.RecordingSqlStore;
 import dev.nathan.sbaagentic.summary.SummaryOperations;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -24,15 +27,17 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.ContextConfiguration;
 
+@ContextConfiguration(initializers = TemporarySqliteDatabase.class)
 @SpringBootTest(
         properties = {
-            "spring.datasource.url=jdbc:sqlite:${java.io.tmpdir}/bb-embedding-indexer-test-${random.uuid}.db",
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
             "sba.elasticsearch.enabled=false",
             "sba.ask.embedding-enabled=false",
-            "sba.memory.embedding.enabled=false"
+            "sba.memory.embedding.enabled=true"
         })
 class EmbeddingIndexerIntegrationTest {
 
@@ -75,7 +80,8 @@ class EmbeddingIndexerIntegrationTest {
                 "Keep SQLite canonical",
                 Map.of("kind", "decision", "decision", "Keep SQLite canonical")));
 
-        assertThat(embeddingCount()).isEqualTo(1);
+        await().atMost(Duration.ofSeconds(5))
+                .untilAsserted(() -> assertThat(embeddingCount()).isEqualTo(1));
         assertThat(embedder.calls()).isEqualTo(1);
     }
 
@@ -87,7 +93,8 @@ class EmbeddingIndexerIntegrationTest {
                 "[Idea] Lanes board — One swimlane per project.",
                 Map.of("kind", "idea", "title", "Lanes board", "oneLiner", "One swimlane per project.")));
 
-        assertThat(embeddingCount()).isEqualTo(1);
+        await().atMost(Duration.ofSeconds(5))
+                .untilAsserted(() -> assertThat(embeddingCount()).isEqualTo(1));
         assertThat(embedder.calls()).isEqualTo(1);
     }
 
@@ -98,7 +105,8 @@ class EmbeddingIndexerIntegrationTest {
                 "Evidence",
                 "[Evidence] Zero matches",
                 Map.of("kind", "evidence", "claim", "Zero matches", "excerpt", "rg returned no lines")));
-        assertThat(embeddingCount()).isEqualTo(1);
+        await().atMost(Duration.ofSeconds(5))
+                .untilAsserted(() -> assertThat(embeddingCount()).isEqualTo(1));
         assertThat(embedder.calls()).isEqualTo(1);
     }
 
@@ -111,7 +119,8 @@ class EmbeddingIndexerIntegrationTest {
     }
 
     @Test
-    void throwingEmbedderStillLeavesEventRecorded() {
+    @DirtiesContext
+    void providerFailurePreservesCapturesAndSuppressesRepeatedAutomaticAttempts() {
         embedder.throwing(true);
 
         IngestResponse response = recorder.ingest(event(
@@ -120,11 +129,26 @@ class EmbeddingIndexerIntegrationTest {
                 "Record before indexing",
                 Map.of("kind", "decision", "decision", "Record before indexing")));
 
-        assertThat(embedder.calls()).isEqualTo(1);
+        await().atMost(Duration.ofSeconds(5))
+                .untilAsserted(() -> assertThat(embedder.calls()).isEqualTo(1));
         assertThat(recordingStore.eventsForSession(response.sessionId(), 10))
                 .extracting(AgentEvent::id)
                 .contains(response.eventId());
+        var next = recorder.ingest(event(
+                "throwing-session",
+                "Evidence",
+                "Second capture",
+                Map.of("kind", "evidence", "claim", "Second capture")));
+        assertThat(recordingStore.eventsForSession(next.sessionId(), 10))
+                .extracting(AgentEvent::id)
+                .contains(next.eventId());
+        assertThat(embedder.calls()).isEqualTo(1);
         assertThat(embeddingCount()).isZero();
+
+        // An explicit backfill can repair a skipped capture immediately after service recovery.
+        embedder.throwing(false);
+        assertThat(indexer.index("event", next.eventId(), "Second capture"))
+                .isEqualTo(EmbeddingIndexer.IndexOutcome.EMBEDDED);
     }
 
     @Test
@@ -159,7 +183,8 @@ class EmbeddingIndexerIntegrationTest {
         assertThat(indexer.indexEvent(event)).isEqualTo(EmbeddingIndexer.IndexOutcome.EMBEDDED);
         assertThat(indexer.indexEvent(event)).isEqualTo(EmbeddingIndexer.IndexOutcome.SKIPPED);
 
-        assertThat(embeddingCount()).isEqualTo(1);
+        await().atMost(Duration.ofSeconds(5))
+                .untilAsserted(() -> assertThat(embeddingCount()).isEqualTo(1));
         assertThat(embedder.calls()).isEqualTo(1);
     }
 

@@ -1,3 +1,4 @@
+import CopyCitation from "../CopyCitation";
 import { Show } from "solid-js";
 import type { AgentEvent } from "../../lib/api";
 import { timeAgo } from "../../lib/format";
@@ -46,6 +47,7 @@ export default function IdeaCard(props: IdeaCardProps) {
         </p>
       </Show>
       <IdeaLink link={idea().link} />
+      <CopyCitation source={props.event} headline={idea().title} />
     </article>
   );
 }

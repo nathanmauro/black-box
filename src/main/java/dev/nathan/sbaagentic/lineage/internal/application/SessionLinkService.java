@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.stream.Stream;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class SessionLinkService implements SessionLineageOperations {
@@ -43,7 +44,6 @@ public class SessionLinkService implements SessionLineageOperations {
         }
 
         try {
-
             return repository.createLink(request.parentSessionId(), request.childSessionId(), linkType);
         } catch (DataIntegrityViolationException ex) {
             throw new LinkDomainException(
@@ -53,6 +53,7 @@ public class SessionLinkService implements SessionLineageOperations {
         }
     }
 
+    @Transactional(readOnly = true)
     public SessionLinksResponse linksForSession(String sessionId) {
         requireText(sessionId, "Session id");
         List<SessionLink> parentLinks = repository.linksWhereChild(sessionId);
@@ -74,21 +75,21 @@ public class SessionLinkService implements SessionLineageOperations {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<SessionLink> linksWhereParent(String sessionId) {
-
         return repository.linksWhereParent(sessionId);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<SessionLink> linksWhereChild(String sessionId) {
-
         return repository.linksWhereChild(sessionId);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Map<String, Long> childCounts(List<String> sessionIds) {
         if (sessionIds == null) {
-
             return Map.of();
         }
         List<String> ids = sessionIds.stream()
@@ -96,7 +97,6 @@ public class SessionLinkService implements SessionLineageOperations {
                 .distinct()
                 .toList();
         if (ids.isEmpty()) {
-
             return Map.of();
         }
 
@@ -126,7 +126,6 @@ public class SessionLinkService implements SessionLineageOperations {
     }
 
     private static LinkDomainException validation(String message) {
-
         return new LinkDomainException(LinkErrorCode.VALIDATION_FAILED, message);
     }
 }

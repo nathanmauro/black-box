@@ -63,6 +63,16 @@ public class RecallTelemetry {
             recordMetrics(sample);
         } catch (RuntimeException ignored) {
         }
+        // Blank sidebar refreshes have a bounded counter; completion rows are retained for
+        // typed questions, diagnostics, failures, and clients whose intent is unknown.
+        if ("success".equals(sample.outcome)
+                && "blank".equals(sample.scopeCategory)
+                && "http".equals(sample.context.transport())
+                && "sidebar".equals(sample.context.client())
+                && ("normal".equals(sample.context.purpose()) || "unknown".equals(sample.context.purpose()))) {
+
+            return;
+        }
         try {
             sink.accept(fields(sample));
         } catch (RuntimeException ignored) {

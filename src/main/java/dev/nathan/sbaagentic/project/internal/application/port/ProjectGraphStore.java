@@ -6,11 +6,11 @@ import java.util.Map;
 
 public interface ProjectGraphStore {
 
-    List<CaptureRow> recentCaptures(String canonicalKey, int limit);
+    List<CaptureRow> recentCaptures(List<String> scopes, int limit);
 
     List<TaskRow> openTasks(String canonicalKey, int limit);
 
-    long totalCaptures(String canonicalKey);
+    long totalCaptures(List<String> scopes);
 
     record CaptureRow(
             String id,

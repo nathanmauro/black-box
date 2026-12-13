@@ -3,7 +3,7 @@ name: release
 on:
   push:
     tags:
-      - 'v*.*.*'
+      - "v*.*.*"
 
 permissions:
   contents: write
@@ -21,10 +21,10 @@ jobs:
           cache: maven
       - name: Match the release tag to the packaged version
         run: |
-          version=$(mvn -q help:evaluate -Dexpression=project.version -DforceStdout)
+          version=$(./mvnw -q help:evaluate -Dexpression=project.version -DforceStdout)
           test "$GITHUB_REF_NAME" = "v$version"
           test -f "docs/releases/$GITHUB_REF_NAME.md"
-      - run: mvn -B verify
+      - run: ./mvnw -B -Pfrontend verify
       - name: Checksum the release artifact
         working-directory: target
         run: sha256sum black-box-*.jar > SHA256SUMS

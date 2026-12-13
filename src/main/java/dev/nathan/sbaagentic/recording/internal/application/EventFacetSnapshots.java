@@ -1,5 +1,6 @@
 package dev.nathan.sbaagentic.recording.internal.application;
 
+import dev.nathan.sbaagentic.query.EventQuery;
 import dev.nathan.sbaagentic.recording.EventFacetCounts;
 import java.time.Clock;
 import java.time.Duration;
@@ -21,9 +22,10 @@ import org.springframework.stereotype.Component;
  * new events" would never hit. A snapshot is served as-is while fresh, then served once more
  * while one background refresh recomputes it, and dropped once it is too old to show.
  *
- * <p>Only query-free requests are cached: they are the default views every page load asks for,
- * and filtered counts are already index-backed. Degraded envelopes (busy, backfill) are never
- * stored, so a refresh failure falls back to the last good snapshot until it expires.
+ * <p>Only requests that match every row are cached: they are the default views every page load
+ * asks for, and filtered counts are already index-backed. Degraded envelopes (busy, timeout,
+ * backfill) are never stored, so a refresh failure falls back to the last good snapshot until it
+ * expires.
  */
 @Component
 public class EventFacetSnapshots {
@@ -51,7 +53,13 @@ public class EventFacetSnapshots {
     /** True when a request with this query text may be answered from a snapshot. */
     public static boolean cacheable(String query) {
 
-        return query == null || query.isBlank();
+        return cacheable(EventQuery.parse(query));
+    }
+
+    /** Free text and filters narrow the rows; {@code is:all} only changes the meaningful default. */
+    public static boolean cacheable(EventQuery query) {
+
+        return query.matchesAllRows();
     }
 
     public EventFacetCounts counts(boolean meaningful, boolean humanOnly, Supplier<EventFacetCounts> compute) {

@@ -111,6 +111,7 @@ public class StructuredCaptureService implements RecordingCaptureOperations {
         putIfPresent(metadata, "toAgent", request.toAgent());
         putIfPresent(metadata, "openLoops", trimList(request.openLoops()));
         putIfPresent(metadata, "nextAction", request.nextAction());
+        putIfPresent(metadata, "branch", request.branch());
         putIfPresent(metadata, "repo", request.repo());
 
         return write(
@@ -281,7 +282,6 @@ public class StructuredCaptureService implements RecordingCaptureOperations {
 
     private static List<Map<String, Object>> laneMetadata(List<LaneListing> lanes) {
         if (lanes == null) {
-
             return null;
         }
 
@@ -318,7 +318,6 @@ public class StructuredCaptureService implements RecordingCaptureOperations {
             String eventType,
             String text,
             Map<String, Object> metadata) {
-
         return write(source, clientSessionId, repo, eventType, text, metadata, null);
     }
 
@@ -459,7 +458,6 @@ public class StructuredCaptureService implements RecordingCaptureOperations {
 
     private static List<String> trimList(List<String> values) {
         if (values == null) {
-
             return null;
         }
         List<String> out = new ArrayList<>();
@@ -474,7 +472,6 @@ public class StructuredCaptureService implements RecordingCaptureOperations {
 
     private static List<ProjectionPath> trimPaths(List<ProjectionPath> paths) {
         if (paths == null) {
-
             return List.of();
         }
         List<ProjectionPath> out = new ArrayList<>();
@@ -517,12 +514,10 @@ public class StructuredCaptureService implements RecordingCaptureOperations {
     }
 
     private static String stripOrNull(String value) {
-
         return notBlank(value) ? value.strip() : null;
     }
 
     private static boolean notBlank(String value) {
-
         return value != null && !value.isBlank();
     }
 

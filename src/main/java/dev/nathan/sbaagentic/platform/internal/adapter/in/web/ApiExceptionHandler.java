@@ -2,6 +2,7 @@ package dev.nathan.sbaagentic.platform.internal.adapter.in.web;
 
 import dev.nathan.sbaagentic.lineage.LinkDomainException;
 import dev.nathan.sbaagentic.recording.CaptureIdConflictException;
+import dev.nathan.sbaagentic.recording.SqliteReadInterrupt;
 import java.util.Locale;
 import java.util.stream.Collectors;
 import org.apache.catalina.connector.ClientAbortException;
@@ -51,9 +52,13 @@ public class ApiExceptionHandler {
         }
     }
 
-    /** A Stream read that ran out its SQLite deadline; the client can retry or narrow the query. */
+    /** A Stream read that was busy or ran out its deadline; the client can retry or narrow the query. */
     @ExceptionHandler(QueryTimeoutException.class)
     public ResponseEntity<ApiError> handleQueryTimeout(QueryTimeoutException ex) {
+        if (SqliteReadInterrupt.causedBy(ex)) {
+
+            return sqliteReadTimeout();
+        }
 
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                 .header("Retry-After", "5")
@@ -86,11 +91,10 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(LinkDomainException.class)
     public ResponseEntity<ApiError> handleLinkDomain(LinkDomainException ex) {
-        HttpStatus status =
-                switch (ex.code()) {
-                    case VALIDATION_FAILED -> HttpStatus.BAD_REQUEST;
-                    case DUPLICATE_LINK -> HttpStatus.CONFLICT;
-                };
+        HttpStatus status = switch (ex.code()) {
+            case VALIDATION_FAILED -> HttpStatus.BAD_REQUEST;
+            case DUPLICATE_LINK -> HttpStatus.CONFLICT;
+        };
         String type = ex.code().name().toLowerCase(Locale.ROOT);
 
         return ResponseEntity.status(status).body(ApiError.of(status, type, ex.getMessage()));
@@ -173,6 +177,10 @@ public class ApiExceptionHandler {
 
             return ResponseEntity.noContent().build();
         }
+        if (SqliteReadInterrupt.causedBy(ex)) {
+
+            return sqliteReadTimeout();
+        }
         // Deliberately generic: the detail is logged server-side, never returned to the caller.
         log.error("Unhandled API exception", ex);
 
@@ -181,6 +189,17 @@ public class ApiExceptionHandler {
                         HttpStatus.INTERNAL_SERVER_ERROR,
                         "internal_error",
                         "The recorder hit an unexpected error handling this request."));
+    }
+
+    private static ResponseEntity<ApiError> sqliteReadTimeout() {
+        log.warn("SQLite read exceeded its time budget");
+
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header("Retry-After", "2")
+                .body(ApiError.of(
+                        HttpStatus.SERVICE_UNAVAILABLE,
+                        "sqlite_read_timeout",
+                        "The database read exceeded its time budget."));
     }
 
     /**

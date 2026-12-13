@@ -5,7 +5,7 @@ Palantir Java Format 2.98.0 with `PALANTIR` style: four-space indentation and a 
 It uses no Eclipse formatter. The formatter has been exercised on JDK 21.0.12. A full JDK 21 is
 required by the additional syntax-aware return-spacing step.
 
-No formatting goal is bound to the normal Maven lifecycle. `mvn test`, `mvn verify`, and ordinary
+No formatting goal is bound to the normal Maven lifecycle. `./mvnw test`, `./mvnw verify`, and ordinary
 builds do not acquire a formatting gate. See the
 [rollout record](superpowers/plans/2026-09-22-java-formatting-integration.md).
 
@@ -14,14 +14,14 @@ builds do not acquire a formatting gate. See the
 Run from the repository root. Preview a selected file without changing it:
 
 ```bash
-mvn -Pjava-format spotless:check \
+./mvnw -Pjava-format spotless:check \
   '-DspotlessFiles=.*/src/main/java/dev/nathan/sbaagentic/query/TimeSpec\.java'
 ```
 
 Apply to that selected file when ready:
 
 ```bash
-mvn -Pjava-format spotless:apply \
+./mvnw -Pjava-format spotless:apply \
   '-DspotlessFiles=.*/src/main/java/dev/nathan/sbaagentic/query/TimeSpec\.java'
 ```
 
@@ -33,11 +33,11 @@ argument so the shell does not expand it. Spotless documents this matching rule 
 For an explicitly requested project-wide pass:
 
 ```bash
-mvn -Pjava-format spotless:check
-mvn -Pjava-format spotless:apply
-mvn -Pjava-format spotless:check
+./mvnw -Pjava-format spotless:check
+./mvnw -Pjava-format spotless:apply
+./mvnw -Pjava-format spotless:check
 git diff --check
-mvn test
+./mvnw test
 ```
 
 The default include is `src/**/*.java`. Review and preserve unrelated dirty work before applying;
@@ -53,8 +53,8 @@ The executable is Maven's `${java.home}/bin/java`, and the helper runs in Java s
 There is no separate wrapper command or extra parser dependency.
 
 The helper uses the JDK compiler's parsed `ReturnTree` positions. It edits only whitespace at
-verified statement boundaries, including the first return inside a block. A leading explanatory
-comment group stays adjacent to the return, with the blank line before that group. Trailing comments
+verified statement boundaries. A return following a sibling statement gets a blank line. A leading
+explanatory comment group stays adjacent to the return, with the blank line before that group. Trailing comments
 stay with the previous statement. For example:
 
 ```java
@@ -66,14 +66,9 @@ int answer() {
 }
 ```
 
-Simple unbraced returns that Palantir keeps on one line are separated using the parsed control-body
-boundary:
-
-```java
-if (ready)
-
-    return result;
-```
+A first return stays with its opening brace, switch label, or unbraced control header. Existing
+blank lines between the header and the return (or its attached comment) are removed. For example,
+`if (ready) return result;` stays on one line when Palantir formats it that way.
 
 The helper does not add braces or change control flow. It recognizes blocks, colon switch cases,
 if/else branches, loops, and labels. Strings, character literals, and text blocks are not searched
@@ -82,8 +77,7 @@ malformed Java file, unknown return context, or Unicode-escaped trivia is reject
 guessing; the helper emits no partially transformed source. Palantir itself can change comment
 layout, so the extra step's preservation guarantee applies to its Palantir-formatted input.
 
-The complete pipeline is idempotent, even when Palantir would independently collapse an unbraced
-return again. Up-to-date skipping is disabled so edits to the source helper cannot leave a stale
+The complete pipeline is idempotent. Up-to-date skipping is disabled so edits to the source helper cannot leave a stale
 cached formatting result. Source-launching the helper starts a JVM/compiler per file, making a
 project-wide run slower than Palantir alone. This small, explicit integration is intended to be
 reviewed before considering a cached or packaged helper.

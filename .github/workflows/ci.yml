@@ -29,7 +29,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: '3.9'
+          python-version: "3.9"
       - name: Verify the supported minimum Python
         run: |
           python3 - <<'PYTEST'
@@ -37,14 +37,20 @@ jobs:
           print(sys.version)
           assert sys.version_info[:2] == (3, 9), "Expected Python 3.9 on PATH"
           PYTEST
+      - name: Check tracked public-repository data
+        run: |
+          python3 -B -m unittest discover -s scripts/privacy -p 'test_*.py'
+          python3 -B scripts/privacy/public_privacy.py
       - name: Ensure hook fixture tools are available
         run: |
           if ! command -v jq >/dev/null || ! command -v openssl >/dev/null; then
             sudo apt-get update -qq
             sudo apt-get install -y -qq --no-install-recommends jq openssl
           fi
-      - name: Hook smoke and outbox contracts (disposable fixtures)
-        run: ./scripts/test-agent-hook.sh
+      - name: Capture and session-start hook contracts (disposable fixtures)
+        run: |
+          ./scripts/test-agent-hook.sh
+          ./scripts/test-recall-hook.sh
       - name: Evaluation harness contracts (no model calls)
         run: |
           python3 -B -m unittest discover -s scripts/benchmarks/blackbox_memory -p 'test_*.py'
@@ -144,7 +150,8 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run format:check
-      - run: npx tsc --noEmit
+      - name: Type-check and verify the packaged frontend
+        run: ../scripts/check-frontend-assets.sh
       - run: npm test
 
   # The packaged browser suite is slow (packaging plus Chromium), so it runs only on demand here;

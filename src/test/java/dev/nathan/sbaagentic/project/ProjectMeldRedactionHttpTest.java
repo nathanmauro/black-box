@@ -39,7 +39,6 @@ class ProjectMeldRedactionHttpTest {
     private Fixture standard;
 
     protected List<String> databaseArguments(Path database) throws Exception {
-
         return List.of("--spring.datasource.url=jdbc:sqlite:" + database);
     }
 
@@ -92,6 +91,31 @@ class ProjectMeldRedactionHttpTest {
         assertThat(saved.path("metadata").path("tokenCount").asText()).isEqualTo("[REDACTED]");
         assertThat(new ArrayList<>(saved.path("metadata").properties()).stream().map(Map.Entry::getKey))
                 .containsExactly("kind", "optional", "nested", "items", "tokenCount");
+    }
+
+    @Test
+    void failedDirectPreviewKeepsProviderConfigurationOutOfTheApi() throws Exception {
+        String marker = "synthetic-private-provider-route";
+        try (Fixture f = fixture(
+                "--sba.local-ai.base-url=http://127.0.0.1:1", "--sba.local-ai.chat-path=/v1/{" + marker + "}")) {
+            f.app.getBean(dev.nathan.sbaagentic.summary.SummaryModelProperties.class)
+                    .setEnabled(true);
+            var seeds = f.request(false);
+            String path = "/api/projects/" + seeds.path("projectKey").asText() + "/melds/preview";
+            var request = f.mapper.createObjectNode();
+            request.set("sessionIds", seeds.path("sessionIds"));
+            request.put("executionMode", "direct");
+
+            var error = f.http("POST", path, request, 502).path("error");
+            assertThat(error.path("type").asText()).isEqualTo("request_failed");
+            assertThat(error.path("message").asText())
+                    .contains("Meld preview failed")
+                    .doesNotContain(marker);
+
+            request.put("executionMode", "export_bundle");
+            assertThat(f.http("POST", path, request, 200).path("status").asText())
+                    .isEqualTo("bundle");
+        }
     }
 
     @Test

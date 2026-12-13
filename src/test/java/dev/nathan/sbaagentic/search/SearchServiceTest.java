@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 
 import dev.nathan.sbaagentic.memory.ElasticHealth;
 import dev.nathan.sbaagentic.memory.MemoryEventReader;
+import dev.nathan.sbaagentic.memory.PaletteSearchHit;
 import dev.nathan.sbaagentic.memory.SearchResponse;
 import dev.nathan.sbaagentic.memory.internal.application.SearchService;
 import dev.nathan.sbaagentic.memory.internal.application.port.SearchIndex;
@@ -23,6 +24,32 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class SearchServiceTest {
+
+    @Test
+    void paletteLabelsKeepHumanWhitespaceAndExactClipBoundaries() {
+        assertThat(PaletteSearchHit.label("  " + "x".repeat(118) + "🙂last", null, "Observation", false))
+                .isEqualTo("x".repeat(118) + "…");
+        assertThat(PaletteSearchHit.label("a".repeat(120), null, "Observation", false))
+                .isEqualTo("a".repeat(120));
+        assertThat(PaletteSearchHit.label("\uFEFF\u00a0a\t b\nnext ", null, "Observation", false))
+                .isEqualTo("a b next");
+        assertThat(PaletteSearchHit.label("\n \t\n  a\t b  \nnext", null, "UserPromptSubmit", true))
+                .isEqualTo("a\t b");
+        assertThat(PaletteSearchHit.label("x".repeat(159) + "🙂last", null, "UserPromptSubmit", true))
+                .isEqualTo("x".repeat(159) + "…");
+        assertThat(PaletteSearchHit.label(null, "Shell", "PostToolUse", false)).isEqualTo("Shell");
+        assertThat(PaletteSearchHit.label("  ", null, "Observation", false)).isEqualTo("Observation");
+        assertThat(PaletteSearchHit.label("  ", null, "Observation", true)).isNull();
+    }
+
+    @Test
+    void paletteSkipsBothElasticSearchAndHealth() {
+        var elastic = mock(SearchIndex.class);
+        var service = new SearchService(mock(MemoryEventReader.class), elastic, mock(ProjectScopeOperations.class));
+        service.paletteHits("plain", 8, false);
+        service.paletteHits("kind:Decision", 8, true);
+        verifyNoMoreInteractions(elastic);
+    }
 
     @Test
     void suppressesElasticsearchForExactGroupedProjectScopeAndNegativeFacets() {

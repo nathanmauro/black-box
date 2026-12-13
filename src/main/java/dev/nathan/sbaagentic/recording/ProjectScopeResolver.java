@@ -6,4 +6,9 @@ import java.util.List;
 public interface ProjectScopeResolver {
 
     List<String> scopesFor(String scope);
+
+    /** Use the same alias graph for every lookup in one request. Immutable resolvers can reuse themselves. */
+    default ProjectScopeResolver snapshot() {
+        return this;
+    }
 }

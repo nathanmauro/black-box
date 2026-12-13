@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.nathan.sbaagentic.TemporarySqliteDatabase;
 import dev.nathan.sbaagentic.memory.*;
 import dev.nathan.sbaagentic.memory.internal.application.port.TextEmbedder;
 import dev.nathan.sbaagentic.memory.internal.domain.EmbeddingVector;
@@ -25,16 +26,18 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.web.servlet.MockMvc;
 
+@ContextConfiguration(initializers = TemporarySqliteDatabase.class)
 @SpringBootTest(
         properties = {
-            "spring.datasource.url=jdbc:sqlite:${java.io.tmpdir}/bb-continuity-${random.uuid}.db",
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
             "sba.elasticsearch.enabled=false",
             "sba.ask.embedding-enabled=false",
-            "sba.memory.embedding.enabled=false"
+            "sba.memory.embedding.enabled=true"
         })
 @AutoConfigureMockMvc
 class ProjectContinuityTest {
@@ -117,6 +120,7 @@ class ProjectContinuityTest {
     }
 
     @Test
+    @DirtiesContext // The offline provider opens the automatic indexing circuit in this recorder.
     void explicitQueryUsesLiteralLikeCharactersAndDoesNotMatchDirectory() {
         embedder.available = false;
         String literal = decision("/fixture/percent", "Keep 100%_literal", null).eventId();
@@ -203,8 +207,8 @@ class ProjectContinuityTest {
     @Test
     void failedEventInsertRollsBackReservedRelationAndSession() {
         String target = decision("/fixture/rollback", "Target", null).eventId();
-        jdbc.execute(
-                "CREATE TRIGGER reject_replacement BEFORE INSERT ON agent_events WHEN new.client_session_id = 'rollback-replacement' BEGIN SELECT RAISE(FAIL, 'fixture rejected'); END");
+        jdbc.execute("CREATE TRIGGER reject_replacement BEFORE INSERT ON agent_events WHEN new.client_session_id ="
+                + " 'rollback-replacement' BEGIN SELECT RAISE(FAIL, 'fixture rejected'); END");
         try {
             assertThatThrownBy(() -> captures.captureDecision(
                             request("rollback-replacement", "/fixture/rollback", "Will fail", target)))
@@ -285,7 +289,19 @@ class ProjectContinuityTest {
 
     private IngestResponse decision(String repo, String text, String supersedes) {
 
-        return captures.captureDecision(request(UUID.randomUUID().toString(), repo, text, supersedes));
+        var result = captures.captureDecision(request(UUID.randomUUID().toString(), repo, text, supersedes));
+        if (embedder.available) {
+            org.awaitility.Awaitility.await()
+                    .pollInterval(java.time.Duration.ofMillis(10))
+                    .atMost(java.time.Duration.ofSeconds(5))
+                    .until(() -> jdbc.queryForObject(
+                                    "SELECT count(*) FROM memory_embeddings WHERE target_kind='event' AND target_id=?",
+                                    Integer.class,
+                                    result.eventId())
+                            == 1);
+        }
+
+        return result;
     }
 
     private CaptureDecisionRequest request(String session, String repo, String text, String supersedes) {

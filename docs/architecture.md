@@ -15,19 +15,18 @@ The core loop requires only the Spring Boot process and SQLite. SSE is not a dur
 a transient hint (see [SSE and lineage hints](#sse-and-lineage-hints)).
 Session summarization runs after canonical capture, in the background. A terminal capture
 (`SessionEnd`, `Stop`, or `SubagentStop`) automatically schedules a summary for a session that has
-none, and the `summarize` commands run it explicitly. With the default `external` backend that
-invokes a Codex CLI wrapper through `/bin/sh -c`, so transcript text can leave the machine; see the
-privacy boundary below.
+none. The default backend, `none`, leaves model-generated summaries disabled.
 
 A session whose latest handoff still stands for it is summarized from that handoff with no model
-call, so nothing leaves the machine. The summary is the handoff's context, open loops, and next
+call. The summary is the handoff's context, open loops, and next
 action, followed by the first human turn. The handoff stands when at least 300 characters of
 context were written and, since then, there has been no human turn and at most 20 other
-non-lifecycle events. Elapsed time does not count. Anything else falls back to the model, and so
-does an explicit `summarize`; `summarize-missing` tries the handoff first.
+non-lifecycle events. Elapsed time does not count. If a handoff does not qualify, finalization
+leaves the session as it is unless a model backend is configured. The `summarize-missing` command
+follows the same rule. Explicit `summarize` requests require a model backend.
 
 Such a summary is provisional. Each later final event looks again: a newer handoff replaces it with
-no model call, and a session that has moved on gets a model summary, which is permanent as before.
+no model call. With a model backend configured, a session that has moved on gets a permanent model summary.
 `agent_sessions.summary_source` records `handoff` or `model`; `NULL` predates the column and means
 a model.
 
@@ -58,7 +57,7 @@ flowchart LR
 
     DB[("Canonical relational store (SQLite default)<br/>agent_sessions · agent_events<br/>memory_embeddings<br/>session_links · project_aliases")]
     ES["Optional Elasticsearch<br/>secondary event index"]
-    EXTERNAL["Default external summary wrapper<br/>Codex CLI vendor path"]
+    EXTERNAL["Opt-in external summary wrapper<br/>Codex CLI vendor path"]
     LOCAL["Opt-in local summary backend<br/>OpenAI-compatible server"]
     EDITOR["Allowlisted local editor / Finder CLI<br/>fixed argv, never a shell"]
 
@@ -79,7 +78,7 @@ flowchart LR
     BROADCAST --> STREAM
     STREAM -. "refresh" .-> AGENTS & UI
     MEMORY -. "new event mirror when enabled" .-> ES
-    DB -. "session summary only" .-> EXTERNAL
+    DB -. "when SBA_SUMMARY_BACKEND=external" .-> EXTERNAL
     DB -. "when SBA_SUMMARY_BACKEND=local" .-> LOCAL
 ```
 
@@ -115,6 +114,13 @@ Arrows point from a consumer to the public API it imports. No module may import 
 `internal` package. Recording is the canonical session/event boundary. Capture publishes
 `EventRecorded` after its persistence transaction commits. The lineage listener reacts through that
 public event API, before the platform broadcaster enriches `session.updated` with link hints.
+Committed capture and summary notifications run their listeners synchronously in order. A failed
+listener is logged, and later listeners still run. Capture acknowledgements include the search
+index outcome from that call.
+Automatic event and session-summary embeddings pause for 30 seconds when the model server is
+unavailable or fails to return a vector. The next eligible capture probes for recovery. Skipped
+vectors can be rebuilt with `embeddings-backfill --apply`. Explicit backfill and interactive
+recall can contact the provider during the pause.
 Recording never imports lineage. SSE is a hint and Elasticsearch is rebuildable; neither is
 canonical evidence. See `EventIngestService.ingest`, `SubagentLinkListener`, and `EventBroadcaster`.
 The stable package rules and contributor guidance live in
@@ -134,6 +140,17 @@ uses the shell-based summary adapter.
 The `lineage` module owns `session_links`, hook-derived subagent relationships, child counts, and
 the session-only DAG projection. It depends on the public recording API, and is consumed by the
 platform SSE broadcaster. It has no task-board or runner dependency.
+
+Each subagent session retains the first parent supplied by its lifecycle events. The recorder
+uses that committed stamp to repair missing `spawned` links, including when a parent arrives
+late. Every 30 seconds a dedicated worker examines up to 128 stamped sessions and attempts up to
+eight missing links. Its cursor survives restart and wraps to revisit late parents. Repairs
+write directly to `session_links`.
+
+Five failed repair writes suspend automatic attempts for that child. The
+`lineage_recovery_failures` table records its ID, attempt count and last failure time. A
+subsequent successful lifecycle capture restores the link normally. After correcting a write
+failure, an operator can also re-enable recovery by deleting the affected child's failure row.
 
 | Operation           | REST                                          | Contract                                                                                                                |
 | ------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
@@ -188,15 +205,21 @@ session, Hybrid Storyline, and saved-meld reads resolve through the same identit
 worktree URLs continue to resolve to the primary project. The hidden `project_group:` Activity facet
 uses this grouped identity, while `project_exact:` remains a raw exact-path filter.
 
-Stream counts resolve the project's session IDs before counting matching events. The paged
-feed keeps its chronological lookup so it can stop as soon as the page is full. SQLite runs
-one optional filter-count request at a time to leave connections available for capture and
-replay. Overlapping requests to `GET /api/events/facets` return `reason: "busy"` with null
-`total` and `fields`. The UI omits unavailable counts and continues to show the feed.
-SQLite cannot cancel a statement when the browser disconnects, so the feed and the counts also
-run under a read deadline (a SQLite progress handler): counts past `sba.stream.count-deadline`
-return `reason: "timeout"`, and a feed page past `sba.stream.feed-deadline` returns 503
-`read_timeout`. Either way the connection goes back to the pool.
+Stream counts resolve the project's session IDs before counting matching events. A feed page
+picks between its chronological lookup, which stops as soon as the page is full, and a
+session-first read, from a bounded estimate of both costs (`ProjectEventScan`). Capture has its
+own SQLite writer connection. On the reader pool SQLite runs one optional filter-count request
+and two feed pages at a time, so sessions, recall and replay keep a reader. Each takes its slot
+before its read-only transaction leases a reader, so a request waiting for a slot holds no
+connection. Overlapping requests
+to `GET /api/events/facets` return `reason: "busy"` with null `total` and `fields`. The UI omits
+unavailable counts and continues to show the feed. SQLite cannot cancel a statement when the
+browser disconnects, so the feed and the counts run under their own read deadline (a SQLite
+progress handler that replaces the two-second read-transaction budget): counts past
+`sba.stream.count-deadline` return `reason: "timeout"`, and a feed page past
+`sba.stream.feed-deadline` returns 503 `sqlite_read_timeout`. Either way the connection goes back
+to the pool. Query-free counts come from a snapshot at most 15 s old (served up to about 2 minutes
+while one background refresh runs) and carry a weak `ETag`, so an unchanged snapshot answers 304.
 
 Grouping never rewrites `agent_sessions.cwd`, raw events, or historical meld rows. Projects
 remain a continuity read model with their existing identity-curation controls.
@@ -216,6 +239,13 @@ remain a continuity read model with their existing identity-curation controls.
   Non-empty session summaries are stored in the memory embedding index for backfill and future
   retrieval, but no recall path surfaces them today; the full captured event corpus is not
   semantically indexed.
+  SQLite's portable ranker retains one immutable event-vector snapshot for the current model and
+  dimension pair. A committed insert, update, or deletion of an event embedding advances the
+  database revision. The next recall refreshes from a consistent SQLite read transaction.
+  Summary backfills leave the snapshot warm. PostgreSQL streams matching event vectors from SQL.
+  Explicit project and topic recall ranks event IDs across the entire eligible set. After fusion,
+  one bounded relational query rechecks project, time and replacement eligibility and loads the
+  returned page in rank order. Legacy topic scopes still match captured text and metadata.
   Recall item `score` is true cosine similarity or `null` when no query/vector score exists. A
   measured 0.61 relevance floor (live corpus, 2026-07-28) gates semantic-only additions;
   `sba.memory.recall.relevance-floor=0` disables it. Re-measure with the env-gated harness after
@@ -283,9 +313,12 @@ model or changing canonical bytes. Rebuild time grows with that corpus. A failed
 an incompatible existing native-table dimension) leaves portable canonical ranking available;
 queries for another model also use that path. Leaving the extension unconfigured remains the default.
 
-The FTS index is a rebuildable secondary inside canonical SQLite: insert/delete/update triggers on
-`agent_events` keep it consistent by construction, the chunked background backfill doubles as the
-rebuild job, and free-text search falls back to per-term LIKE whenever FTS is unavailable.
+SQLite maintains the rebuildable FTS index inside the canonical transaction. Inserts, deletes,
+and updates to indexed fields or the event rowid maintain the search postings. Updating only
+the derived human turn keeps the existing postings. Startup upgrades the update trigger
+atomically. Each backfill batch commits its current postings and progress together. A rebuild
+resets its target and postings in one transaction, so a restart can resume from the last
+committed checkpoint. Free-text search uses per-term LIKE while FTS is unavailable.
 The semantics differ: FTS5 matches token prefixes, while LIKE matches substrings; see
 [PostgreSQL behavior and limits](postgres-backend.md#behavior-and-limits). **Invariant: never `VACUUM` the live database without an FTS rebuild afterwards.**
 `agent_events` has a TEXT primary key, so its implicit rowids may be renumbered by VACUUM, silently

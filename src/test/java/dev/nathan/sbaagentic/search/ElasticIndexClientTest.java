@@ -1,6 +1,7 @@
 package dev.nathan.sbaagentic.search;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -17,10 +18,116 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
 class ElasticIndexClientTest {
+    @Test
+    void concurrentFirstCapturesShareOneProbeAndEachWriteIsAcknowledged() throws Exception {
+        var heads = new AtomicInteger();
+        var writes = new AtomicInteger();
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            if ("HEAD".equals(exchange.getRequestMethod())) {
+                heads.incrementAndGet();
+            } else {
+                writes.incrementAndGet();
+                readBody(exchange);
+            }
+            exchange.sendResponseHeaders(200, -1);
+            exchange.close();
+        });
+        server.start();
+        try (var threads = Executors.newFixedThreadPool(8)) {
+            var client = client(server, true);
+            var start = new CyclicBarrier(8);
+            Callable<Boolean> task = () -> {
+                start.await(5, TimeUnit.SECONDS);
+
+                return client.index(session(), event());
+            };
+            for (var write : threads.invokeAll(java.util.Collections.nCopies(8, task))) {
+                assertThat(write.get()).isTrue();
+            }
+            assertThat(heads.get()).isOne();
+            assertThat(writes.get()).isEqualTo(8);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void captureTimeoutLeavesTheExplicitSearchTimeoutAndRecoveryIntact() throws Exception {
+        var slowWrites = new java.util.concurrent.atomic.AtomicBoolean(true);
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        try (var remote = Executors.newVirtualThreadPerTaskExecutor()) {
+            server.setExecutor(remote);
+            server.createContext("/", exchange -> {
+                if ("HEAD".equals(exchange.getRequestMethod())) {
+                    exchange.sendResponseHeaders(200, -1);
+                    exchange.close();
+
+                    return;
+                }
+                readBody(exchange);
+                boolean search = exchange.getRequestURI().getPath().endsWith("/_search");
+                if (search || slowWrites.get()) {
+                    try {
+                        Thread.sleep(300);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+                respondJson(exchange, search ? "{\"hits\":{\"hits\":[{\"_id\":\"test\",\"_source\":{}}]}}" : "{}");
+            });
+            server.start();
+            var settings = new ElasticsearchProperties();
+            settings.setEnabled(true);
+            settings.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
+            settings.setTimeout(Duration.ofSeconds(2));
+            settings.setCaptureTimeout(Duration.ofMillis(80));
+            var client = new ElasticIndexClient(settings);
+            assertThat(client.index(session(), event())).isFalse();
+            assertThat(client.search("fixture", 1)).hasSize(1);
+            slowWrites.set(false);
+            assertThat(client.index(session(), event())).isTrue();
+            settings.setTimeout(Duration.ofMillis(40));
+            assertThat(settings.getCaptureTimeout()).isEqualTo(Duration.ofMillis(40));
+            assertThatThrownBy(() -> settings.setCaptureTimeout(Duration.ZERO))
+                    .isInstanceOf(IllegalArgumentException.class);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void failingIndexProbeDoesNotAttemptToCreateOrWriteTheIndex() throws Exception {
+        var methods = new CopyOnWriteArrayList<String>();
+        var status = new AtomicInteger();
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            methods.add(exchange.getRequestMethod());
+            exchange.sendResponseHeaders(status.get(), -1);
+            exchange.close();
+        });
+        server.start();
+        try {
+            for (int code : List.of(401, 403, 429, 500, 503)) {
+                status.set(code);
+                methods.clear();
+                assertThat(client(server, true).index(session(), event())).isFalse();
+                assertThat(methods).containsExactly("HEAD");
+            }
+        } finally {
+            server.stop(0);
+        }
+    }
 
     @Test
     void indexCreationUsesZeroReplicasForLocalSingleNodeDefault() throws Exception {
@@ -66,22 +173,22 @@ class ElasticIndexClientTest {
         server.createContext("/sba-agentic-events/_search", exchange -> {
             requestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             respondJson(exchange, """
-                    {
-                      "hits": {
-                        "hits": [
-                          {
-                            "_id": "event-1",
-                            "_score": 7.25,
-                            "_source": {
-                              "text": "elastic smoke test",
-                              "title": "Elastic smoke",
-                              "source": "manual"
-                            }
-                          }
-                        ]
+                {
+                  "hits": {
+                    "hits": [
+                      {
+                        "_id": "event-1",
+                        "_score": 7.25,
+                        "_source": {
+                          "text": "elastic smoke test",
+                          "title": "Elastic smoke",
+                          "source": "manual"
+                        }
                       }
-                    }
-                    """);
+                    ]
+                  }
+                }
+                """);
         });
         server.start();
         try {
@@ -116,21 +223,21 @@ class ElasticIndexClientTest {
     void fieldCapsParsesNameTypeSearchableAggregatable() throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/sba-agentic-events/_field_caps", exchange -> respondJson(exchange, """
-                        {
-                          "indices": ["sba-agentic-events"],
-                          "fields": {
-                            "source": {
-                              "keyword": { "type": "keyword", "searchable": true, "aggregatable": true }
-                            },
-                            "text": {
-                              "text": { "type": "text", "searchable": true, "aggregatable": false }
-                            },
-                            "_id": {
-                              "_id": { "type": "_id", "searchable": true, "aggregatable": false }
-                            }
-                          }
-                        }
-                        """));
+            {
+              "indices": ["sba-agentic-events"],
+              "fields": {
+                "source": {
+                  "keyword": { "type": "keyword", "searchable": true, "aggregatable": true }
+                },
+                "text": {
+                  "text": { "type": "text", "searchable": true, "aggregatable": false }
+                },
+                "_id": {
+                  "_id": { "type": "_id", "searchable": true, "aggregatable": false }
+                }
+              }
+            }
+            """));
         server.start();
         try {
             ElasticIndexClient client = client(server, true);
@@ -173,8 +280,8 @@ class ElasticIndexClientTest {
         server.createContext("/sba-agentic-events/_terms_enum", exchange -> {
             requestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             respondJson(exchange, """
-                    {"terms":["kibana"],"complete":true}
-                    """);
+                {"terms":["kibana"],"complete":true}
+                """);
         });
         server.start();
         try {
@@ -205,8 +312,8 @@ class ElasticIndexClientTest {
         server.createContext("/sba-agentic-events/_terms_enum", exchange -> {
             called.set(true);
             respondJson(exchange, """
-                    {"terms":["should-not-be-returned"],"complete":true}
-                    """);
+                {"terms":["should-not-be-returned"],"complete":true}
+                """);
         });
         server.start();
         try {
@@ -231,8 +338,8 @@ class ElasticIndexClientTest {
         server.createContext("/sba-agentic-events/_terms_enum", exchange -> {
             called.set(true);
             respondJson(exchange, """
-                    {"terms":["unreachable"],"complete":true}
-                    """);
+                {"terms":["unreachable"],"complete":true}
+                """);
         });
         server.start();
         try {
@@ -252,9 +359,9 @@ class ElasticIndexClientTest {
         server.createContext("/sba-agentic-events/_search", exchange -> {
             body.set(readBody(exchange));
             respondJson(exchange, """
-                    {"hits":{"hits":[{"_id":"event-1","_source":{"sessionId":"session-1","source":"manual"},
-                    "highlight":{"text":["bounded excerpt"]}}]}}
-                    """);
+                {"hits":{"hits":[{"_id":"event-1","_source":{"sessionId":"session-1","source":"manual"},
+                "highlight":{"text":["bounded excerpt"]}}]}}
+                """);
         });
         server.start();
         ElasticIndexClient client = client(server, true);
@@ -320,7 +427,6 @@ class ElasticIndexClientTest {
     }
 
     private static Map<String, Object> capFor(List<Map<String, Object>> caps, String name) {
-
         return caps.stream()
                 .filter(cap -> name.equals(cap.get("name")))
                 .findFirst()
@@ -344,7 +450,6 @@ class ElasticIndexClientTest {
     }
 
     private static AgentEvent event() {
-
         return new AgentEvent(
                 "event-1",
                 "session-1",
@@ -362,7 +467,6 @@ class ElasticIndexClientTest {
     }
 
     private static String readBody(HttpExchange exchange) throws IOException {
-
         return new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
     }
 

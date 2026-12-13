@@ -25,9 +25,18 @@ export type DetailBlock =
       exitCode: number | null;
       wallTime: string | null;
     }
-  | { kind: "plan"; explanation: string | null; steps: PlanStep[] }
+  | {
+      kind: "fileSearch";
+      summary: string;
+      preview: string;
+      clipped: boolean;
+      notes: string[];
+      input: string;
+      output: string;
+    }
+  | { kind: "plan"; explanation: string | null; steps: PlanStep[]; total: number; input: string }
   | { kind: "code"; lang: string | null; text: string; file: FileRef | null; label: string }
-  | { kind: "markdown"; text: string }
+  | { kind: "markdown"; text: string; label: string }
   | { kind: "json"; value: unknown; label: string }
   | { kind: "text"; text: string; label: string }
   | {

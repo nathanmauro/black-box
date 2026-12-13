@@ -24,6 +24,7 @@ public class SpaForwardingController {
                 "/projects/**",
                 "/graph",
                 "/ideas",
+                "/board",
                 "/broadcasts",
                 "/companion"
             })

@@ -1,12 +1,14 @@
 package dev.nathan.sbaagentic.summary;
 
 import java.time.Duration;
+import java.util.Locale;
+import java.util.Set;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties(prefix = "sba.summary")
 public class SummaryProperties {
 
-    private String backend = "external";
+    private String backend = "none";
     private String externalCommand = "scripts/summarize-with-codex.sh";
     private Duration timeout = Duration.ofMinutes(10);
 
@@ -16,7 +18,11 @@ public class SummaryProperties {
     }
 
     public void setBackend(String backend) {
-        this.backend = backend;
+        String selected = backend == null ? "" : backend.strip().toLowerCase(Locale.ROOT);
+        if (!Set.of("none", "local", "external").contains(selected)) {
+            throw new IllegalArgumentException("Summary backend must be none, local, or external");
+        }
+        this.backend = selected;
     }
 
     public String getExternalCommand() {

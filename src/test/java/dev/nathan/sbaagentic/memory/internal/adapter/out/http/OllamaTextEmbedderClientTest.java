@@ -38,11 +38,11 @@ class OllamaTextEmbedderClientTest {
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(headerDoesNotExist("X-Blackbox-Recall-Id"))
                 .andExpect(content().json("""
-                        {"model":"nomic-embed-text","prompt":"search_query: why do tests deadlock"}
-                        """))
+                    {"model":"nomic-embed-text","prompt":"search_query: why do tests deadlock"}
+                    """))
                 .andRespond(withSuccess("""
-                        {"embedding":[0.25,0.5,0.75]}
-                        """, APPLICATION_JSON));
+                    {"embedding":[0.25,0.5,0.75]}
+                    """, APPLICATION_JSON));
 
         assertThat(client.embedQuery("why do tests deadlock").values()).containsExactly(0.25f, 0.5f, 0.75f);
         assertThat(client.model()).isEqualTo("nomic-embed-text");
@@ -58,11 +58,11 @@ class OllamaTextEmbedderClientTest {
         server.expect(requestTo("http://embedding.test/api/embeddings"))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(content().json("""
-                        {"model":"nomic-embed-text","prompt":"search_document: semantic recall"}
-                        """))
+                    {"model":"nomic-embed-text","prompt":"search_document: semantic recall"}
+                    """))
                 .andRespond(withSuccess("""
-                        {"embeddings":[[1.0,0.0,-1.0]]}
-                        """, APPLICATION_JSON));
+                    {"embeddings":[[1.0,0.0,-1.0]]}
+                    """, APPLICATION_JSON));
 
         assertThat(client.embedDocument("semantic recall").values()).containsExactly(1.0f, 0.0f, -1.0f);
         server.verify();
@@ -78,11 +78,11 @@ class OllamaTextEmbedderClientTest {
         server.expect(requestTo("http://embedding.test/api/embeddings"))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(content().json("""
-                        {"model":"nomic-embed-text","prompt":"raw query"}
-                        """))
+                    {"model":"nomic-embed-text","prompt":"raw query"}
+                    """))
                 .andRespond(withSuccess("""
-                        {"embedding":[1.0,0.0,0.0]}
-                        """, APPLICATION_JSON));
+                    {"embedding":[1.0,0.0,0.0]}
+                    """, APPLICATION_JSON));
 
         assertThat(client.embedQuery("raw query").values()).containsExactly(1.0f, 0.0f, 0.0f);
         server.verify();
@@ -106,8 +106,8 @@ class OllamaTextEmbedderClientTest {
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         OllamaTextEmbedderClient client = new OllamaTextEmbedderClient(properties(), builder.build());
         server.expect(requestTo("http://embedding.test/api/embeddings")).andRespond(withSuccess("""
-                        {"embedding":[1.0,2.0]}
-                        """, APPLICATION_JSON));
+            {"embedding":[1.0,2.0]}
+            """, APPLICATION_JSON));
 
         assertThatThrownBy(() -> client.embedQuery("too short"))
                 .isInstanceOf(TextEmbeddingUnavailable.class)
@@ -138,7 +138,24 @@ class OllamaTextEmbedderClientTest {
         assertThat(client.available()).isFalse();
         assertThatThrownBy(() -> client.embedDocument("text"))
                 .isInstanceOf(TextEmbeddingUnavailable.class)
-                .hasMessageContaining("timed out");
+                .hasMessageContaining("Embedding provider request failed")
+                .hasNoCause();
+    }
+
+    @Test
+    void upstreamFailureExposesOnlyTheHttpStatus() {
+        RestClient.Builder builder = RestClient.builder().baseUrl("http://embedding.test");
+        var server = MockRestServiceServer.bindTo(builder).build();
+        var client = new OllamaTextEmbedderClient(properties(), builder.build());
+        server.expect(requestTo("http://embedding.test/api/embeddings"))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE)
+                        .contentType(APPLICATION_JSON)
+                        .body("{\"error\":\"fixture-private-provider-body\"}"));
+        assertThatThrownBy(() -> client.embedDocument("fixture"))
+                .isInstanceOf(TextEmbeddingUnavailable.class)
+                .hasMessage("Embedding provider returned HTTP 503")
+                .hasNoCause();
+        server.verify();
     }
 
     @Test

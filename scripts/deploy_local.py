@@ -17,6 +17,7 @@ import tempfile
 import time
 from urllib.parse import urlsplit
 import xml.etree.ElementTree as ET
+from xml.parsers.expat import ExpatError
 import zipfile
 
 
@@ -93,7 +94,14 @@ class Deployment:
         selected_label = label_override or 'com.nathan.sba-agentic'
         self.plist = canonical(os.environ.get('SBA_LAUNCHD_PLIST', str(Path.home() / 'Library/LaunchAgents' / (selected_label+'.plist'))), 'plist')
         self.plist_bytes = self.plist.read_bytes()
-        definition = plistlib.loads(self.plist_bytes)
+        # Earlier service templates began with an XML comment, which plistlib cannot autodetect.
+        fmt = plistlib.FMT_XML if self.plist_bytes.lstrip().startswith(b'<!--') else None
+        try:
+            definition = plistlib.loads(self.plist_bytes, fmt=fmt)
+        except (plistlib.InvalidFileException, ExpatError) as error:
+            raise DeployError('The installed launchd plist could not be parsed') from error
+        if not isinstance(definition, dict):
+            raise DeployError('The installed launchd plist must contain a dictionary')
         self.label = definition.get('Label', '')
         if not re.fullmatch(r'[A-Za-z0-9_.-]+', self.label) or (label_override and label_override != self.label):
             raise DeployError('The label override must agree with the installed plist')

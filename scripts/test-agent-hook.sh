@@ -125,6 +125,12 @@ jq -e '.toolOutput == {result:{stdout:"partial"},error:" failed "} and .text == 
        (.metadata.hookExtras | has("result") or has("error") or has("tool_output") | not)' \
     "$CAPTURE" >/dev/null
 
+assert_event "Failed command with only an error" \
+    '{"hook_event_name":"PostToolUseFailure","tool_name":"Bash","error":"fixture failed","tool_use_id":"f1"}' \
+    "tool" "PostToolUseFailure"
+jq -e '.toolOutput == {error:"fixture failed"} and .text == null and .metadata.tool_use_id == "f1" and
+       (.metadata.hookExtras | has("error") | not)' "$CAPTURE" >/dev/null
+
 assert_event "Distinct status, timing and replay provenance" \
     '{"hook_event_name":"PostToolUse","tool_response":false,"message":"complete","duration_ms":0,"prompt_id":"p","tool_use_id":"t","cockpit_capture":{"clipped":true},"futureField":42}' \
     "tool" "PostToolUse"
@@ -132,6 +138,20 @@ jq -e '.toolOutput == false and .text == "complete" and .metadata.duration_ms ==
        .metadata.prompt_id == "p" and .metadata.tool_use_id == "t" and
        .metadata.cockpit_capture.clipped and .metadata.hookExtras.futureField == 42' \
     "$CAPTURE" >/dev/null
+
+# The common no-message projection must respect jq alias precedence and Bash text handling.
+assert_event "Explicit empty tool prompt takes precedence" \
+    '{"hook_event_name":"PostToolUse","prompt":"","message":"alternate","tool_output":false}' \
+    "tool" "PostToolUse"
+jq -e '.text == null and .toolOutput == false and .metadata.hookExtras.message == "alternate"' "$CAPTURE" >/dev/null
+assert_event "Separate multiline tool message" \
+    '{"hook_event_name":"Post Tool_use-Failure","prompt":false,"message":" left\nright \n\n","tool_output":false}' \
+    "tool" "Post Tool_use-Failure"
+jq -e '.text == " left\nright " and .toolOutput == false' "$CAPTURE" >/dev/null
+assert_event "Structured separate tool message" \
+    '{"hook_event_name":"PostToolUse","message":{"nested":[false,0,"é"]},"tool_output":{"ok":true}}' \
+    "tool" "PostToolUse"
+jq -e '(.text | fromjson) == {nested:[false,0,"é"]} and .toolOutput == {ok:true}' "$CAPTURE" >/dev/null
 
 assert_subagent_event() {
     local label="$1"

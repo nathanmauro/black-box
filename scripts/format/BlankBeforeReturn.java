@@ -41,7 +41,6 @@ class BlankBeforeReturn {
         var input = new SimpleJavaFileObject(URI.create("string:///FormattingInput.java"), JavaFileObject.Kind.SOURCE) {
             @Override
             public CharSequence getCharContent(boolean ignoreEncodingErrors) {
-
                 return source;
             }
         };
@@ -63,13 +62,22 @@ class BlankBeforeReturn {
                         Boundary boundary = boundary(parent, node, unit, positions, source);
                         int anchor = leadingComments(source, boundary, start);
                         int line = lineStart(source, anchor);
-                        if (source.substring(line, anchor).isBlank()) {
+                        if (boundary.header()) {
+                            // Keep a control header and its first statement together.
+                            String trivia = source.substring(boundary.start(), anchor);
+                            if (!trivia.contains("/*") && !trivia.contains("//")) {
+                                int firstBlank = line;
+                                while (firstBlank > boundary.start() && previousLineIsBlank(source, firstBlank)) {
+                                    firstBlank = lineStart(source, firstBlank - 1);
+                                }
+                                if (firstBlank < line) edits.add(new Edit(firstBlank, line, ""));
+                            }
+                        } else if (source.substring(line, anchor).isBlank()) {
                             if (line > 0 && !previousLineIsBlank(source, line)) {
                                 edits.add(new Edit(line, line, newline(source)));
                             }
                         } else {
-                            // Palantir keeps simple unbraced `if (...) return ...` on one line.
-                            // Split only at the AST-verified body/trivia boundary, never in a token.
+                            // Separate an inline return only after a previous statement.
                             int whitespace = anchor;
                             while (whitespace > line && Character.isWhitespace(source.charAt(whitespace - 1))) {
                                 whitespace--;
@@ -206,12 +214,10 @@ class BlankBeforeReturn {
     }
 
     private static String newline(String source) {
-
         return source.contains("\r\n") ? "\r\n" : "\n";
     }
 
     private static int lineStart(String source, int position) {
-
         return source.lastIndexOf('\n', position - 1) + 1;
     }
 

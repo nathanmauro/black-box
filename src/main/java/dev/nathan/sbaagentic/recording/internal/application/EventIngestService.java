@@ -105,6 +105,7 @@ public class EventIngestService implements EventRecorder {
     @Override
     public IdempotentIngestResponse ingestIdempotent(IdempotentEventIngestRequest request) {
         CaptureIdentity identity = CaptureIdentity.from(request);
+        redactionService.requireSafeCaptureIdentifiers(request.captureId(), identity.captureId());
         EventIngestRequest normalized = normalize(request.event());
         Instant observedAt = normalized.observedAt() == null ? Instant.now() : normalized.observedAt();
         TitleCandidate title = titleFor(normalized);
@@ -146,13 +147,23 @@ public class EventIngestService implements EventRecorder {
     }
 
     private EventIngestRequest normalize(EventIngestRequest request) {
+        String source = request.source().trim().toLowerCase(Locale.ROOT);
+        redactionService.requireSafeCaptureIdentifiers(
+                request.source(),
+                source,
+                request.clientSessionId(),
+                request.turnId(),
+                request.eventType(),
+                request.role(),
+                request.cwd(),
+                request.toolName());
         String text = truncate(blankToNull(redactionService.redact(request.text())));
         String eventType = request.eventType().trim();
         String role = normalizeRole(request.role(), eventType, text);
         Map<String, Object> metadata = redactMetadata(request.metadata());
 
         return new EventIngestRequest(
-                request.source().trim().toLowerCase(Locale.ROOT),
+                source,
                 request.clientSessionId().trim(),
                 blankToNull(request.turnId()),
                 eventType,
@@ -176,7 +187,7 @@ public class EventIngestService implements EventRecorder {
         return switch (normalizeEventType(eventType)) {
             case "userpromptsubmit", "beforesubmitprompt" -> "user";
             case "stop", "assistantmessage" -> text == null ? normalizedRole : "assistant";
-            case "pretooluse", "posttooluse" -> "tool";
+            case "pretooluse", "posttooluse", "posttoolusefailure" -> "tool";
             default -> normalizedRole;
         };
     }

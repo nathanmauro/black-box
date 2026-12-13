@@ -55,6 +55,7 @@ import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 @EnabledIfEnvironmentVariable(named = "SBA_POSTGRES_TEST_URL", matches = "jdbc:postgresql:.+")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class PostgresBackendContractTest {
+    private static final String STORAGE_CANARY = "fixturepgcanaryv27w35m82";
     private final String schema = "bb_contract_" + UUID.randomUUID().toString().replace("-", "");
     private final String repo = "/postgres-contract/" + UUID.randomUUID();
     private final TestRestTemplate http = new TestRestTemplate();
@@ -73,8 +74,23 @@ class PostgresBackendContractTest {
         startApp();
     }
 
-    private Connection connection() throws Exception {
+    @Test
+    void projectTimelineCursorsPreserveMixedSourcesAcrossInserts() {
+        new dev.nathan.sbaagentic.project.ProjectTimelinePagingContract(
+                        http, base, app.getBean(org.springframework.jdbc.core.JdbcTemplate.class))
+                .mixedPages(app.getBean(dev.nathan.sbaagentic.project.ProjectOperations.class));
+    }
 
+    @Test
+    void doctorReadsPostgresSizeAndNeverCreditsSqliteBackupManifests() {
+        JsonNode report = http.getForObject(base + "/api/diagnostics/doctor", JsonNode.class);
+        assertThat(report.at("/checks/backupAge/status").asText()).isEqualTo("unknown");
+        assertThat(report.at("/checks/backupAge/detail").asText()).contains("PostgreSQL");
+        assertThat(report.at("/checks/databaseGrowth/samples").asLong()).isEqualTo(1);
+        assertThat(report.at("/checks/linkSilence/detail").asText()).doesNotContain("access");
+    }
+
+    private Connection connection() throws Exception {
         return DriverManager.getConnection(
                 System.getenv("SBA_POSTGRES_TEST_URL"),
                 System.getenv().getOrDefault("SBA_POSTGRES_TEST_USERNAME", "blackbox_test"),
@@ -95,6 +111,7 @@ class PostgresBackendContractTest {
                         "--server.address=127.0.0.1",
                         "--server.port=0",
                         "--sba.editor.enabled=false",
+                        "--fixture.audit-secret=" + STORAGE_CANARY,
                         "--sba.local-ai.enabled=false",
                         "--sba.summary.backend=local",
                         "--sba.elasticsearch.enabled=false",
@@ -112,6 +129,99 @@ class PostgresBackendContractTest {
         try (Connection connection = connection()) {
             connection.createStatement().execute("DROP SCHEMA " + schema + " CASCADE");
         }
+    }
+
+    @Test
+    void statusCountsCommittedSessionsAndTheirFirstEventsTogether() throws Exception {
+        String run = UUID.randomUUID().toString();
+        var initial = http.getForObject(base + "/api/status", JsonNode.class).path("storage");
+        long sessions = initial.path("sessions").asLong();
+        long events = initial.path("events").asLong();
+        var start = new CyclicBarrier(2);
+        int captures = 96;
+        int inconsistent = 0;
+        try (var workers = Executors.newSingleThreadExecutor()) {
+            var writer = workers.submit(() -> {
+                start.await(10, TimeUnit.SECONDS);
+                for (int i = 0; i < captures; i++) {
+                    post(
+                            "/api/events",
+                            Map.of(
+                                    "source",
+                                    "manual",
+                                    "clientSessionId",
+                                    run + i,
+                                    "eventType",
+                                    "Observation",
+                                    "text",
+                                    "Paired count fixture"));
+                }
+
+                return null;
+            });
+            start.await(10, TimeUnit.SECONDS);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+            do {
+                var snapshot =
+                        http.getForObject(base + "/api/status", JsonNode.class).path("storage");
+                if (snapshot.path("sessions").asLong() - sessions
+                        != snapshot.path("events").asLong() - events) {
+                    inconsistent++;
+                }
+            } while (!writer.isDone() && System.nanoTime() < deadline);
+            writer.get(30, TimeUnit.SECONDS);
+        }
+        var last = http.getForObject(base + "/api/status", JsonNode.class).path("storage");
+        assertThat(last.path("sessions").asLong() - sessions).isEqualTo(captures);
+        assertThat(last.path("events").asLong() - events).isEqualTo(captures);
+        assertThat(inconsistent)
+                .as("mixed snapshots during paired session and event commits")
+                .isZero();
+    }
+
+    @Test
+    void reviewsTheObservedBroadcastWithoutLosingItsAgentAuthorship() {
+        var body = Map.of(
+                "repo",
+                "/fixtures/broadcast-review",
+                "key",
+                "postgres-review",
+                "kind",
+                "tentacle",
+                "source",
+                "codex",
+                "message",
+                "Check index freshness.");
+        JsonNode set = post("/api/broadcasts", body);
+        JsonNode refreshed = post("/api/broadcasts", body);
+        assertThat(refreshed.path("id")).isEqualTo(set.path("id"));
+        String path = "/api/broadcasts/" + set.path("id").asText() + "/review";
+        var stale = http.postForEntity(
+                base + path,
+                Map.of(
+                        "action",
+                        "resolve",
+                        "expectedUpdatedAt",
+                        set.path("updatedAt").asText()),
+                JsonNode.class);
+        assertThat(stale.getStatusCode().value()).isEqualTo(409);
+
+        JsonNode renewed = post(
+                path,
+                Map.of(
+                        "action",
+                        "renew",
+                        "expectedUpdatedAt",
+                        refreshed.path("updatedAt").asText()));
+        assertThat(renewed.path("source").asText()).isEqualTo("codex");
+        JsonNode resolved = post(
+                path,
+                Map.of(
+                        "action",
+                        "resolve",
+                        "expectedUpdatedAt",
+                        renewed.path("updatedAt").asText()));
+        assertThat(resolved.path("clearReason").asText()).isEqualTo("resolved");
     }
 
     @Test
@@ -170,6 +280,29 @@ class PostgresBackendContractTest {
     }
 
     @Test
+    void exactEventExcerptSelectsOnlyTheRequestedUnicodePrefix() {
+        var capture = post(
+                "/api/events",
+                Map.of(
+                        "source",
+                        "cli",
+                        "clientSessionId",
+                        "excerpt-pg",
+                        "eventType",
+                        "Observation",
+                        "text",
+                        "a🧪bc",
+                        "metadata",
+                        Map.of("debug", "excluded")));
+        String id = capture.path("eventId").asText();
+        var excerpts = app.getBean(RecordingCatalog.class).eventTextExcerpts(List.of(id, "missing"), 2);
+        assertThat(excerpts).containsOnlyKeys(id);
+        assertThat(excerpts.get(id).text()).isEqualTo("a🧪");
+        assertThat(excerpts.get(id).sessionId())
+                .isEqualTo(capture.path("sessionId").asText());
+    }
+
+    @Test
     void preciseWindowsAndLegacySearchUseCanonicalChronology() {
         new CanonicalTimeHttpContract(http, base)
                 .exactWindowsAndOrdering(app.getBean(Clock.class).getZone());
@@ -220,6 +353,11 @@ class PostgresBackendContractTest {
                         .getStatusCode()
                         .value())
                 .isEqualTo(400);
+    }
+
+    @Test
+    void explicitRecallLoadsOnlyItsFusedPage() {
+        dev.nathan.sbaagentic.memory.internal.application.ExplicitRecallProjectionContract.verify(app, "postgres");
     }
 
     @Test
@@ -432,6 +570,54 @@ class PostgresBackendContractTest {
                 .doesNotContainKeys("foreign_keys", "busy_timeout", "enable_load_extension");
         assertThat(app.getBeansOfType(SqliteVecVectorStore.class)).isEmpty();
         assertThat(app.getBean(MemoryVectorStore.class)).isInstanceOf(BruteForceVectorStore.class);
+    }
+
+    @Test
+    void configuredCanaryIsAbsentFromEveryTableAfterCapture() {
+        String client = "canary-" + UUID.randomUUID();
+        Map<String, Object> event = new java.util.LinkedHashMap<>(Map.of(
+                "source",
+                "fixture",
+                "clientSessionId",
+                client,
+                "eventType",
+                "UserPromptSubmit",
+                "cwd",
+                repo,
+                "text",
+                "pgfixturecontrol " + STORAGE_CANARY,
+                "toolInput",
+                Map.of("note", STORAGE_CANARY),
+                "toolOutput",
+                List.of(STORAGE_CANARY),
+                "metadata",
+                Map.of("rawHook", Map.of("output", STORAGE_CANARY))));
+        JsonNode stored = post(
+                "/api/events/idempotent", Map.of("captureId", UUID.randomUUID().toString(), "event", event));
+        assertThat(jdbc.queryForObject(
+                        "SELECT text FROM agent_events WHERE id=?",
+                        String.class,
+                        stored.path("eventId").asText()))
+                .isEqualTo("pgfixturecontrol [REDACTED]");
+        event.put("turnId", STORAGE_CANARY);
+        assertThat(http.postForEntity(base + "/api/events", event, String.class)
+                        .getStatusCode()
+                        .value())
+                .isEqualTo(400);
+
+        for (String table : jdbc.queryForList("""
+            SELECT table_name FROM information_schema.tables
+             WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'
+            """, String.class)) {
+            String identifier = "\"" + table.replace("\"", "\"\"") + "\"";
+            assertThat(jdbc.queryForObject(
+                            "SELECT EXISTS (SELECT 1 FROM " + identifier
+                                    + " AS t WHERE strpos(to_jsonb(t)::text, ?) > 0)",
+                            Boolean.class,
+                            STORAGE_CANARY))
+                    .as("table containing the synthetic canary: %s", table)
+                    .isFalse();
+        }
     }
 
     @Test

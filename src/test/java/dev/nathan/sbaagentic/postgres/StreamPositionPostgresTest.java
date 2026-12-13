@@ -62,10 +62,10 @@ class StreamPositionPostgresTest {
                 ds.setConnectionProperties(isolated);
                 new ResourceDatabasePopulator(new ClassPathResource("schema-postgres.sql")).execute(ds);
                 var jdbc = new JdbcTemplate(ds);
-                var store = new RecordingSqlStore(jdbc, new ObjectMapper(), Clock.systemUTC(), null, "postgres");
-                store.ensureSchema();
                 var tx = new TransactionTemplate(new DataSourceTransactionManager(ds));
-                var replay = new StreamReplayRepository(jdbc);
+                var store = new RecordingSqlStore(jdbc, new ObjectMapper(), Clock.systemUTC(), null, "postgres", tx);
+                store.ensureSchema();
+                var replay = new StreamReplayRepository(jdbc, "postgres");
                 String empty = replay.start(null, null).cursor();
                 var allocated = new CountDownLatch(1);
                 var release = new CountDownLatch(1);
@@ -120,8 +120,8 @@ class StreamPositionPostgresTest {
                     assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM agent_sessions", Long.class))
                             .isEqualTo(rollback ? 1 : 2);
                     String cursor = replay.start(null, null).cursor();
-                    StreamPositionStore.initialize(jdbc);
-                    assertThat(new StreamReplayRepository(jdbc)
+                    StreamPositionStore.initialize(jdbc, tx);
+                    assertThat(new StreamReplayRepository(jdbc, "postgres")
                                     .start(cursor, null)
                                     .reset())
                             .isFalse();

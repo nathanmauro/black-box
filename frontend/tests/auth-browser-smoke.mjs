@@ -28,7 +28,7 @@ const runtimeEnvironment = Object.fromEntries(
     process.env[key] === undefined ? [] : [[key, process.env[key]]],
   ),
 );
-const server = spawn("java", ["-jar", path.join(root, "target/sba-agentic-0.2.0.jar")], {
+const server = spawn("java", ["-jar", path.join(root, "target/black-box-0.3.0.jar")], {
   cwd: fixture,
   stdio: ["ignore", serverLog.fd, serverLog.fd],
   env: {

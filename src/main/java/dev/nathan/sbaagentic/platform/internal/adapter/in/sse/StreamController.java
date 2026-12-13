@@ -1,6 +1,6 @@
 package dev.nathan.sbaagentic.platform.internal.adapter.in.sse;
 
-import dev.nathan.sbaagentic.platform.internal.adapter.out.sqlite.StreamReplayRepository;
+import dev.nathan.sbaagentic.platform.internal.application.port.StreamReplay;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import java.time.Clock;
@@ -27,18 +27,15 @@ public class StreamController {
 
     private final EventBroadcaster broadcaster;
     private final Clock clock;
-    private final StreamReplayRepository replayRepository;
+    private final StreamReplay replay;
     private final StreamPayloadFactory payloadFactory;
 
     @Autowired
     public StreamController(
-            EventBroadcaster broadcaster,
-            Clock clock,
-            StreamReplayRepository replayRepository,
-            StreamPayloadFactory payloadFactory) {
+            EventBroadcaster broadcaster, Clock clock, StreamReplay replay, StreamPayloadFactory payloadFactory) {
         this.broadcaster = broadcaster;
         this.clock = clock;
-        this.replayRepository = replayRepository;
+        this.replay = replay;
         this.payloadFactory = payloadFactory;
     }
 
@@ -58,9 +55,7 @@ public class StreamController {
         // Logout can race between filter authentication and controller invocation. A missing
         // cookie session must not turn that authenticated request into unlimited local access.
         BooleanSupplier authorized = () -> (!requiresSession || session != null) && sessionStillActive(session);
-        if (replayRepository == null)
-
-            return broadcaster.register(authorized);
+        if (replay == null) return broadcaster.register(authorized);
 
         Instant filter = null;
         if (since != null && !since.isBlank()) {
@@ -72,38 +67,33 @@ public class StreamController {
             }
         }
         Instant sinceFilter = filter;
-        var start = replayRepository.start(lastEventId, sinceFilter);
+        var start = replay.start(lastEventId, sinceFilter);
 
-        return broadcaster.register(authorized, start.cursor(), start.reset(), cursor -> {
-            var page = replayRepository.page(cursor, sinceFilter, EventBroadcaster.REPLAY_LIMIT);
+        return broadcaster.register(
+                authorized,
+                start.cursor(),
+                start.reset(),
+                cursor -> {
+                    var page = replay.page(cursor, sinceFilter, EventBroadcaster.REPLAY_LIMIT);
 
-            return new EventBroadcaster.Page(
-                    page.entries().stream()
-                            .map(entry -> new EventBroadcaster.Frame(
-                                    entry.cursor(),
-                                    entry.event() == null ? null : payloadFactory.eventAppended(entry.event())))
-                            .toList(),
-                    page.more(),
-                    page.resetCursor());
-        });
+                    return new EventBroadcaster.Page(
+                            payloadFactory.replayFrames(page.entries()), page.more(), page.resetCursor());
+                },
+                StreamOutputFilter.transport(request));
     }
 
     SseEmitter stream(HttpServletRequest request) {
-
         return stream(request, null, null);
     }
 
     private boolean sessionStillActive(HttpSession session) {
-        if (session == null)
-
-            return true; // local access or authenticated stateless Bearer
+        if (session == null) return true; // local access or authenticated stateless Bearer
 
         try {
             int idleSeconds = session.getMaxInactiveInterval();
 
             return idleSeconds <= 0 || clock.millis() - session.getLastAccessedTime() < idleSeconds * 1000L;
         } catch (IllegalStateException invalidated) {
-
             return false; // logout or container expiry
         }
     }

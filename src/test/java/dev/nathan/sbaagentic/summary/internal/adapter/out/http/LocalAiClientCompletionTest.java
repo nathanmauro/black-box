@@ -14,6 +14,9 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,6 +27,7 @@ import org.springframework.web.client.RestClientException;
 class LocalAiClientCompletionTest {
 
     private final List<String> bodies = new CopyOnWriteArrayList<>();
+    private final AtomicInteger status = new AtomicInteger(200);
     private final AtomicReference<String> reply = new AtomicReference<>();
     private HttpServer server;
     private SummaryModelProperties properties;
@@ -32,6 +36,7 @@ class LocalAiClientCompletionTest {
     void start() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/v1/chat/completions", this::respond);
+        server.createContext("/v1/models", this::respond);
         server.start();
         properties = new SummaryModelProperties();
         properties.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
@@ -41,6 +46,75 @@ class LocalAiClientCompletionTest {
     @AfterEach
     void stop() {
         server.stop(0);
+    }
+
+    @Test
+    void statusHasAShorterDeadlineThanARequestedCompletion() throws Exception {
+        var release = new CountDownLatch(1);
+        server.removeContext("/v1/models");
+        server.createContext("/v1/models", exchange -> {
+            try (exchange) {
+                try {
+                    release.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+                exchange.sendResponseHeaders(200, -1);
+            }
+        });
+        properties.setTimeout(Duration.ofSeconds(3));
+        var client = new LocalAiClient(properties);
+        long start = System.nanoTime();
+        try {
+            assertThat(client.health().available()).isFalse();
+            assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(2));
+        } finally {
+            release.countDown();
+        }
+        reply.set("{\"choices\":[{\"message\":{\"content\":\"ordinary answer\"}}]}");
+        assertThat(client.complete("system", "question", 12)).isEqualTo("ordinary answer");
+    }
+
+    @Test
+    void providerErrorsExposeOnlyAnHttpStatusInHealthFallbacksAndCompletions() {
+        String marker = "synthetic-provider-body-733";
+        reply.set("{\"error\":\"" + marker + "\"}");
+        status.set(503);
+        var client = new LocalAiClient(properties);
+
+        assertThat(client.health().detail()).contains("503").doesNotContain(marker);
+        assertThat(client.summarize("ordinary session notes"))
+                .contains("ordinary session notes", "503")
+                .doesNotContain(marker);
+        assertThatThrownBy(() -> client.complete("system", "ordinary prompt", 10))
+                .isInstanceOf(RestClientException.class)
+                .hasMessageContaining("503")
+                .hasMessageNotContaining(marker)
+                .hasNoCause();
+        assertThatThrownBy(() -> client.completeWithMetadata("system", "ordinary prompt", 10))
+                .isInstanceOf(RestClientException.class)
+                .hasMessageContaining("503")
+                .hasMessageNotContaining(marker)
+                .hasNoCause();
+    }
+
+    @Test
+    void transportErrorsKeepTheConfiguredRequestUrlPrivate() {
+        String marker = "synthetic-provider-route-733";
+        // The server's ephemeral port was allocated to this test. Closing it forces the
+        // transport error to include the configured URL in Spring's original exception.
+        server.stop(0);
+        properties.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/" + marker);
+        var client = new LocalAiClient(properties);
+
+        assertThat(client.health().detail()).doesNotContain(marker);
+        assertThat(client.summarize("ordinary notes"))
+                .contains("ordinary notes")
+                .doesNotContain(marker);
+        assertThatThrownBy(() -> client.complete("system", "ordinary prompt", 10))
+                .isInstanceOf(RestClientException.class)
+                .hasMessageNotContaining(marker)
+                .hasNoCause();
     }
 
     @Test
@@ -121,7 +195,7 @@ class LocalAiClientCompletionTest {
         sink.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
         byte[] body = reply.get().getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().add("Content-Type", "application/json");
-        exchange.sendResponseHeaders(200, body.length);
+        exchange.sendResponseHeaders(status.get(), body.length);
         exchange.getResponseBody().write(body);
         exchange.close();
     }

@@ -21,10 +21,33 @@ claude mcp list
 ```
 
 Restart the client if the tools do not appear. Existing client setups registered under the
-historical `sba-agentic` alias keep working without changes. You can also preview or apply MCP
-commands, hooks, and the bundled skill via `./scripts/blackbox init` (`--apply` to write).
+historical `sba-agentic` alias keep working. The source wrapper `./scripts/blackbox init` prints
+the registration commands for your endpoint and previews hook and skill files.
+
+In a current source build, `java -jar <jar> init --dry-run` prints its JSON plan without opening
+a database or contacting a provider. The MCP registration commands in the report are for you to run.
+For the Claude and Codex hook targets, pass `--repo-root=/path/to/black-box` to locate the checkout's
+`scripts/hooks/`. That checkout is also the destination for the project skill. A standalone JAR
+without these scripts reports `skipped_missing_hooks` and leaves the affected client configs alone.
+Use `--apply` to write available targets.
 
 ### Memory tools
+
+The default server advertises all 16 tools below. To give clients a smaller discovery
+response, set `SBA_MCP_COMPACT_CATALOG=true` on the Black Box server and reconnect clients
+after the server starts. Every client of that process sees the following nine tools.
+
+- `captureDecision`, `captureHandoff`, `captureObservation`
+- `setBroadcast`, `clearBroadcast`, `listBroadcasts`
+- `recallContext` (including exact-ID fetch), `recentSessions`, `searchContext`
+
+Calls to omitted MCP names return an unknown-tool error. Existing HTTP routes continue to
+serve their respective captures and queries, including `POST /api/ideas`.
+
+In a packaged server probe, the complete `tools/list` JSON-RPC response measured 19,883
+UTF-8 bytes and 4,324 o200k_base tokens with the full catalog, and 11,731 bytes and 2,535
+tokens with the compact catalog. The nine retained tools advertised identical descriptors
+in both responses. Client-specific prompt wrappers and caching affect actual model input.
 
 | Tool                 | Purpose                                                                                                                 |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------- |
@@ -35,7 +58,7 @@ commands, hooks, and the bundled skill via `./scripts/blackbox init` (`--apply` 
 | `captureIdea`        | Capture an idea someone proposed that is not being acted on now (a human's aside or an agent's suggestion)              |
 | `captureEvidence`    | Capture a verifiable fact with provenance and optional support or refute links                                          |
 | `recallIdea`         | Return an idea with supporting and refuting Evidence across revisions                                                   |
-| `setBroadcast`       | Add or refresh a live project broadcast by key: `hazard`, `invariant`, or `tentacle`                                    |
+| `setBroadcast`       | Add or refresh a keyed hazard, invariant or tentacle. Each project has seven open tentacle slots.                       |
 | `clearBroadcast`     | Subtract a broadcast once its condition ends; idempotent, keeps history                                                 |
 | `listBroadcasts`     | List a project's broadcasts, or stale tentacles across every project with `allProjects` and `staleOnly`                 |
 | `recallContext`      | Recall Decisions, Handoffs, Observations, Ideas, and Evidence lexically or semantically; Projections are lexical-only   |
@@ -245,11 +268,16 @@ The result is stored beside the event, never in place of it:
   `/api/sessions` (only sessions with a human turn), `/api/sessions/{id}/events`,
   `/api/sessions/{id}/transcript` (recorded human turns only; transcript-file messages are not
   classified) and `/api/search` (local index only; Elasticsearch is skipped). MCP
-  `recentSessions` and `searchSessions` take the same `humanOnly` argument.
+  `recentSessions` and `searchSessions` take the same `humanOnly` argument. By default
+  `recentSessions` returns three IDs with title and first-human-turn excerpts. Pass
+  `{"id":"<session-id>"}` to fetch one complete record or `{"detail":"full","limit":5}`
+  for complete records from the listing.
 - Classification is heuristic: an unrecognized automation prompt, or a short agent-written brief
   sent to a headless session, can still classify as human. Bumping `HumanTurns.VERSION`
-  reclassifies stored rows on the next start (`human_turn_state` records the applied version).
-  Semantic recall does not index human turns.
+  reclassifies stored rows on the next start. The recorder processes up to 64 prompt rows at a
+  time. Event classifications, first turns, titles, and the version in `human_turn_state` commit
+  together. An interrupted upgrade retries from the previous version on restart. Once the version
+  is current, startup skips the scan. Semantic recall does not index human turns.
 
 ### Session transcript tool output
 
@@ -259,8 +287,26 @@ The event's `text` holds a separate prompt or status message when supplied. Anti
 supplied output is retained alongside them. Hook-provided `duration_ms`, `prompt_id` and
 `tool_use_id` travel in metadata. Direct capture retains replay provenance in event metadata
 and remaining hook fields in `hookExtras`. Durable capture queues only projected fields.
-SQLite feed search covers the first 6,000 characters of structured tool output. An event read
-returns the full stored output within the existing redaction and scalar limits.
+The bridge skips both `PostToolUse` and `PostToolUseFailure` responses from Black Box's own MCP
+namespaces before delivery or enqueue. It recognizes the `sba-agentic` and `black-box` server names, their underscore forms,
+the Black Box context connector, and Antigravity's `call_mcp_tool` server and tool fields.
+Structured captures written by those MCP tools retain their canonical events.
+SQLite feed search covers the first 6,000 characters of stored structured tool output.
+
+The [receipt storage measurement](performance/command-receipt-storage.md) compares paired
+captures and SQLite growth. For new shell results, the recorder emits `metadata.commandReceipt`. Version 1 records
+`sha256` and `outputBytes` over the UTF-8 JSON serialization of the redacted result. When a
+sender provides a distinct status, the hashed object contains both `toolOutput` and `message`.
+Results over 2,048 serialized bytes set `truncated` and keep up to 2,048 UTF-8 bytes of display
+text across the output tail and separate status. A text-only sender keeps its tail in `text`.
+The receipt reports `captureLimited` when an earlier scan limit marked some source unavailable.
+For that receipt, the hash, byte count and tail describe the redacted material available at capture.
+
+This policy covers Bash, Shell, exec_command, shell_command, run_command and run_terminal_command
+completion and failure events, including the `functions.` spelling. Existing event rows keep
+their original payloads. The optional [durable outbox](durable-capture.md) transports sanitized
+events to the recorder before the recorder computes receipts. An unacknowledged queue entry can
+therefore contain more than the canonical tail until delivery succeeds.
 
 `GET /api/sessions/{id}/transcript` omits repeated event `text` when it equals the decoded
 canonical `toolOutputJson` string after trimming surrounding whitespace. This projection works
@@ -281,8 +327,10 @@ surfaces return the same JSON shape; they leave existing raw search, event reads
 { "query": "backend kind:Handoff until:2026-08-18", "limit": 10, "maxBytes": 24000 }
 ```
 
-The global result limit defaults to 10 and clamps to 1–50. `maxBytes` defaults to 24,000 and must
-be 2,048–64,000. It bounds the complete serialized application JSON in UTF-8, including escaped
+MCP defaults to three hits, 2,400 bytes and 600 o200k_base tokens. HTTP defaults to ten hits
+and 24,000 bytes.
+Both accept a limit of 1–50 and a `maxBytes` budget of 2,048–64,000. The budget
+bounds the complete serialized application JSON in UTF-8, including escaped
 strings and metadata; HTTP headers and MCP framing add bytes. This differs from recall's text-field
 `maxChars`. A response can contain fewer hits to fit the budget; the first excerpt is shortened
 before its source reference is dropped. Invalid requests return compact diagnostics (HTTP 400;
@@ -420,20 +468,44 @@ mutable set per project of what every concurrent or newly started session there 
 now. Agents add one with a stable `key`, refresh it by setting the same key again, and clear it
 when the condition ends. Cleared rows stay as history.
 
+An operator can also arm an exact tentacle version with a pinned commit and a local branch ref.
+An explicit HTTP check closes that version when the registered repository proves reachability.
+See [local commit reachability](adr/0004-local-commit-reachability.md) for setup and receipt fields.
+
 | Kind        | Meaning                                                  | Default severity | Default TTL |
 | ----------- | -------------------------------------------------------- | ---------------- | ----------- |
-| `hazard`    | Active lock, dirty tree, live server, or warning         | `warn`           | 72 hours    |
+| `hazard`    | Active lock, dirty tree, live server, or warning         | `warn`           | 48 hours    |
 | `invariant` | Standing project fact, such as a schema or API freeze    | `info`           | sticky      |
-| `tentacle`  | Started-but-unfinished thread, tangent, worktree, branch | `info`           | sticky      |
+| `tentacle`  | Started-but-unfinished thread, tangent, worktree, branch | `info`           | 72 hours    |
 
-`severity` is `info`, `warn`, or `blocker`. `ttlHours=0` makes a broadcast sticky. Messages hold
+Each hazard needs a fresh set or renewal within 48 hours. A positive shorter TTL keeps its own
+deadline. For hazards, `ttlHours=0` and longer valid durations both request the full 48 hours.
+Older sticky or longer hazards use that same cutoff from their last attestation. Expired hazards
+remain visible in history (`includeCleared=true`), where **Renew** starts a new lease.
+
+`severity` is `info`, `warn`, or `blocker`. `ttlHours=0` is sticky for invariants and tentacles. Messages hold
 at most 280 characters; keys are slugs of at most 80 characters, unique per project among open
 broadcasts. `repo` resolves through project aliases to the canonical project.
 
-Only `clearBroadcast` closes a tentacle. A tentacle's TTL hides it from recall when it lapses, but
-it stays listed and counts as stale. A tentacle is stale when it lapsed while open, when its
-`followUpAt` has passed, or, without a follow-up, when nobody refreshed it within
-`staleAfterHours` (default 72).
+Each project can open up to seven tentacles across its aliases. An overdue tentacle occupies a
+slot until an explicit clear or a change of kind. Refreshing an existing tentacle is always
+allowed. Changing a hazard or invariant into a tentacle requires a free slot.
+At capacity, an eighth request receives HTTP 409 (`open_tentacle_limit`) or an MCP tool error
+naming the three oldest open keys by creation time. HTTP also returns their IDs and stored scopes
+in `error.oldest`. Clear a finished key and retry, or update an existing thread. Projects already
+above seven keep their open records and can create a new thread once fewer than seven remain.
+
+A tentacle has a 72-hour automatic recall lease by default. A scheduled `followUpAt` replaces
+the default deadline. An explicit finite `ttlHours` also limits recall, and the earlier of the
+two deadlines wins. Explicit `ttlHours=0` keeps a tentacle in recall until its scheduled
+follow-up or a manual close. An overdue item remains available on the stale review list. Renew
+reattests the same record. Resolve or abandon records its outcome in history.
+
+Older tentacles with no recorded TTL or follow-up age out of automatic recall 72 hours after
+their last refresh. Those rows did not record whether a writer chose sticky. Set the same key
+with `ttlHours=0` to reaffirm it as sticky. Historical timestamps and messages are preserved.
+The optional `staleAfterHours` threshold changes the review list's age filter for unscheduled
+implicit leases. Automatic recall always uses the 72-hour default.
 
 `recallContext` and `/api/recall` attach the project's active broadcasts as `broadcasts` when the
 recall resolves to a project (`project`, or an absolute path as the legacy scope). They are
@@ -452,12 +524,27 @@ severity, ttlHours, followUpAt}` upserts and returns the broadcast.
   `{source, clientSessionId, repo, key, reason}` clears it and returns `{projectScope, key, cleared,
 broadcast}`; `cleared` is false when nothing was open.
 
+- `POST /api/broadcasts/{id}/review` takes an `action` and the row's `expectedUpdatedAt`.
+  Review and local-ref check requests also accept optional `source` and `clientSessionId`.
+  A successful closure records the caller's declared values privately for aggregate reporting.
+  The initial set retains its declared opening actor across refreshes. Omitted values remain
+  unknown, and actor fields containing a detected secret are rejected.
+  Resolve and abandon clear the row with distinct reasons. Renew updates its review time, preserves
+  its message and authorship, and extends any expiry by the original lifetime. Overdue follow-ups
+  move ahead 72 hours. A changed timestamp or cleared row returns HTTP 409.
+
 Web UI: the Broadcasts icon in the utility bar opens `/broadcasts`, every project's open set
 grouped by project, with kind, stale-only, and include-cleared filters. Its badge counts what needs
 a human's eye: anything above `info` severity plus stale tentacles. A project page shows that
 project's set at the top of its right rail, and the Recall page shows the recall digest above the
 results. All three reload on the `broadcast.changed` stream event, so a set or clear appears
-without a page refresh. The UI reads only; agents still set and clear through MCP or REST.
+without a page refresh. On the Broadcasts page, use a row’s buttons or focus one and press D to
+resolve, R to renew, or A to abandon. Include cleared to see the outcome.
+
+Newly accepted broadcast messages and clear reasons pass through ingestion redaction before
+storage. Lists, recall, session-start notices and backups use that stored text. The storage
+diagnostics counter counts redacted inputs without recording their values. Older broadcasts and
+backups retain the content they held before this protection.
 
 ## Recall scope and limits
 
@@ -521,12 +608,38 @@ scope links retain their legacy matching behavior.
 An event ID still obeys the time/kind filters and uses matching rather than bypassing them;
 use a result's Browse link to open its exact source event.
 
-| Layer                                     | Defaults and bounds                                                                                                                                 |
-| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Optional SessionStart hook                | 720 hours (30 days), 3 Decisions/Handoffs, 4,000-character context block                                                                            |
-| MCP `recallContext`                       | 168 hours, Decisions/Handoffs, 10 items (maximum 50); `maxChars` defaults to 24,000, minimum 500                                                    |
-| REST `GET /api/continuations`             | 8,760 hours (range 1–8,760), up to 3 prompts (range 1–3) from the newest 50 Handoffs and 50 current Decisions; each prompt at most 6,000 characters |
-| REST `POST /api/continuations/synthesize` | Off by default; at most one loopback local-model call per request, 512 output tokens, 4,000-character reply, validated citations                    |
+| Layer                                     | Defaults and bounds                                                                                                                                                 |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Optional SessionStart hook                | 720 hours (30 days), 3 Decisions/Handoffs, 4,000-character context block                                                                                            |
+| MCP `recallContext`                       | 168 hours, Decisions/Handoffs, 3 indexed hits within 2,400 serialized bytes and 600 o200k_base tokens. Full detail defaults to 10 items and 24,000 text characters. |
+| REST `GET /api/continuations`             | 8,760 hours (range 1–8,760), up to 3 prompts (range 1–3) from the newest 50 Handoffs and 50 current Decisions; each prompt at most 6,000 characters                 |
+| REST `POST /api/continuations/synthesize` | Off by default; at most one loopback local-model call per request, 512 output tokens, 4,000-character reply, validated citations                                    |
+
+The default MCP index retains rank, event and session IDs, decision lineage and live broadcasts.
+Pass `{"ids":["<event-id>","<other-id>"]}` to the same tool for the canonical recorded text.
+Fetch accepts up to five IDs from recall or search. Its reply fits 6,000 serialized UTF-8 bytes
+and 1,500 o200k_base tokens, including the read receipt.
+It preserves first-requested order, lists missing IDs, and marks clipped text. An exact fetch
+also works for an older event outside the ranking window.
+
+The 600-token discovery budget also applies to `recentSessions` indexes and default
+`searchContext` results. Earlier ranks and source references take priority over excerpts.
+A query/filter envelope that exceeds the compact search budget returns `invalid_request`.
+An explicit search `maxBytes` above 2,400 opts into its requested byte budget. Full session
+lookup by ID and explicit structured recall detail keep their existing contracts. These limits
+measure the local tokenizer's count of the application JSON. Small replies use UTF-8 byte
+length as a conservative token bound. If the bundled vocabulary cannot load, the same
+bound applies to every reply and may fit fewer references or shorter excerpts. Transport
+framing and client wrappers add their own overhead.
+
+Index and exact-fetch replies include a short-lived `receipt` within their byte budget. To
+repeat a request, include its receipt as `ifUnchanged`. For 60 seconds, an identical selection
+and response return `{"mode":"unchanged","receipt":"…"}`. The server rechecks current data each
+time. Changed results, expired receipts and server restarts return the current response in full.
+Each client sends its own receipt. A first read always gets the current items.
+Use `detail=full` to return the structured fields. Requests supplying the legacy `maxChars` or
+an exact UUID in `repoOrTopic` retain the detailed view. An explicit `detail=index` selects the
+index for an ID query. The REST recall response keeps its existing shape.
 
 `GET /api/continuations` builds deterministic starting prompts from one project's record; see
 [Prompts from the record](project-continuity.md#prompts-from-the-record). It is not an MCP tool.
@@ -563,6 +676,24 @@ independent choices: registering a write hook does not enable SessionStart recal
   subagents, and appends a fire log to `~/.blackbox/recall.log` (override with `SBA_RECALL_LOG`) with TSV
   columns `ts`,
   `client`, `outcome`, `cwd`, `session_id`, `items`, and `chars`.
+
+For an explicitly registered SessionStart hook, add `--mode state` to the command, or set
+`SBA_RECALL_MODE=state`, to request current keyed project state. The hook queries
+`GET /api/broadcasts/session-start?project=…`. Parent sessions see active hazards first, then the latest
+handoff’s next action for the current Git branch, up to three invariants and up to three follow-ups
+due within 24 hours. To provide a branch action, pass the exact branch as `branch` on a handoff
+capture. The hook reads the checked-out branch at the supplied working directory. Detached checkouts
+and subagents omit branch actions. Inside a Git checkout the hook also sends its nearest worktree
+root as `repoRoot`. The server includes the working directory and its ancestor directories through
+that root. Registered equivalent checkout roots contribute up to 256 additional same-relative
+directory keys, starting with the working directory. Neighboring
+directories and ancestors above the root stay outside the query. Outside Git, scope stays at the
+supplied project and its configured aliases. Handoffs qualify for 72 hours within the same project or its
+configured aliases. A newer branch handoff with an empty next action clears the earlier action. A spawned subagent
+receives active hazards for its project. Cleared and expired rows disappear from this view.
+An empty project produces zero output. Including its final newline, the block fits within
+300 UTF-8 bytes for a parent and 120 for a subagent. These conservative byte limits also bound
+the number of byte-level tokens. The existing `history` mode retains the decision/handoff lookback.
 
 Register recall globally in each client, alongside any existing hooks:
 
@@ -721,7 +852,7 @@ printf '{"hook_event_name":"SubagentStart","session_id":"hook-test","agent_type"
 ```
 
 Both bridges fail softly when the recorder is unavailable, slow, or `jq` is missing; failure does
-not stop the host session. The recall bridge skips compaction re-fires and spawned subagents.
+not stop the host session. The recall bridge skips compaction re-fires. History mode also skips spawned subagents.
 Keep its `Black Box recall:` plain-text header: output beginning with `[` or `{` can be interpreted
 as JSON by the client. The fire log contains local paths and session identifiers; it is an
 operator log, not content to publish or ingest into shared memory.

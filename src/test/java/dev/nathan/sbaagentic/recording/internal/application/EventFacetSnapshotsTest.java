@@ -78,9 +78,11 @@ class EventFacetSnapshotsTest {
 
     @Test
     void onlyQueryFreeRequestsAreCacheable() {
-        assertThat(EventFacetSnapshots.cacheable(null)).isTrue();
+        assertThat(EventFacetSnapshots.cacheable((String) null)).isTrue();
         assertThat(EventFacetSnapshots.cacheable("  ")).isTrue();
+        assertThat(EventFacetSnapshots.cacheable("is:all")).isTrue();
         assertThat(EventFacetSnapshots.cacheable("source:claude")).isFalse();
+        assertThat(EventFacetSnapshots.cacheable("is:all needle")).isFalse();
     }
 
     private Supplier<EventFacetCounts> counter() {

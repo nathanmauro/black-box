@@ -24,6 +24,7 @@ const LANGS: Record<string, string> = {
   yml: "yaml",
   yaml: "yaml",
   md: "markdown",
+  markdown: "markdown",
   sql: "sql",
   xml: "xml",
   toml: "toml",
@@ -44,20 +45,18 @@ export function readPresenter(event: AgentEvent): Presentation {
   const content = payloadText(event.toolOutputJson);
   const range = offset !== null ? `:${offset}${limit !== null ? `–${offset + limit}` : ""}` : "";
 
+  const lang = langForPath(pathValue);
+  const label = `Content (${content?.length.toLocaleString("en-US") ?? 0} chars)`;
+  const failed = outputLooksFailed(event.toolOutputJson);
+
   return {
-    kindPill: { label: "Read", tone: outputLooksFailed(event.toolOutputJson) ? "error" : "read" },
+    kindPill: { label: "Read", tone: failed ? "error" : "read" },
     headline: [{ kind: "fileLink", label: `${truncatePath(pathValue)}${range}`, file }],
-    blocks: content
-      ? [
-          {
-            kind: "code",
-            lang: langForPath(pathValue),
-            text: content,
-            file,
-            label: `Content (${content.length.toLocaleString("en-US")} chars)`,
-          },
-        ]
-      : [],
+    blocks: !content
+      ? []
+      : lang === "markdown" && !failed
+        ? [{ kind: "markdown", text: content, label }]
+        : [{ kind: "code", lang, text: content, file, label }],
     sizes: {
       inputChars: event.toolInputJson?.length ?? 0,
       outputChars: event.toolOutputJson?.length ?? 0,

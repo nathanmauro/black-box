@@ -11,6 +11,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import dev.nathan.sbaagentic.TemporarySqliteDatabase;
+import dev.nathan.sbaagentic.memory.MemoryEmbeddingBackfillRequest;
+import dev.nathan.sbaagentic.memory.MemoryEmbeddingOperations;
 import dev.nathan.sbaagentic.memory.internal.application.port.TextEmbedder;
 import dev.nathan.sbaagentic.memory.internal.domain.EmbeddingVector;
 import dev.nathan.sbaagentic.platform.internal.adapter.out.filesystem.BackupManifestFixtures;
@@ -40,13 +43,14 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
+@ContextConfiguration(initializers = TemporarySqliteDatabase.class)
 @SpringBootTest(
         properties = {
-            "spring.datasource.url=jdbc:sqlite:${java.io.tmpdir}/bb-storage-diagnostics-${random.uuid}.db",
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
             "sba.elasticsearch.enabled=false",
@@ -75,6 +79,9 @@ class StorageDiagnosticsControllerTest {
 
     @Autowired
     RecordingCaptureOperations captures;
+
+    @Autowired
+    MemoryEmbeddingOperations embeddings;
 
     @DynamicPropertySource
     static void backupDirectory(DynamicPropertyRegistry registry) {
@@ -116,6 +123,22 @@ class StorageDiagnosticsControllerTest {
                 "claude", "diag-2", REPO, "codex", "Diagnostics shipped", List.of(), "Watch the WAL size"));
         captures.captureObservation("codex", "diag-1", REPO, "configured value " + CONFIGURED_SECRET + " seen");
         BackupManifestFixtures.write(BACKUPS, "blackbox-nightly", Instant.now().minus(2, ChronoUnit.HOURS));
+        // Exercise the disabled diagnostic against existing vectors from the deterministic fixture.
+        assertThat(embeddings
+                        .backfillEmbeddings(new MemoryEmbeddingBackfillRequest(true, 10, 10))
+                        .embedded())
+                .isEqualTo(3);
+    }
+
+    @Test
+    void doctorUsesIndependentSignalsAndReturnsNoManifestNamesOrSessionContents() throws Exception {
+        http.perform(get("/api/diagnostics/doctor"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.checks.backupAge.status").value("ok"))
+                .andExpect(jsonPath("$.checks.linkSilence.status").value("unknown"))
+                .andExpect(jsonPath("$.checks.databaseGrowth.samples").value(1))
+                .andExpect(jsonPath("$.checks.http5xxRate.status").value("unknown"));
+        http.perform(post("/api/diagnostics/doctor")).andExpect(status().isMethodNotAllowed());
     }
 
     @Test
@@ -162,6 +185,27 @@ class StorageDiagnosticsControllerTest {
                 .andExpect(jsonPath("$.backups.checksumsVerified").value(true))
                 .andExpect(jsonPath("$.backups.manifests[0].archiveChecksumMatches")
                         .value(true));
+    }
+
+    @Test
+    void optionalBindingCheckDetectsAnOrphanEvenWhenBothCountsMatch() throws Exception {
+        String url = "/api/diagnostics/storage";
+        http.perform(get(url).param("verifyIndexBindings", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.indexes.fullText.status").value("in_sync"))
+                .andExpect(jsonPath("$.indexes.fullText.rowIdsMatch").value(true));
+
+        jdbc.update("DELETE FROM event_fts WHERE rowid = (SELECT min(rowid) FROM agent_events)");
+        jdbc.update("INSERT INTO event_fts(rowid, text) SELECT max(rowid) + 1, 'fixture' FROM agent_events");
+        http.perform(get(url))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.indexes.fullText.eventRows").value(3))
+                .andExpect(jsonPath("$.indexes.fullText.indexedRows").value(3))
+                .andExpect(jsonPath("$.indexes.fullText.rowIdsMatch").doesNotExist());
+        http.perform(get(url).param("verifyIndexBindings", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.indexes.fullText.status").value("drift"))
+                .andExpect(jsonPath("$.indexes.fullText.rowIdsMatch").value(false));
     }
 
     @Test
@@ -237,7 +281,6 @@ class StorageDiagnosticsControllerTest {
 
     private static Path createBackupDir() {
         try {
-
             return Files.createTempDirectory("bb-diagnostics-backups");
         } catch (IOException ex) {
             throw new UncheckedIOException(ex);
@@ -261,41 +304,34 @@ class StorageDiagnosticsControllerTest {
         @Bean
         @Primary
         TextEmbedder diagnosticsStubEmbedder() {
-
             return new TextEmbedder() {
                 @Override
                 public EmbeddingVector embedDocument(String text) {
-
                     return new EmbeddingVector(MODEL, new float[] {1.0f, 0.0f, 0.0f});
                 }
 
                 @Override
                 public EmbeddingVector embedQuery(String text) {
-
                     return embedDocument(text);
                 }
 
                 @Override
                 public String documentContentHash(String text) {
-
                     return EmbeddingVector.contentHash(text);
                 }
 
                 @Override
                 public boolean available() {
-
                     return true;
                 }
 
                 @Override
                 public String model() {
-
                     return MODEL;
                 }
 
                 @Override
                 public int dimensions() {
-
                     return 3;
                 }
             };

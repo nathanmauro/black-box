@@ -61,7 +61,7 @@ class RecallTelemetryTest {
         when(events.recallCandidates(anyList(), any())).thenReturn(List.of());
         when(embedder.available()).thenReturn(true);
         when(embedder.embedQuery(anyString())).thenReturn(query);
-        when(vectors.knn(any(), anyInt(), any())).thenReturn(List.of());
+        when(vectors.knnEvents(any(), anyInt(), any())).thenReturn(List.of());
         when(vectors.fetchVectors(any(), anyString(), anyInt())).thenReturn(Map.of());
     }
 
@@ -73,7 +73,7 @@ class RecallTelemetryTest {
                 .thenReturn(List.of(
                         new RecallCandidate(accepted, "/private/project"),
                         new RecallCandidate(rejected, "/private/other")));
-        when(vectors.knn(any(), anyInt(), any()))
+        when(vectors.knnEvents(any(), anyInt(), any()))
                 .thenReturn(List.of(
                         new ScoredKey("event:private-event", .9), new ScoredKey("event:another-private-event", .2)));
         try (var context = RecallRequestContext.open("mcp", "codex", "audit", "safe-project")) {
@@ -142,7 +142,7 @@ class RecallTelemetryTest {
         AgentEvent semantic = event("z-semantic", "text");
         when(events.recall(anyList(), any(), any(), anyInt())).thenReturn(List.of(lexical));
         when(events.recallCandidates(anyList(), any())).thenReturn(List.of(new RecallCandidate(semantic, "/fixture")));
-        when(vectors.knn(any(), anyInt(), any())).thenReturn(List.of(new ScoredKey("event:z-semantic", .9)));
+        when(vectors.knnEvents(any(), anyInt(), any())).thenReturn(List.of(new ScoredKey("event:z-semantic", .9)));
         assertThat(service.recall("topic", 168, null, 1).items().getFirst().eventId())
                 .isEqualTo("a-lexical");
         assertThat(record())
@@ -202,7 +202,7 @@ class RecallTelemetryTest {
     @DisplayName("A vector outage retains exact lexical evidence and records the fallback")
     void vectorSearchFailureFallsBackAndRetainsLexicalResults() {
         when(events.recall(anyList(), any(), any(), anyInt())).thenReturn(List.of(event("lexical", "text")));
-        when(vectors.knn(any(), anyInt(), any())).thenThrow(new IllegalStateException("secret database path"));
+        when(vectors.knnEvents(any(), anyInt(), any())).thenThrow(new IllegalStateException("secret database path"));
         var result = service.recall("topic", 168, null);
         assertThat(result.count()).isEqualTo(1);
         assertThat(result.mode()).isEqualTo("lexical");
@@ -292,6 +292,24 @@ class RecallTelemetryTest {
     }
 
     @Test
+    void routineSidebarRefreshesCountWithoutWritingIndividualCompletionRows() throws Exception {
+        var mvc = MockMvcBuilders.standaloneSetup(
+                        new ContextController(service, mock(RecordingCaptureOperations.class)))
+                .build();
+        for (int i = 0; i < 20; i++) {
+            mvc.perform(get("/api/recall").param("query", "").header("X-Blackbox-Client", "sidebar"))
+                    .andExpect(status().isOk());
+        }
+        assertThat(registry.get("blackbox.recall.requests").counter().count()).isEqualTo(20);
+        assertThat(records).isEmpty();
+        mvc.perform(get("/api/recall").header("X-Blackbox-Client", "sidebar").header("X-Blackbox-Purpose", "audit"))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/recall").param("scope", "/fixture").header("X-Blackbox-Client", "sidebar"))
+                .andExpect(status().isOk());
+        assertThat(records).hasSize(2);
+    }
+
+    @Test
     void callersCannotDeclareTheServerAssignedContinuationPurpose() throws Exception {
         var mvc = MockMvcBuilders.standaloneSetup(
                         new ContextController(service, mock(RecordingCaptureOperations.class)))
@@ -361,8 +379,8 @@ class RecallTelemetryTest {
                 .findFirst()
                 .orElseThrow();
         callback.call("""
-                {"repoOrTopic":"/private/path","telemetryClient":"claude","telemetryPurpose":"test","telemetryProject":"safe-project"}
-                """);
+            {"repoOrTopic":"/private/path","telemetryClient":"claude","telemetryPurpose":"test","telemetryProject":"safe-project"}
+            """);
         assertThat(record())
                 .containsEntry("transport", "mcp")
                 .containsEntry("client", "claude")

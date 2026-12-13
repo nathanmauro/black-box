@@ -195,11 +195,23 @@ CREATE TABLE IF NOT EXISTS project_broadcasts (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     expires_at TEXT,
+    ttl_explicit BOOLEAN,
     follow_up_at TEXT,
     cleared_at TEXT,
     cleared_by TEXT,
-    clear_reason TEXT
+    clear_reason TEXT,
+    opening_source TEXT,
+    opening_client_session_id TEXT,
+    clearing_source TEXT,
+    clearing_client_session_id TEXT,
+    closure_method TEXT
 );
+ALTER TABLE project_broadcasts ADD COLUMN IF NOT EXISTS ttl_explicit BOOLEAN;
+ALTER TABLE project_broadcasts ADD COLUMN IF NOT EXISTS opening_source TEXT;
+ALTER TABLE project_broadcasts ADD COLUMN IF NOT EXISTS opening_client_session_id TEXT;
+ALTER TABLE project_broadcasts ADD COLUMN IF NOT EXISTS clearing_source TEXT;
+ALTER TABLE project_broadcasts ADD COLUMN IF NOT EXISTS clearing_client_session_id TEXT;
+ALTER TABLE project_broadcasts ADD COLUMN IF NOT EXISTS closure_method TEXT;
 
 -- Upsert identity: at most one uncleared broadcast per (project, key); cleared rows are history.
 CREATE UNIQUE INDEX IF NOT EXISTS ux_project_broadcasts_open_key
@@ -207,3 +219,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_project_broadcasts_open_key
 
 CREATE INDEX IF NOT EXISTS idx_project_broadcasts_kind_open
     ON project_broadcasts (kind, updated_at) WHERE cleared_at IS NULL;
+
+-- Only explicitly branch-qualified new handoffs enter this narrow lookup.
+CREATE TABLE IF NOT EXISTS branch_handoffs (
+    event_id TEXT PRIMARY KEY REFERENCES agent_events(id) ON DELETE CASCADE,
+    project_scope TEXT NOT NULL,
+    branch TEXT NOT NULL,
+    observed_key TEXT NOT NULL,
+    stream_position BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_branch_handoffs_lookup
+    ON branch_handoffs(project_scope, branch, observed_key DESC, stream_position DESC);

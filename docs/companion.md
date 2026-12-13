@@ -26,6 +26,10 @@ The expanded level also has a recall field. Submitting a question of at least tw
 primary canonical key; the river and `Unassigned` omit `project` and recall across projects. The
 Recall page runs that one recall itself. The companion fetches no suggestions while you type.
 
+The pulse, unseen captures, and newly active sessions update as their events arrive. Repeated tool
+activity in an existing session refreshes visible project card timestamps together on a 150 ms timer.
+Opening a project displays its latest activity immediately.
+
 Escape steps down one level. Inside the recall field, Escape first clears the text and then moves
 focus to the Back button, without stepping down. Mode and seen-state persist in the browser's
 `localStorage`; the recall text does not.

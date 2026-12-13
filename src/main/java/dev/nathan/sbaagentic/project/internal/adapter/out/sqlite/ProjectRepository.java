@@ -16,11 +16,13 @@ import dev.nathan.sbaagentic.project.internal.application.port.ProjectGraphStore
 import dev.nathan.sbaagentic.project.internal.application.port.ProjectGraphStore.CaptureRow;
 import dev.nathan.sbaagentic.project.internal.application.port.ProjectGraphStore.TaskRow;
 import dev.nathan.sbaagentic.project.internal.domain.ProjectKeyCodec;
+import dev.nathan.sbaagentic.project.internal.domain.ProjectTimelineCursor;
 import dev.nathan.sbaagentic.query.SqlInstant;
 import dev.nathan.sbaagentic.recording.AgentSession;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -36,8 +38,10 @@ import org.springframework.context.annotation.DependsOn;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
+@Transactional(readOnly = true)
 @DependsOn("meldSchemaMigration")
 public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore, BraidReader {
 
@@ -223,7 +227,6 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
     }
 
     public List<AgentSession> sessionsForProject(String canonicalKey, int limit) {
-
         return sessionsForProject(canonicalKey, limit, false);
     }
 
@@ -252,7 +255,6 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
 
     public List<AgentSession> sessionsForProjectByIds(String canonicalKey, List<String> sessionIds) {
         if (sessionIds == null || sessionIds.isEmpty()) {
-
             return List.of();
         }
         List<String> scopes = aliasService.scopesFor(canonicalKey);
@@ -279,9 +281,7 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
     }
 
     public List<AgentSession> sessionsByIds(List<String> sessionIds) {
-        if (sessionIds.isEmpty())
-
-            return List.of();
+        if (sessionIds.isEmpty()) return List.of();
 
         return jdbcTemplate.query(
                 "SELECT id,source,client_session_id,title,cwd,summary,started_at,last_seen_at,"
@@ -302,12 +302,10 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
     }
 
     static String countTimelineBlocksSql(int scopeCount) {
-
         return countTimelineBlocksSql(scopeCount, ProjectSqlDialect.SQLITE);
     }
 
     private static String countTimelineBlocksSql(int scopeCount, ProjectSqlDialect dialect) {
-
         return """
                 SELECT (
                     SELECT COUNT(*)
@@ -337,16 +335,112 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
     }
 
     static String timelineBlocksSql(int scopeCount) {
-
         return timelineBlocksSql(scopeCount, ProjectSqlDialect.SQLITE);
     }
 
     private static String timelineBlocksSql(int scopeCount, ProjectSqlDialect dialect) {
+        return timelineBlocksSelect(scopeCount, dialect, "", "", false) + " ORDER BY "
+                + dialect.sortableInstant("observed_at") + " ASC LIMIT ? OFFSET ?";
+    }
 
+    private record TimelineCandidate(ProjectTimelineBlock block, String seekId) {}
+
+    public TimelineSlice newestTimelineBlocks(String canonicalKey, int limit, ProjectTimelineCursor before) {
+        List<String> scopes = aliasService.scopesFor(canonicalKey);
+        String upper = before == null ? null : wholeSecond(before.observedAt());
+        String floor = candidateWindowFloor(upper, limit * 16);
+        List<TimelineCandidate> page = newestBlocks(scopes, limit + 1, before, upper, floor);
+        // A sparse project or a dense timestamp tie can cross the candidate window.
+        if (floor != null && page.size() <= limit) {
+            page = newestBlocks(scopes, limit + 1, before, upper, null);
+        }
+        ProjectTimelineCursor next = null;
+        if (page.size() > limit) {
+            page = page.subList(0, limit);
+            TimelineCandidate last = page.getLast();
+            next = new ProjectTimelineCursor(
+                    last.block().observedAt(), last.block().sourceType(), last.seekId());
+        }
+
+        return new TimelineSlice(
+                withMeldSources(page.stream().map(TimelineCandidate::block).toList()), next);
+    }
+
+    /** Use the existing raw-time index to bound payload sorting for dense projects. */
+    private String candidateWindowFloor(String upper, int budget) {
+        List<Object> args = new ArrayList<>();
+        String filter = "";
+        if (upper != null) {
+            filter = " WHERE observed_at <= ?";
+            args.add(upper);
+        }
+        args.add(budget);
+        String sql = "SELECT MIN(observed_at), COUNT(*) FROM (SELECT observed_at FROM agent_events" + filter
+                + " ORDER BY observed_at DESC LIMIT ?) raw_window";
+
+        return jdbcTemplate.queryForObject(
+                sql,
+                (rs, row) -> {
+                    if (rs.getInt(2) < budget) return null;
+                    try {
+                        return wholeSecond(Instant.parse(rs.getString(1)));
+                    } catch (java.time.format.DateTimeParseException invalidLegacyTime) {
+                        return null;
+                    }
+                },
+                args.toArray());
+    }
+
+    // The whole-second Z sorts above every fractional encoding in that same UTC second.
+    private static String wholeSecond(Instant time) {
+        return time.truncatedTo(ChronoUnit.SECONDS).toString();
+    }
+
+    private List<TimelineCandidate> newestBlocks(
+            List<String> scopes, int limit, ProjectTimelineCursor before, String upper, String floor) {
+        List<Object> args = new ArrayList<>();
+        String eventBounds = timelineBounds("e.observed_at", scopes, floor, upper, args);
+        String meldBounds = timelineBounds("m.created_at", scopes, floor, upper, args);
+        String time = dialect.sortableInstant("observed_at");
+        String id = dialect == ProjectSqlDialect.POSTGRES ? "seek_id COLLATE \"C\"" : "seek_id COLLATE BINARY";
+        String sql = timelineBlocksSelect(scopes.size(), dialect, eventBounds, meldBounds, true);
+        if (before != null) {
+            sql += " WHERE (" + time + ", source_type, " + id + ") < (?, ?, ?)";
+            args.add(before.timeKey());
+            args.add(before.sourceType());
+            args.add(before.seekId());
+        }
+        sql += " ORDER BY " + time + " DESC, source_type DESC, " + id + " DESC LIMIT ?";
+        args.add(limit);
+
+        return jdbcTemplate.query(
+                sql,
+                (rs, row) -> new TimelineCandidate(mapTimelineBlock(rs, row), rs.getString("seek_id")),
+                args.toArray());
+    }
+
+    private static String timelineBounds(
+            String column, List<String> scopes, String floor, String upper, List<Object> args) {
+        args.addAll(scopes);
+        String bounds = "";
+        if (floor != null) {
+            bounds += " AND " + column + " > ?";
+            args.add(floor);
+        }
+        if (upper != null) {
+            bounds += " AND " + column + " <= ?";
+            args.add(upper);
+        }
+
+        return bounds;
+    }
+
+    private static String timelineBlocksSelect(
+            int scopeCount, ProjectSqlDialect dialect, String eventBounds, String meldBounds, boolean includeSeekId) {
         return """
                 SELECT *
                   FROM (
-                        SELECT e.id,
+                        SELECT e.id, %s
                                'raw_event' AS source_type,
                                e.session_id,
                                e.source,
@@ -371,9 +465,9 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                           FROM agent_events e
                           JOIN agent_sessions s ON e.session_id = s.id
                          WHERE %s
-                           AND %s
+                           AND %s %s
                         UNION ALL
-                        SELECT m.id,
+                        SELECT m.id, %s
                                'saved_meld' AS source_type,
                                NULL AS session_id,
                                'meld' AS source,
@@ -396,15 +490,26 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                                m.execution_mode AS meld_execution_mode,
                                m.saved_from_preview AS meld_saved_from_preview
                           FROM session_melds m
-                         WHERE m.project_key IN (%s)
+                         WHERE m.project_key IN (%s) %s
                        ) blocks
-                 ORDER BY %s ASC
-                 LIMIT ? OFFSET ?
                 """.formatted(
+                        includeSeekId ? seekIdColumn(dialect, "e") : "",
                         SESSION_SCOPED_EVENT_FILTER.formatted(placeholders(scopeCount)),
                         dialect.predicate(STORYLINE_PREDICATE),
+                        eventBounds,
+                        includeSeekId ? seekIdColumn(dialect, "m") : "",
                         placeholders(scopeCount),
-                        dialect.sortableInstant("observed_at"));
+                        meldBounds);
+    }
+
+    // Old SQLite rows can have NULL text primary keys. Keep them visible and individually seekable.
+    private static String seekIdColumn(ProjectSqlDialect dialect, String alias) {
+        String identified = "'1' || " + alias + ".id";
+        if (dialect == ProjectSqlDialect.SQLITE) {
+            return "COALESCE(" + identified + ", '0' || printf('%016x', " + alias + ".rowid)) AS seek_id,";
+        }
+
+        return identified + " AS seek_id,";
     }
 
     public List<ProjectTimelineBlock> timelineBlocksForSession(String canonicalKey, String sessionId, int limit) {
@@ -418,12 +523,10 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
     }
 
     static String timelineBlocksForSessionSql(int scopeCount) {
-
         return timelineBlocksForSessionSql(scopeCount, ProjectSqlDialect.SQLITE);
     }
 
     private static String timelineBlocksForSessionSql(int scopeCount, ProjectSqlDialect dialect) {
-
         return """
                 SELECT e.id, 'raw_event' AS source_type,
                        e.session_id, e.source, e.client_session_id, e.turn_id, e.event_type,
@@ -448,10 +551,15 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                         dialect.sortableInstant("e.observed_at"));
     }
 
-    public List<CaptureRow> recentCaptures(String canonicalKey, int limit) {
+    public List<CaptureRow> recentCaptures(List<String> scopes, int limit) {
         int safeLimit = Math.max(1, Math.min(limit, MAX_TRAJECTORY_CAPTURES));
-        List<CaptureRow> captures = new ArrayList<>(recentEventCaptures(canonicalKey, safeLimit));
-        savedMeldsForProject(canonicalKey).stream().map(this::mapMeldCapture).forEach(captures::add);
+        List<CaptureRow> captures = new ArrayList<>(recentEventCaptures(scopes, safeLimit));
+        captures.addAll(
+                jdbcTemplate.query("""
+                SELECT id, title, body, metadata_json, created_at
+                  FROM session_melds
+                 WHERE project_key IN (%s)
+                """.formatted(placeholders(scopes.size())), this::mapMeldCapture, scopes.toArray()));
 
         return captures.stream()
                 .sorted(Comparator.comparing(CaptureRow::observedAt, Comparator.nullsLast(Comparator.reverseOrder()))
@@ -461,13 +569,11 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
     }
 
     public List<TaskRow> openTasks(String canonicalKey, int limit) {
-
         // Preserve the trajectory response contract after retiring the dormant task board.
         return List.of();
     }
 
-    public long totalCaptures(String canonicalKey) {
-        List<String> scopes = aliasService.scopesFor(canonicalKey);
+    public long totalCaptures(List<String> scopes) {
         List<Object> args = new ArrayList<>(scopes);
         args.addAll(scopes);
         Long count = jdbcTemplate.queryForObject(totalCapturesSql(scopes.size(), dialect), Long.class, args.toArray());
@@ -476,12 +582,10 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
     }
 
     static String totalCapturesSql(int scopeCount) {
-
         return totalCapturesSql(scopeCount, ProjectSqlDialect.SQLITE);
     }
 
     private static String totalCapturesSql(int scopeCount, ProjectSqlDialect dialect) {
-
         return """
                 SELECT (
                     SELECT COUNT(*)
@@ -499,8 +603,7 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                         placeholders(scopeCount));
     }
 
-    private List<CaptureRow> recentEventCaptures(String canonicalKey, int limit) {
-        List<String> scopes = aliasService.scopesFor(canonicalKey);
+    private List<CaptureRow> recentEventCaptures(List<String> scopes, int limit) {
         List<Object> args = new ArrayList<>(scopes);
         args.add(limit);
 
@@ -509,12 +612,10 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
     }
 
     static String recentEventCapturesSql(int scopeCount) {
-
         return recentEventCapturesSql(scopeCount, ProjectSqlDialect.SQLITE);
     }
 
     private static String recentEventCapturesSql(int scopeCount, ProjectSqlDialect dialect) {
-
         return """
                 SELECT e.id,
                        e.event_type,
@@ -537,6 +638,7 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                         dialect.sortableInstant("e.observed_at"));
     }
 
+    @Transactional
     public void insertSavedMeld(
             String id,
             String canonicalKey,
@@ -661,7 +763,6 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                         Instant.parse(rs.getString("created_at"))),
                 args.toArray());
         if (rows.isEmpty()) {
-
             return List.of();
         }
         ProjectAliasSnapshot aliases =
@@ -703,7 +804,6 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
     private List<ProjectSavedMeld> savedMelds(String sql, Object... args) {
         List<SavedMeldRow> rows = jdbcTemplate.query(sql, this::mapSavedMeldRow, args);
         if (rows.isEmpty()) {
-
             return List.of();
         }
         ProjectAliasSnapshot aliases =
@@ -718,7 +818,6 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
 
     /** One alias snapshot for every row, read only when some row has a project to resolve. */
     private ProjectAliasSnapshot aliasesFor(List<String> storedKeys) {
-
         return storedKeys.stream().anyMatch(Objects::nonNull) ? aliasService.snapshot() : null;
     }
 
@@ -750,7 +849,6 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                 .map(ProjectTimelineBlock::id)
                 .toList();
         if (meldIds.isEmpty()) {
-
             return blocks;
         }
         Map<String, List<ProjectMeldSessionRef>> sources = meldInputs(meldIds, this::mapMeldSessionRef);
@@ -764,7 +862,6 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
 
     private static ProjectTimelineBlock withSourceSessions(
             ProjectTimelineBlock block, List<ProjectMeldSessionRef> sourceSessions) {
-
         return new ProjectTimelineBlock(
                 block.id(),
                 block.sourceType(),
@@ -862,7 +959,6 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
         }
 
         private ProjectSummary toSummary(List<ProjectScope> scopes) {
-
             return new ProjectSummary(
                     ProjectKeyCodec.encode(canonicalKey),
                     canonicalKey,
@@ -877,17 +973,14 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
     }
 
     private static String placeholders(int count) {
-
         return String.join(", ", Collections.nCopies(count, "?"));
     }
 
     private static Instant parseInstant(String value) {
-
         return value == null || value.isBlank() ? null : Instant.parse(value);
     }
 
     private AgentSession mapSession(ResultSet rs, int rowNum) throws SQLException {
-
         return new AgentSession(
                 rs.getString("id"),
                 rs.getString("source"),
@@ -905,7 +998,6 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
     private ProjectTimelineBlock mapTimelineBlock(ResultSet rs, int rowNum) throws SQLException {
         String sourceType = rs.getString("source_type");
         if ("saved_meld".equals(sourceType)) {
-
             return mapSavedMeldTimelineBlock(rs);
         }
         Map<String, Object> metadata = fromJsonMap(rs.getString("metadata_json"));
@@ -969,7 +1061,6 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
     }
 
     private CaptureRow mapTrajectoryEventCapture(ResultSet rs, int rowNum) throws SQLException {
-
         return new CaptureRow(
                 rs.getString("id"),
                 "raw_event",
@@ -984,24 +1075,22 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                 Instant.parse(rs.getString("observed_at")));
     }
 
-    private CaptureRow mapMeldCapture(ProjectSavedMeld meld) {
-
+    private CaptureRow mapMeldCapture(ResultSet rs, int rowNum) throws SQLException {
         return new CaptureRow(
-                meld.id(),
+                rs.getString("id"),
                 "saved_meld",
                 "SavedMeld",
                 null,
                 null,
                 null,
                 "meld",
-                meld.title(),
-                meld.body(),
-                meld.metadata(),
-                meld.createdAt());
+                rs.getString("title"),
+                rs.getString("body"),
+                fromJsonMap(rs.getString("metadata_json")),
+                Instant.parse(rs.getString("created_at")));
     }
 
     private TaskRow mapTrajectoryTask(ResultSet rs, int rowNum) throws SQLException {
-
         return new TaskRow(
                 rs.getString("id"),
                 rs.getString("title"),
@@ -1011,7 +1100,6 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
     }
 
     private SavedMeldRow mapSavedMeldRow(ResultSet rs, int rowNum) throws SQLException {
-
         return new SavedMeldRow(
                 rs.getString("id"),
                 rs.getString("project_key"),
@@ -1065,7 +1153,6 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
     }
 
     private static boolean capturedProvenance(Map<String, Object> snapshot) {
-
         return Integer.valueOf(1).equals(snapshot.get("provenanceVersion"))
                 && snapshot.get("source") instanceof String
                 && snapshot.get("clientSessionId") instanceof String
@@ -1074,7 +1161,6 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
     }
 
     private ProjectMeldSessionRef mapSessionRef(ResultSet rs, int rowNum) throws SQLException {
-
         return new ProjectMeldSessionRef(
                 rs.getString("id"),
                 rs.getString("source"),
@@ -1090,23 +1176,18 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
         String type = lower(eventType);
         String kind = lower(metadata.get("kind"));
         if ("decision".equals(kind) || "decision".equals(type)) {
-
             return "decision";
         }
         if ("handoff".equals(kind) || "handoff".equals(type)) {
-
             return "handoff";
         }
         if (type.contains("error") || type.contains("fail")) {
-
             return "error";
         }
         if (toolName != null && !toolName.isBlank() || type.contains("tool")) {
-
             return "tool";
         }
         if ("assistant".equals(lower(role))) {
-
             return "assistant";
         }
 
@@ -1122,15 +1203,12 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                     default -> null;
                 };
         if (structured instanceof String value && !value.isBlank()) {
-
             return firstLine(value);
         }
         if (text != null && !text.isBlank()) {
-
             return firstLine(text);
         }
         if (toolName != null && !toolName.isBlank()) {
-
             return toolName;
         }
 
@@ -1139,25 +1217,20 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
 
     private Map<String, Object> fromJsonMap(String json) {
         if (json == null || json.isBlank()) {
-
             return Map.of();
         }
         try {
-
             return objectMapper.readValue(json, MAP_TYPE);
         } catch (JsonProcessingException ex) {
-
             return Map.of("unparsed", json);
         }
     }
 
     private String toJson(Map<String, Object> metadata) {
         if (metadata == null || metadata.isEmpty()) {
-
             return null;
         }
         try {
-
             return objectMapper.writeValueAsString(metadata);
         } catch (JsonProcessingException ex) {
             throw new IllegalArgumentException("Meld metadata must be JSON-serializable.", ex);
@@ -1171,7 +1244,6 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
     }
 
     private static String lower(Object value) {
-
         return value == null ? "" : String.valueOf(value).toLowerCase();
     }
 }

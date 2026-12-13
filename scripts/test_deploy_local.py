@@ -146,6 +146,48 @@ class DeployTests(unittest.TestCase):
         self.assertEqual(self.jar.read_bytes(), (self.base / 'new.jar').read_bytes())
         self.assertIn('mvn -q clean -Pfrontend -DskipTests package', self.calls)
 
+    def test_rendered_service_template_supports_prebuilt_deployment(self):
+        rendered = (ROOT / 'scripts/black-box.plist.template').read_text()
+        values = {
+            'LABEL': 'com.test.blackbox', 'JAVA_BIN': '/usr/bin/java',
+            'WORKING_DIRECTORY': str(self.repo), 'JAR_PATH': str(self.jar),
+            'PORT': '9999', 'DB_PATH': str(self.base / 'black-box.db'),
+            'LOG_DIR': str(self.base),
+        }
+        for key, value in values.items():
+            rendered = rendered.replace('@' + key + '@', value)
+        self.plist_bytes = rendered.encode()
+        self.plist.write_bytes(self.plist_bytes)
+        installed = plistlib.loads(self.plist_bytes)
+        self.state['environment'] = installed['EnvironmentVariables']
+        result = self.deploy(prebuilt=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.jar.read_bytes(), (self.base / 'new.jar').read_bytes())
+
+    def test_deploys_preexisting_comment_prefixed_and_binary_plists(self):
+        for fmt in (plistlib.FMT_XML, plistlib.FMT_BINARY):
+            with self.subTest(format=fmt):
+                encoded = plistlib.dumps(self.definition, fmt=fmt)
+                if fmt == plistlib.FMT_XML:
+                    encoded = b'<!-- installed service -->\n' + encoded.split(b'\n', 1)[1]
+                self.plist_bytes = encoded
+                self.plist.write_bytes(encoded)
+                self.jar.write_bytes(self.old)
+                result = self.deploy(prebuilt=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_invalid_service_plists_fail_before_stopping(self):
+        for encoded in (b'<!-- broken service -->\n<plist><dict>', plistlib.dumps([])):
+            with self.subTest(encoded=encoded):
+                self.plist_bytes = encoded
+                self.plist.write_bytes(encoded)
+                result = self.deploy(prebuilt=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('installed launchd plist', result.stderr)
+                self.assertNotIn('Traceback', result.stderr)
+                self.assertNotIn('bootout', self.calls)
+                self.assertEqual(self.jar.read_bytes(), self.old)
+
     def test_prebuilt_success_never_runs_maven(self):
         result = self.deploy(prebuilt=True)
         self.assertEqual(result.returncode, 0, result.stdout+result.stderr)

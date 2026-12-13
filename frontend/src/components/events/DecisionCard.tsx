@@ -1,3 +1,5 @@
+import RejectedAlternatives from "../RejectedAlternatives";
+import CopyCitation from "../CopyCitation";
 import { For, Show } from "solid-js";
 import type { AgentEvent } from "../../lib/api";
 import { timeAgo, truncatePath } from "../../lib/format";
@@ -39,8 +41,9 @@ export default function DecisionCard(props: DecisionCardProps) {
           </div>
         )}
       </Show>
-      <MetadataList title="alternatives" items={metadataList(meta().alternatives)} />
+      <RejectedAlternatives items={metadataList(meta().alternatives)} />
       <MetadataList title="open loops" items={metadataList(meta().openLoops)} />
+      <CopyCitation source={props.event} headline={decision()} />
     </article>
   );
 }

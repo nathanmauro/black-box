@@ -4,6 +4,7 @@ import dev.nathan.sbaagentic.memory.internal.application.port.EmbeddingIndexInsp
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Count-only queries; nothing here reads a vector, a text body, or a summary. */
 @Repository
@@ -24,17 +25,14 @@ public class EmbeddingIndexSqlInspector implements EmbeddingIndexInspector {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Counts count(String model, int dimensions) {
         long embeddableEvents = count("SELECT count(*) FROM agent_events e WHERE " + EMBEDDABLE_EVENT);
-        long embeddedEvents = count(
-                """
+        long embeddedEvents = count("""
                 SELECT count(*) FROM memory_embeddings m
                   JOIN agent_events e ON e.id = m.target_id
                  WHERE m.target_kind = 'event' AND m.model = ? AND m.dimensions = ? AND
-                """
-                        + EMBEDDABLE_EVENT,
-                model,
-                dimensions);
+                """ + EMBEDDABLE_EVENT, model, dimensions);
         long orphaned = count("""
                 SELECT count(*) FROM memory_embeddings m
                  WHERE (m.target_kind = 'event'
@@ -42,18 +40,15 @@ public class EmbeddingIndexSqlInspector implements EmbeddingIndexInspector {
                     OR (m.target_kind = 'session_summary'
                         AND NOT EXISTS (SELECT 1 FROM agent_sessions s WHERE s.id = m.target_id))
                 """);
-        long otherModel = count(
-                "SELECT count(*) FROM memory_embeddings WHERE model <> ? OR dimensions <> ?", model, dimensions);
+        long otherModel =
+                count("SELECT count(*) FROM memory_embeddings WHERE model <> ? OR dimensions <> ?", model, dimensions);
         long summaries = count("SELECT count(*) FROM agent_sessions WHERE trim(coalesce(summary, '')) <> ''");
-        long embeddedSummaries = count(
-                """
+        long embeddedSummaries = count("""
                 SELECT count(*) FROM memory_embeddings
                  WHERE target_kind = 'session_summary' AND model = ? AND dimensions = ?
-                """,
-                model,
-                dimensions);
-        long currentModel = count(
-                "SELECT count(*) FROM memory_embeddings WHERE model = ? AND dimensions = ?", model, dimensions);
+                """, model, dimensions);
+        long currentModel =
+                count("SELECT count(*) FROM memory_embeddings WHERE model = ? AND dimensions = ?", model, dimensions);
 
         SqliteVecVectorStore vec = sqliteVec.getIfAvailable();
         boolean nativeIndex = vec != null && vec.available();

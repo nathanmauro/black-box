@@ -46,7 +46,7 @@ for (const width of [1440, 390]) {
     await page.goto(`/sessions/${parentId}?task=retired-board-task`);
     await expect(
       page.getByRole("navigation", { name: "Utility" }).getByRole("link", { name: "Board" }),
-    ).toHaveCount(0);
+    ).toHaveAttribute("href", "/board");
     const rail = page.getByRole("navigation", { name: "Agent lineage" });
     await expect(rail).toBeVisible();
     await expect(

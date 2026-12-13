@@ -228,17 +228,17 @@ Set the following variables in the environment or a private shell configuration 
 reads `$HOME/.config/blackbox/nightly-backup.env` if present. Set `SBA_BACKUP_CONFIG` to use a
 different file. Restrict write access to your account because the shell sources this file.
 
-| Variable | Value |
-| --- | --- |
-| `SBA_BACKUP_SOURCE` | Black Box SQLite path. Defaults to `~/.local/share/sba-agentic/sba-agentic.db`. |
-| `SBA_BACKUP_LOCAL_DIR` | Local staging and retention directory. Defaults to `~/.local/share/sba-agentic/backups/nightly`. |
-| `SBA_BACKUP_REMOTE_DIR` | Required offsite directory. |
-| `SBA_BACKUP_DRIVE_ROOT` | Directory that must already exist. Defaults to the offsite directory. |
-| `SBA_BACKUP_PASSPHRASE_FILE` | Required path to the private passphrase file. |
-| `SBA_BACKUP_EXTRA_SOURCE` / `SBA_BACKUP_EXTRA_LABEL` | Optional second SQLite path and archive label. The label defaults to `additional-nightly`. |
-| `SBA_BACKUP_KEEP_REMOTE` / `SBA_BACKUP_KEEP_LOCAL` | Retained verified sets per database. Defaults to 3 and 1. |
-| `SBA_BACKUP_FAILURE_HOOK` | Optional executable that accepts one error message as its argument. |
-| `SBA_BACKUP_DRY_RUN` | Set to `1` to print the plan without taking a snapshot. |
+| Variable                                             | Value                                                                                            |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `SBA_BACKUP_SOURCE`                                  | Black Box SQLite path. Defaults to `~/.local/share/sba-agentic/sba-agentic.db`.                  |
+| `SBA_BACKUP_LOCAL_DIR`                               | Local staging and retention directory. Defaults to `~/.local/share/sba-agentic/backups/nightly`. |
+| `SBA_BACKUP_REMOTE_DIR`                              | Required offsite directory.                                                                      |
+| `SBA_BACKUP_DRIVE_ROOT`                              | Directory that must already exist. Defaults to the offsite directory.                            |
+| `SBA_BACKUP_PASSPHRASE_FILE`                         | Required path to the private passphrase file.                                                    |
+| `SBA_BACKUP_EXTRA_SOURCE` / `SBA_BACKUP_EXTRA_LABEL` | Optional second SQLite path and archive label. The label defaults to `additional-nightly`.       |
+| `SBA_BACKUP_KEEP_REMOTE` / `SBA_BACKUP_KEEP_LOCAL`   | Retained verified sets per database. Defaults to 3 and 1.                                        |
+| `SBA_BACKUP_FAILURE_HOOK`                            | Optional executable that accepts one error message as its argument.                              |
+| `SBA_BACKUP_DRY_RUN`                                 | Set to `1` to print the plan without taking a snapshot.                                          |
 
 Verify the configured paths before scheduling the command:
 
@@ -299,6 +299,13 @@ that separate decision.
 
 ## Verification
 
+The native restore tests use a synthetic configured secret in a full command payload, a
+branch-qualified handoff and an embedding provider failure. They verify the redacted
+download and its SHA-256, the populated branch and retry tables, restored capture/search,
+and SQLite FTS. The provider runs on loopback and receives the redacted document.
+Native snapshots preserve historical data verbatim. Captures written before masking was
+enabled and backups already containing those values still require their own retention decisions.
+
 The Python suite invokes the actual CLI against temporary SQLite databases and fake PostgreSQL
 executables:
 
@@ -327,3 +334,137 @@ lane and is not claimed by these portable tests.
 
 See the [backup rehearsal plan](superpowers/plans/2026-10-02-database-backup-rehearsal.md) for the work
 boundary and verification record.
+
+## Audit historical hook payloads
+
+Before changing historical event storage, run the aggregate audit on a closed, standalone
+SQLite snapshot. The command opens it in immutable read-only mode, refuses journal or WAL
+sidecars and prints counts and UTF-8 byte totals. It never emits event content or IDs.
+
+```bash
+python3 -B scripts/storage/audit_hook_payloads.py --snapshot /path/to/closed-snapshot.db
+```
+
+For each readable `metadata_json.rawHook` object the audit compares input/output fields
+with their stored columns, separates `result`, `error`, `duration_ms` and `prompt_id`, and
+reassembles the original object with its remaining fields. Comparison preserves numeric
+spellings, JSON types, empty values and explicit nulls. Malformed or duplicate JSON keys,
+non-object hooks and rows larger than 16 MiB are counted for verbatim preservation. A
+conflicting top-level field needs separate storage for its raw value. Text that is neither
+the exact output column nor its decoded string is counted for preservation. A missing
+counter means zero. Counts of matching bytes describe logical columns, not recoverable
+disk space.
+
+On a 685,173-event snapshot the audit reassembled 673,934 hook objects. Of those, 673,932
+still carried residual fields. In 377,530 Claude rows, timing was available in the hook and absent from top-level
+metadata. The same was true of 324,398 prompt IDs. It found 419,021 post-tool texts equal to their
+output (1,681,454,399 bytes), and 182,764 nonempty texts that required retention. This
+snapshot had no post-tool result stored solely under Antigravity's raw result or error
+fields. Disposable fixtures exercise that case, including a null result and false error.
+The audit leaves the source intact. A future migration still needs to prove the same
+properties against its written destination and retain any unverified original.
+
+A separate rehearsal verified the decompressed source database against its backup manifest,
+launched an offline recorder on a private copy, then closed it. Framed SHA-256 comparisons
+covered all 14 original event columns on all 685,173 rows, the 3,509 typed intent rows,
+every ordered stream position/ID pair, the generation and the last position. All matched.
+The input and output columns still held 488,420,878 and 2,826,647,883 bytes respectively.
+Both databases passed SQLite integrity and foreign-key checks. Eight fixed full-text terms
+returned the same ordered top ten row IDs. These measurements cover additive startup
+migrations on this snapshot; a later rewrite needs its own destination comparison.
+
+## Compare replay and intent across closed SQLite copies
+
+Use Python 3.11+ with a SQLite build that can read the snapshot's FTS5 schema. Supply two
+different, closed standalone files. The verifier opens both with immutable, read-only SQLite
+connections and checks for sidecars and file changes. It prints aggregate counts and pass/fail
+checks. Exit codes are 0 for matching checks, 1 for a mismatch, and 2 for an incomplete comparison.
+
+```bash
+python3 -B scripts/storage/verify_ledger_copy.py \
+  --source /path/to/closed-original.db --candidate /path/to/closed-candidate.db
+```
+
+The replay comparison starts at position zero and visits every stored anchor in commit order.
+It checks the generation, high-water mark, deleted anchors and the event and session fields used
+by durable SSE, including exact event-type casing and the original timestamp. Each visible event
+must have an anchor. A second comparison checks all 14 original SQLite values and their storage
+types on every Decision, Handoff, Observation, Idea, Evidence, Braid and Projection, including
+mixed-case spellings. A candidate with reassigned physical rowids can pass.
+
+Both copies undergo SQLite integrity and foreign-key checks. Every FTS document must bind to
+an event, and every event must have an indexed document. For eight fixed terms the verifier
+compares **all** matching logical event IDs and BM25 scores, with ties ordered by event ID.
+Searches outside those terms need separate coverage. Schema changes must preserve the readable
+v3 event fields and the FTS-to-event rowid mapping for this comparison. A SQLite value or result
+row above the 64 MiB bound makes the comparison incomplete.
+
+The closed-copy rehearsal above passed these checks on all 685,173 anchors and 3,509 intent rows.
+That snapshot contained zero tombstones. A synthetic fixture covers deleted anchors and remapped
+physical rowids. A future vertical split still needs a destination-side proof of exact original
+hook reconstruction or verbatim quarantine, coverage for the other canonical stores, and a
+rehearsal of the final delta and cutover interval.
+
+### Rehearse hook reconstruction from stored parts
+
+The bounded hook rehearsal writes a **private temporary candidate**, closes it, and verifies the
+persisted values against the closed original. Supply a scratch filesystem suitable for captured
+content via `TMPDIR`. The candidate file is private to the caller and the rehearsal removes it on
+normal completion. An existing closed candidate in the same scratch schema can be checked with
+`--candidate /path/to/candidate.db` in place of `--rehearse`. Both inputs in that mode are read-only.
+
+```bash
+python3 -B scripts/storage/verify_hook_projection.py --source /path/to/closed-original.db \
+  --rehearse --after-position 0 --limit 256
+```
+
+A scratch origin row binds the stream generation. Each hook record binds its position and event ID
+to the surrounding metadata, the remaining raw hook fields, explicit lifts and references to exact
+input/output aliases in a separate payload row. The reader rejects an ambiguous or overlapping
+reference. It reassembles the **whole metadata object**, compares its canonical SHA-256 with the
+original and checks the original input/output storage types and bytes. This preserves conflicts
+between outer metadata and nested fields, null, false, empty values, array order and original JSON
+number spellings. Object order, whitespace and equivalent string escapes are normalized.
+
+Malformed or duplicate-key JSON, non-object hooks and inputs above the 16 MiB parsing bound require
+a quarantine row carrying the exact original metadata bytes and storage type. The same event's input
+and output bytes must still be available. Absent hooks retain their original metadata, and deleted
+anchors retain their identity. The published command emits counts, generation agreement and pass/fail.
+Each run accepts at most 2,048 source positions. The candidate allocation is capped at 256 MiB, and
+an unreadable row or exhausted limit leaves the comparison incomplete.
+
+Four windows of 256 positions starting at successive quarters of the same closed snapshot verified
+1,001 reconstructed metadata objects and 23 originals without hooks. This sample contained zero
+quarantines. Synthetic fixtures cover ambiguous data, missing or swapped components, conflicting
+outer fields, Antigravity `result` and `error`, and Claude `duration_ms` and `prompt_id`. This
+schema is a scratch proof. A production projection needs its own persisted adapter, full-corpus
+comparison, final delta, and cutover rehearsal.
+
+### Rehearse the final delta
+
+```bash
+python3 -B scripts/storage/rehearse_copy_delta.py
+```
+
+This command accepts no database paths. It creates a synthetic WAL source and copies it while
+a second connection commits between backup pages. The read transaction pins the initial checkpoint.
+A source transaction rolls back its allocated position. Three later anchors commit, including one
+late-timestamp event and one event deleted after capture. A simulated interruption tests atomic
+rollback of the candidate's event, index, session and checkpoint state. Retry restores the three
+anchors, and a second replay applies zero. The independent closed-copy verifier checks the result.
+
+Additional writes change an existing broadcast and a historical prompt's inferred human text.
+All nine ledger checks still pass, while direct comparisons of those mutable fields fail.
+An edit to a session without new events and deletion of an older event then make replay diverge.
+The stream generation and high-water still match and the position delta discovers zero anchors.
+A fresh closed reference copy passes each check. The command exits successfully when it observes
+this entire sequence, including the expected mismatches.
+
+A separate packaged-recorder rehearsal cleared a broadcast through its ordinary HTTP endpoint
+while a native SQLite backup was copying pages. The source and backup both finished at stream
+position one. The source held one cleared broadcast and the backup held zero.
+
+A final cutover therefore needs a consistent final read of each mutable relation, or a complete
+transactional change log that covers updates and deletes as well as inserts. This includes changes
+to older event payloads and to session state, even when no recent event references the session.
+The fixture establishes this correctness requirement. It supplies no production cutover timing.

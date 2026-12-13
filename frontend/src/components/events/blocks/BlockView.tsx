@@ -2,6 +2,9 @@ import { createMemo, For, Show, type JSX } from "solid-js";
 import { parseApplyPatch } from "../../../lib/patch";
 import type { DetailBlock } from "../../../lib/presenters/types";
 import type { PatchFileStub } from "../../../lib/patch";
+import { readerTextPreview } from "../../../lib/payloadPreview";
+import RecordedSource from "./RecordedSource";
+import MarkdownBlock from "./MarkdownBlock";
 import ToolPayload from "../ToolPayload";
 import FileReferenceActions from "../FileReferenceActions";
 import BashBlock from "./BashBlock";
@@ -40,8 +43,50 @@ export default function BlockView(props: {
           <pre class="detail-pre">{block.text}</pre>
         </LazyDetails>
       );
-    case "markdown": // rendered as plain text until slice 5
-      return <pre class="detail-pre detail-pre--inline">{block.text}</pre>;
+    case "markdown":
+      return (
+        <LazyDetails summary={block.label}>
+          <MarkdownBlock text={block.text} />
+        </LazyDetails>
+      );
+    case "fileSearch":
+      return (
+        <LazyDetails summary={block.summary}>
+          <Show when={block.preview} fallback={<p>No results returned.</p>}>
+            <pre class="detail-pre">{block.preview}</pre>
+          </Show>
+          <Show when={block.clipped}>
+            <p class="tool-payload-note">Preview shortened.</p>
+          </Show>
+          <For each={block.notes}>{(note) => <p class="tool-payload-note">{note}</p>}</For>
+          <RecordedSource label="search input" text={block.input} />
+          <RecordedSource label="search result" text={block.output} />
+        </LazyDetails>
+      );
+    case "plan":
+      return (
+        <LazyDetails summary={`Plan (${block.total} ${block.total === 1 ? "step" : "steps"})`}>
+          <Show when={block.explanation}>
+            {(value) => <p>{readerTextPreview(value()).text}</p>}
+          </Show>
+          <ol class="recorded-plan">
+            <For each={block.steps}>
+              {(item) => (
+                <li>
+                  <span class="plan-step-status">{displayStatus(item.status)}</span>{" "}
+                  <span>{readerTextPreview(item.step, { chars: 360, nonemptyLines: 3 }).text}</span>
+                </li>
+              )}
+            </For>
+          </ol>
+          <Show when={block.total > block.steps.length}>
+            <p class="tool-payload-note">
+              Showing {block.steps.length} of {block.total} steps.
+            </p>
+          </Show>
+          <RecordedSource label="plan input" text={block.input} />
+        </LazyDetails>
+      );
     case "text":
       return (
         <LazyDetails summary={block.label} class="detail-block">
@@ -49,13 +94,9 @@ export default function BlockView(props: {
         </LazyDetails>
       );
     case "json":
-    case "plan": // JSON view until slice 5 ships the plan component
       return (
-        <LazyDetails
-          summary={block.kind === "json" ? block.label : "Plan"}
-          class="detail-block detail-block--json"
-        >
-          <pre class="detail-pre">{safeStringify(block.kind === "json" ? block.value : block)}</pre>
+        <LazyDetails summary={block.label} class="detail-block detail-block--json">
+          <pre class="detail-pre">{safeStringify(block.value)}</pre>
         </LazyDetails>
       );
     case "fallback":
@@ -112,5 +153,20 @@ function safeStringify(value: unknown): string {
     return JSON.stringify(value, null, 2);
   } catch {
     return String(value);
+  }
+}
+
+function displayStatus(status: string): string {
+  switch (status) {
+    case "in_progress":
+      return "In progress";
+    case "completed":
+      return "Completed";
+    case "pending":
+      return "Pending";
+    default:
+      return (
+        readerTextPreview(status, { chars: 60, nonemptyLines: 1 }).text || "Status unavailable"
+      );
   }
 }

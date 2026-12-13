@@ -61,7 +61,7 @@ test("project stories fetch on selection and preserve the persisted Timeline vie
   page.on("request", (request) => {
     const pathname = new URL(request.url()).pathname;
 
-    if (pathname === `/api/projects/${project!.projectKey}/timeline`) {
+    if (pathname === `/api/projects/${project!.projectKey}/timeline/page`) {
       requests.timeline += 1;
     }
 
@@ -75,7 +75,7 @@ test("project stories fetch on selection and preserve the persisted Timeline vie
 
   await page.getByRole("button", { name: "Timeline", exact: true }).click();
   await expect(page.locator(".project-timeline-row").first()).toBeVisible();
-  expect(requests).toEqual({ timeline: 2, trajectory: 1 });
+  expect(requests).toEqual({ timeline: 1, trajectory: 1 });
 
   requests.timeline = 0;
   requests.trajectory = 0;
@@ -85,5 +85,64 @@ test("project stories fetch on selection and preserve the persisted Timeline vie
     "true",
   );
   await expect(page.locator(".project-timeline-row").first()).toBeVisible();
-  expect(requests).toEqual({ timeline: 2, trajectory: 0 });
+  expect(requests).toEqual({ timeline: 1, trajectory: 0 });
+});
+
+test("older project timeline blocks stay anchored when a new capture arrives", async ({
+  page,
+  request,
+}) => {
+  assertSafeSeedBaseUrl(test.info().project.use.baseURL || "http://127.0.0.1:8799");
+  const session = randomUUID();
+  const cwd = `/fixtures/timeline-${session}`;
+  const projectKey = Buffer.from(cwd).toString("base64url");
+  const label = (n: number) => `Timeline block ${String(n).padStart(3, "0")}`;
+  async function capture(n: number) {
+    const response = await request.post("/api/events", {
+      data: {
+        source: "codex",
+        clientSessionId: session,
+        cwd,
+        eventType: "Observation",
+        role: "assistant",
+        text: label(n),
+        observedAt: `2021-01-01T00:00:00.${String(n).padStart(9, "0")}Z`,
+      },
+    });
+    expect(response.ok()).toBeTruthy();
+    await response.dispose();
+  }
+  for (let start = 1; start <= 252; start += 8) {
+    const group = Array.from({ length: Math.min(8, 253 - start) }, (_, i) => capture(start + i));
+    await Promise.all(group);
+  }
+
+  const path = `/api/projects/${projectKey}/timeline`;
+  const pages: URL[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith(path)) pages.push(url);
+  });
+  await page.goto(`/projects/${projectKey}`);
+  await page.getByRole("button", { name: "Timeline", exact: true }).click();
+  const rows = page.locator(".project-timeline-row .event-card-head strong");
+  await expect(rows).toHaveCount(250);
+  await expect(rows.first()).toHaveText(label(252));
+  await expect(rows.last()).toHaveText(label(3));
+  expect(pages.map((url) => url.pathname)).toEqual([path + "/page"]);
+  expect(pages[0].searchParams.has("before")).toBe(false);
+
+  await capture(253);
+  const older = page.getByRole("button", { name: "Load older blocks" });
+  await older.click();
+  await expect(older).toHaveCount(0);
+  expect(await rows.allTextContents()).toEqual(
+    Array.from({ length: 252 }, (_, i) => label(252 - i)),
+  );
+  expect(pages).toHaveLength(2);
+  expect(pages[1].searchParams.get("before")).toBeTruthy();
+
+  await page.reload();
+  await expect(rows.first()).toHaveText(label(253));
+  await expect(page.getByText("253 blocks", { exact: true })).toBeVisible();
 });

@@ -32,7 +32,6 @@ public class OllamaEmbeddingClient implements QueryEmbedder {
     @Override
     public AskComponentStatus status() {
         if (!properties.isEmbeddingEnabled()) {
-
             return AskComponentStatus.disabled("embeddings disabled");
         }
         try {
@@ -40,8 +39,7 @@ public class OllamaEmbeddingClient implements QueryEmbedder {
 
             return AskComponentStatus.available(properties.getEmbeddingModel());
         } catch (RestClientException ex) {
-
-            return AskComponentStatus.unavailable(ex.getMessage());
+            return AskComponentStatus.unavailable(AskProviderFailure.detail("Embedding provider", ex));
         }
     }
 
@@ -66,19 +64,17 @@ public class OllamaEmbeddingClient implements QueryEmbedder {
 
             return embedding;
         } catch (RestClientException ex) {
-            throw new AskDependencyUnavailable(ex.getMessage());
+            throw new AskDependencyUnavailable(AskProviderFailure.detail("Embedding provider", ex));
         }
     }
 
     private static float[] extractEmbedding(Map<?, ?> response) {
         Object embedding = response == null ? null : response.get("embedding");
         if (embedding instanceof List<?> list) {
-
             return toFloatArray(list);
         }
         Object embeddings = response == null ? null : response.get("embeddings");
         if (embeddings instanceof List<?> outer && !outer.isEmpty() && outer.getFirst() instanceof List<?> first) {
-
             return toFloatArray(first);
         }
         throw new AskDependencyUnavailable("embedding response did not include a vector");

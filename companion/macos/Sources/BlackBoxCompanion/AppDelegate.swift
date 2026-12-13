@@ -27,6 +27,21 @@ struct ShellEnvironment {
     }
 }
 
+// WebKit owns registered handlers for the lifetime of its content controller.
+private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
+    private weak var receiver: WKScriptMessageHandler?
+
+    init(_ receiver: WKScriptMessageHandler) {
+        self.receiver = receiver
+    }
+
+    func userContentController(
+        _ controller: WKUserContentController, didReceive message: WKScriptMessage
+    ) {
+        receiver?.userContentController(controller, didReceive: message)
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate {
     private let options: Options
     private let environment: ShellEnvironment
@@ -72,7 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = environment.websiteDataStore
-        configuration.userContentController.add(self, name: "companion")
+        configuration.userContentController.add(WeakScriptMessageHandler(self), name: "companion")
         // DraggableWebView (not plain WKWebView) so isMovableByWindowBackground below actually works;
         // see its doc comment.
         webView = DraggableWebView(frame: .zero, configuration: configuration)

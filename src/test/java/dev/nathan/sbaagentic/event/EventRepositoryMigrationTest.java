@@ -24,6 +24,30 @@ import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 class EventRepositoryMigrationTest {
 
     @Test
+    void addsBroadcastTtlProvenanceWithoutChangingLegacyRows(@TempDir Path tempDir) {
+        var source = new DriverManagerDataSource("jdbc:sqlite:" + tempDir.resolve("legacy-broadcasts.db"));
+        var schema = new ResourceDatabasePopulator(new ClassPathResource("schema.sql"));
+        schema.execute(source);
+        var jdbc = new JdbcTemplate(source);
+        jdbc.execute("ALTER TABLE project_broadcasts DROP COLUMN ttl_explicit");
+        jdbc.update("""
+                INSERT INTO project_broadcasts
+                  (id, project_scope, broadcast_key, kind, message, severity, source, created_at, updated_at)
+                VALUES ('old', '/fixture', 'topic', 'tentacle', 'Review', 'info', 'manual', ?, ?)
+                """, "2020-01-01T00:00:00.000Z", "2020-01-01T02:00:00.000Z");
+        var before = jdbc.queryForMap("SELECT * FROM project_broadcasts WHERE id = 'old'");
+        var clock = java.time.Clock.systemUTC();
+        var repository = new RecordingSqlStore(jdbc, new ObjectMapper(), clock, new EventFtsIndex(jdbc, clock));
+        schema.execute(source);
+        repository.ensureSchema();
+        repository.ensureSchema();
+        var after = jdbc.queryForMap("SELECT * FROM project_broadcasts WHERE id = 'old'");
+        assertThat(after).containsEntry("ttl_explicit", null);
+        after.remove("ttl_explicit");
+        assertThat(after).isEqualTo(before);
+    }
+
+    @Test
     void receiptSchemaUpgradeKeepsExistingSessionsAndEvents(@TempDir Path tempDir) {
         DriverManagerDataSource dataSource =
                 new DriverManagerDataSource("jdbc:sqlite:" + tempDir.resolve("pre-receipts.db"));

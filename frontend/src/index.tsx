@@ -7,6 +7,7 @@ import "./theme.css";
 import "./activity.css";
 
 const ActivityPage = lazyRoute<ActivityPageProps>(() => import("./pages/ActivityPage"));
+const BoardPage = lazyRoute(() => import("./pages/BoardPage"));
 const BroadcastsPage = lazyRoute(() => import("./pages/BroadcastsPage"));
 const CompanionPage = lazyRoute(() => import("./pages/CompanionPage"));
 const GraphPage = lazyRoute(() => import("./pages/GraphPage"));
@@ -41,6 +42,7 @@ render(
       <Route path="/projects/:projectKey" component={ProjectsPage} />
       <Route path="/graph" component={GraphPage} />
       <Route path="/ideas" component={IdeasPage} />
+      <Route path="/board" component={BoardPage} />
       <Route path="/broadcasts" component={BroadcastsPage} />
       <Route path="/companion" component={CompanionPage} />
     </Router>

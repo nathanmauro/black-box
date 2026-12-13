@@ -5,14 +5,17 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.nathan.sbaagentic.memory.MemoryEventReader;
 import dev.nathan.sbaagentic.memory.MemoryEventReader.RecallCandidate;
+import dev.nathan.sbaagentic.memory.PaletteSearchHit;
 import dev.nathan.sbaagentic.memory.internal.application.port.CompactEventReader;
 import dev.nathan.sbaagentic.memory.internal.application.port.IdeaEventReader;
+import dev.nathan.sbaagentic.memory.internal.application.port.RankedRecallReader;
 import dev.nathan.sbaagentic.query.EventQuery;
 import dev.nathan.sbaagentic.query.EventQuery.Field;
 import dev.nathan.sbaagentic.query.ProjectEventScan;
 import dev.nathan.sbaagentic.query.SqlInstant;
 import dev.nathan.sbaagentic.recording.AgentEvent;
 import dev.nathan.sbaagentic.recording.EventTextIndex;
+import dev.nathan.sbaagentic.recording.SqliteReadInterrupt;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -21,13 +24,17 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Read-only SQLite projections over the recording-owned event tables. */
 @Repository
-public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventReader, IdeaEventReader {
+@Transactional(readOnly = true)
+public class MemorySqlQueryAdapter
+        implements MemoryEventReader, CompactEventReader, IdeaEventReader, RankedRecallReader {
 
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
 
@@ -38,6 +45,11 @@ public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventRea
               ELSE rtrim(trim(s.cwd), '/')
             END
             """;
+
+    private static final String FULL_SEARCH =
+            "SELECT e.id, e.session_id, e.source, e.client_session_id, e.turn_id, e.event_type, "
+                    + "e.role, e.text, e.tool_name, e.tool_input_json, e.tool_output_json, e.metadata_json, "
+                    + "e.observed_at, e.human_text\n";
 
     private static final String COMPACT_PROJECTION =
             "SELECT substr(e.id,1,257) AS id, substr(e.session_id,1,257) AS session_id, "
@@ -54,6 +66,12 @@ public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventRea
      */
     private static final String TEXT_INDEX_MEMBER =
             "+e.rowid IN (SELECT rowid FROM event_fts WHERE event_fts MATCH ?)";
+
+    private static final String RECALL_EVENT_COLUMNS = """
+            e.id, e.session_id, e.source, e.client_session_id, e.turn_id, e.event_type,
+            e.role, e.text, e.tool_name, e.tool_input_json, e.tool_output_json, e.metadata_json,
+            e.observed_at, s.cwd AS recall_cwd
+            """;
 
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
@@ -96,35 +114,59 @@ public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventRea
 
     @Override
     public List<AgentEvent> searchEvents(String query, List<String> projectScopes, int limit) {
-
         return searchEvents(query, projectScopes, limit, false);
     }
 
     @Override
     public List<AgentEvent> searchEvents(String query, List<String> projectScopes, int limit, boolean humanOnly) {
-
         return searchProjection(
                 EventQuery.parse(query),
                 projectScopes,
                 limit,
                 clock,
                 null,
-                false,
+                FULL_SEARCH,
                 humanOnly,
                 this::mapEventWithHumanText);
     }
 
     @Override
+    public List<PaletteSearchHit> paletteHits(EventQuery query, List<String> scopes, int limit, boolean humanOnly) {
+        String text = humanOnly ? "e.human_text" : "e.text";
+        String columns = "SELECT e.id, e.session_id, e.source, e.event_type, e.observed_at, e.tool_name, " + text
+                + " AS label_text\n";
+
+        return searchProjection(
+                query,
+                scopes,
+                limit,
+                clock,
+                null,
+                columns,
+                humanOnly,
+                (rs, row) -> new PaletteSearchHit(
+                        rs.getString("id"),
+                        rs.getString("session_id"),
+                        rs.getString("source"),
+                        rs.getString("event_type"),
+                        Instant.parse(rs.getString("observed_at")),
+                        PaletteSearchHit.label(
+                                rs.getString("label_text"),
+                                rs.getString("tool_name"),
+                                rs.getString("event_type"),
+                                humanOnly)));
+    }
+
+    @Override
     public List<Candidate> searchCompact(
             EventQuery query, List<String> projectScopes, int limit, Clock requestClock, String excludeSession) {
-
         return searchProjection(
                 query,
                 projectScopes,
                 limit,
                 requestClock,
                 excludeSession,
-                true,
+                COMPACT_PROJECTION + "\n",
                 false,
                 (rs, row) -> new Candidate(
                         rs.getString("id"),
@@ -211,7 +253,7 @@ public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventRea
             int limit,
             Clock requestClock,
             String excludeSession,
-            boolean compact,
+            String columns,
             boolean humanOnly,
             RowMapper<T> mapper) {
         boolean textIndexed = !postgres
@@ -221,18 +263,22 @@ public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventRea
         if (!textIndexed) {
 
             return searchProjection(
-                    facets, projectScopes, limit, requestClock, excludeSession, compact, humanOnly, mapper, false);
+                    facets, projectScopes, limit, requestClock, excludeSession, columns, humanOnly, mapper, false);
         }
         try {
 
             return searchProjection(
-                    facets, projectScopes, limit, requestClock, excludeSession, compact, humanOnly, mapper, true);
+                    facets, projectScopes, limit, requestClock, excludeSession, columns, humanOnly, mapper, true);
         } catch (DataAccessException ex) {
+            // A read deadline or a pool timeout says nothing about the FTS table.
+            if (SqliteReadInterrupt.causedBy(ex) || ex instanceof CannotGetJdbcConnectionException) {
+                throw ex;
+            }
             // A broken FTS table must never take search down: report it and rescan.
             textIndex.markUnavailable();
 
             return searchProjection(
-                    facets, projectScopes, limit, requestClock, excludeSession, compact, humanOnly, mapper, false);
+                    facets, projectScopes, limit, requestClock, excludeSession, columns, humanOnly, mapper, false);
         }
     }
 
@@ -242,21 +288,16 @@ public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventRea
             int limit,
             Clock requestClock,
             String excludeSession,
-            boolean compact,
+            String columns,
             boolean humanOnly,
             RowMapper<T> mapper,
             boolean textIndexed) {
-        String projection = compact
-                ? COMPACT_PROJECTION + "\n"
-                : "SELECT e.id, e.session_id, e.source, e.client_session_id, e.turn_id, e.event_type, "
-                        + "e.role, e.text, e.tool_name, e.tool_input_json, e.tool_output_json, e.metadata_json, "
-                        + "e.observed_at, e.human_text\n";
         if (!facets.hasAnyFacet()) {
             // Facetless legacy path: free text still sweeps the wider column set (event_type and
             // source included), but terms now AND per-term instead of matching one joined phrase.
             List<Object> args = new ArrayList<>();
             StringBuilder sql = new StringBuilder()
-                    .append(projection)
+                    .append(columns)
                     .append("  FROM agent_events e\n")
                     .append(" WHERE 1=1\n");
             if (humanOnly) {
@@ -290,7 +331,7 @@ public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventRea
         }
 
         List<Object> args = new ArrayList<>();
-        StringBuilder sql = new StringBuilder().append(projection).append("  FROM agent_events e\n");
+        StringBuilder sql = new StringBuilder().append(columns).append("  FROM agent_events e\n");
         boolean joinSessions = !facets.values(Field.PROJECT).isEmpty()
                 || !facets.excluded(Field.PROJECT).isEmpty()
                 || !facets.values(Field.PROJECT_EXACT).isEmpty()
@@ -396,7 +437,6 @@ public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventRea
                     default -> null;
                 };
         if (target == null) {
-
             return List.of();
         }
         int safeLimit = Math.max(1, Math.min(limit, 50));
@@ -413,7 +453,6 @@ public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventRea
 
     @Override
     public List<AgentEvent> recall(List<String> eventTypes, String scopeLike, Instant since, int limit) {
-
         return recallFiltered(eventTypes, scopeLike, since, limit, null, false, false);
     }
 
@@ -426,13 +465,54 @@ public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventRea
             List<String> projectScopes,
             boolean topicOnly,
             boolean includeSuperseded) {
-        if (eventTypes == null || eventTypes.isEmpty()) {
+        return lexicalRecall(
+                eventTypes,
+                scopeLike,
+                since,
+                limit,
+                projectScopes,
+                topicOnly,
+                includeSuperseded,
+                RECALL_EVENT_COLUMNS,
+                this::mapEvent);
+    }
 
+    @Override
+    public List<String> lexicalRecallIds(
+            List<String> kinds,
+            String topicLike,
+            Instant since,
+            int limit,
+            List<String> projects,
+            boolean includeSuperseded) {
+        return lexicalRecall(
+                kinds,
+                topicLike,
+                since,
+                limit,
+                projects,
+                true,
+                includeSuperseded,
+                "e.id",
+                (rs, row) -> rs.getString(1));
+    }
+
+    private <T> List<T> lexicalRecall(
+            List<String> eventTypes,
+            String scopeLike,
+            Instant since,
+            int limit,
+            List<String> projectScopes,
+            boolean topicOnly,
+            boolean includeSuperseded,
+            String columns,
+            RowMapper<T> mapper) {
+        if (eventTypes == null || eventTypes.isEmpty()) {
             return List.of();
         }
         List<Object> args = new ArrayList<>(eventTypes);
         SqlInstant.bind(args, since);
-        StringBuilder sql = recallSql(eventTypes);
+        StringBuilder sql = recallSql(eventTypes, columns);
         appendRecallFilters(sql, args, projectScopes, includeSuperseded);
         if (scopeLike != null) {
             if (topicOnly) {
@@ -450,12 +530,11 @@ public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventRea
         sql.append(" ORDER BY ").append(observedTime.descending("e.id")).append(" LIMIT ?");
         args.add(limit);
 
-        return jdbcTemplate.query(sql.toString(), this::mapEvent, args.toArray());
+        return jdbcTemplate.query(sql.toString(), mapper, args.toArray());
     }
 
     @Override
     public List<RecallCandidate> recallCandidates(List<String> eventTypes, Instant since) {
-
         return recallCandidatesFiltered(eventTypes, since, null, false);
     }
 
@@ -463,12 +542,11 @@ public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventRea
     public List<RecallCandidate> recallCandidatesFiltered(
             List<String> eventTypes, Instant since, List<String> projectScopes, boolean includeSuperseded) {
         if (eventTypes == null || eventTypes.isEmpty()) {
-
             return List.of();
         }
         List<Object> args = new ArrayList<>(eventTypes);
         SqlInstant.bind(args, since);
-        StringBuilder sql = recallSql(eventTypes);
+        StringBuilder sql = recallSql(eventTypes, RECALL_EVENT_COLUMNS);
         appendRecallFilters(sql, args, projectScopes, includeSuperseded);
         sql.append(" ORDER BY ").append(observedTime.descending("e.id"));
 
@@ -478,16 +556,55 @@ public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventRea
                 args.toArray());
     }
 
-    private StringBuilder recallSql(List<String> eventTypes) {
+    @Override
+    public List<String> eligibleRecallIds(
+            List<String> kinds, Instant since, List<String> scopes, boolean includeSuperseded) {
+        if (kinds.isEmpty()) return List.of();
+        List<Object> args = new ArrayList<>(kinds);
+        SqlInstant.bind(args, since);
+        StringBuilder sql = recallSql(kinds, "e.id");
+        appendRecallFilters(sql, args, scopes, includeSuperseded);
 
+        return jdbcTemplate.queryForList(sql.toString(), String.class, args.toArray());
+    }
+
+    @Override
+    public List<AgentEvent> recallPageEvents(
+            List<String> ids,
+            int limit,
+            List<String> kinds,
+            Instant since,
+            List<String> scopes,
+            boolean includeSuperseded) {
+        if (limit <= 0 || ids.isEmpty() || kinds.isEmpty()) return List.of();
+        List<Object> args = new ArrayList<>(kinds);
+        SqlInstant.bind(args, since);
+        StringBuilder sql = recallSql(kinds, RECALL_EVENT_COLUMNS);
+        sql.append(" AND e.id IN (")
+                .append(String.join(", ", Collections.nCopies(ids.size(), "?")))
+                .append(")");
+        args.addAll(ids);
+        // The vector provider runs outside a database transaction; recheck eligibility on hydration.
+        appendRecallFilters(sql, args, scopes, includeSuperseded);
+
+        sql.append(" ORDER BY CASE e.id");
+        for (int rank = 0; rank < ids.size(); rank++) {
+            sql.append(" WHEN ? THEN ").append(rank);
+        }
+        sql.append(" END LIMIT ?");
+        args.addAll(ids);
+        args.add(limit);
+
+        return jdbcTemplate.query(sql.toString(), this::mapEvent, args.toArray());
+    }
+
+    private StringBuilder recallSql(List<String> eventTypes, String columns) {
         return new StringBuilder("""
-                SELECT e.id, e.session_id, e.source, e.client_session_id, e.turn_id, e.event_type,
-                       e.role, e.text, e.tool_name, e.tool_input_json, e.tool_output_json, e.metadata_json,
-                       e.observed_at, s.cwd AS recall_cwd
+                SELECT %s
                   FROM agent_events e JOIN agent_sessions s ON e.session_id = s.id
                  WHERE e.event_type IN (%s) AND %s >= ?
                 """.formatted(
-                        String.join(", ", Collections.nCopies(eventTypes.size(), "?")), observedTime.expression()));
+                columns, String.join(", ", Collections.nCopies(eventTypes.size(), "?")), observedTime.expression()));
     }
 
     private void appendRecallFilters(
@@ -520,7 +637,6 @@ public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventRea
     @Override
     public Map<String, DecisionRelation> decisionRelations(List<String> eventIds) {
         if (eventIds.isEmpty()) {
-
             return Map.of();
         }
         String placeholders = String.join(", ", Collections.nCopies(eventIds.size(), "?"));
@@ -550,7 +666,6 @@ public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventRea
     @Override
     public List<TypedEvent> eventsOfType(String eventType, String textPrefix, Cursor before, int limit) {
         if (eventType == null || eventType.isBlank() || limit <= 0) {
-
             return List.of();
         }
         List<Object> args = new ArrayList<>();
@@ -592,7 +707,6 @@ public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventRea
     private static void appendInList(
             StringBuilder sql, List<Object> args, String columnExpr, List<String> values, boolean negated) {
         if (values.isEmpty()) {
-
             return;
         }
         sql.append("   AND ")
@@ -606,7 +720,6 @@ public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventRea
     private void appendProjectGroup(
             StringBuilder sql, List<Object> args, List<String> groups, List<String> projectScopes, int limit) {
         if (groups.isEmpty()) {
-
             return;
         }
         List<String> scopes = projectScopes == null ? List.of() : projectScopes;
@@ -650,7 +763,6 @@ public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventRea
     }
 
     private AgentEvent mapEvent(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {
-
         return new AgentEvent(
                 rs.getString("id"),
                 rs.getString("session_id"),
@@ -689,14 +801,11 @@ public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventRea
 
     private Map<String, Object> fromJsonMap(String json) {
         if (json == null || json.isBlank()) {
-
             return Map.of();
         }
         try {
-
             return objectMapper.readValue(json, MAP_TYPE);
         } catch (JsonProcessingException ex) {
-
             return Map.of("unparsed", json);
         }
     }

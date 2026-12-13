@@ -1,4 +1,3 @@
-import { readerTextPreview } from "../lib/payloadPreview";
 import { useNavigate } from "@solidjs/router";
 import {
   createEffect,
@@ -9,7 +8,7 @@ import {
   onCleanup,
   Show,
 } from "solid-js";
-import { getSessions, search, type AgentSession } from "../lib/api";
+import { getSessions, searchPalette, type AgentSession } from "../lib/api";
 import { humanOnly, leadLine, toggleHumanOnly } from "../lib/humanOnly";
 import { sourceLabel, timeAgo, truncatePath } from "../lib/format";
 import KindBadge from "./KindBadge";
@@ -36,7 +35,13 @@ const NAV_ITEMS = [
     id: "nav-activity",
     label: "Activity",
     path: "/",
-    meta: "filter events, browse sessions, or ask memory",
+    meta: "filter the recorded event stream",
+  },
+  {
+    id: "nav-board",
+    label: "Board",
+    path: "/board",
+    meta: "review hazards, open loops and decisions",
   },
   {
     id: "nav-projects",
@@ -44,6 +49,20 @@ const NAV_ITEMS = [
     path: "/projects",
     meta: "inspect grouped project history and storylines",
   },
+  {
+    id: "nav-browse",
+    label: "Browse",
+    path: "/?view=browse",
+    meta: "read session turns and commands",
+  },
+  { id: "nav-ask", label: "Ask", path: "/?view=ask", meta: "ask a question about recorded memory" },
+  {
+    id: "nav-broadcasts",
+    label: "Broadcasts",
+    path: "/broadcasts",
+    meta: "review and update project notices",
+  },
+  { id: "nav-graph", label: "Graph", path: "/graph", meta: "map recalled intent by project" },
   { id: "nav-recall", label: "Recall", path: "/recall", meta: "structured decisions and handoffs" },
   {
     id: "nav-ideas",
@@ -61,14 +80,14 @@ export default function CommandPalette(props: CommandPaletteProps) {
   const [remoteQuery, setRemoteQuery] = createSignal<RemoteQuery>();
   const [sessions] = createResource(
     () => (props.open ? { human: humanOnly() } : undefined),
-    async ({ human }) => getSessions(120, false, human),
+    async ({ human }) => getSessions(120, false, human, { includeSummary: false }),
     {
       initialValue: [] as AgentSession[],
     },
   );
   const [fallback] = createResource(remoteQuery, async (request) => ({
     request,
-    response: await search(request.q, 8, request.human),
+    response: await searchPalette(request.q, 8, request.human),
   }));
   const remoteResult = createMemo(() => {
     const result = fallback();
@@ -128,15 +147,10 @@ export default function CommandPalette(props: CommandPaletteProps) {
       .map((session) => sessionItem(session, navigate, close));
     const remoteEvents =
       remoteResult()
-        ?.local?.filter((event) => !humanOnly() || Boolean(event.humanText?.trim()))
-        .slice(0, 5)
+        ?.slice(0, 5)
         .map((event) => ({
           id: `event-${event.id}`,
-          label: humanOnly()
-            ? leadLine(event.humanText) || event.eventType
-            : event.text?.trim()
-              ? eventLabel(event.text)
-              : event.toolName || event.eventType,
+          label: event.label,
           meta: `${sourceLabel(event.source)} · ${timeAgo(event.observedAt)}`,
           kind: "event" as const,
           eventKind: event.eventType,
@@ -229,7 +243,10 @@ export default function CommandPalette(props: CommandPaletteProps) {
             ref={inputRef}
             class="palette-input"
             value={query()}
-            onInput={(event) => setQuery(event.currentTarget.value)}
+            onInput={(event) => {
+              setQuery(event.currentTarget.value);
+              setActive(0);
+            }}
             placeholder="Jump to session or filter Stream..."
             autocomplete="off"
           />
@@ -314,10 +331,3 @@ function normalize(value: string): string {
 }
 
 // Presentation only: keep search and exact-source navigation on the complete canonical event.
-function eventLabel(text: string): string {
-  const singleLine = text.replace(/\s+/g, " ").trim();
-
-  return singleLine.length <= 120
-    ? singleLine
-    : readerTextPreview(singleLine, { chars: 119, nonemptyLines: 1 }).text;
-}

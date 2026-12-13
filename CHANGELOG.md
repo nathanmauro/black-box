@@ -12,7 +12,12 @@ All notable changes to this project will be documented in this file.
   estimate of both costs. A quiet project's Stream page went from a 20 s deadline failure to 0.03 s.
 - Query-free Stream facet counts read only indexes and are served from a snapshot that is at most
   15 s old, or up to about 2 minutes old while a background refresh runs. See
-  `docs/performance/sqlite-read-plans.md`.
+  `docs/performance/sqlite-read-plans.md`. Those counts keep a weak `ETag`, so an unchanged
+  snapshot answers 304.
+- SQLite captures write through a dedicated one-connection writer pool, and read-only requests use
+  a separate reader pool that stops a read at two seconds with 503 `sqlite_read_timeout`. The
+  Stream feed page and its filter counts keep their own 20 s and 5 s budgets on that pool; an
+  interrupted feed page now answers `sqlite_read_timeout` instead of `read_timeout`.
 
 ## [0.4.0] - 2026-12-13
 
