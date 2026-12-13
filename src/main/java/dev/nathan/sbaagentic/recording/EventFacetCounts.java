@@ -14,7 +14,8 @@ import java.util.List;
  * <p>When counts are unavailable — free text present while the FTS backfill is still running, or
  * a live MATCH failure — the envelope degrades to {@code {total: null, fields: null, reason:
  * "backfill"}} instead of running four unindexed LIKE scans. Consumers must omit the number
- * entirely in that case (never render a stale or approximate count).
+ * entirely in that case (never render a stale or approximate count). An overlapping SQLite
+ * scan uses the same envelope with {@code reason="busy"} so capture can keep making progress.
  */
 public record EventFacetCounts(Long total, Fields fields, String reason) {
 

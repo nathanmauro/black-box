@@ -188,6 +188,12 @@ session, Hybrid Storyline, and saved-meld reads resolve through the same identit
 worktree URLs continue to resolve to the primary project. The hidden `project_group:` Activity facet
 uses this grouped identity, while `project_exact:` remains a raw exact-path filter.
 
+Stream counts resolve the project's session IDs before counting matching events. The paged
+feed keeps its chronological lookup so it can stop as soon as the page is full. SQLite runs
+one optional filter-count request at a time to leave connections available for capture and
+replay. Overlapping requests to `GET /api/events/facets` return `reason: "busy"` with null
+`total` and `fields`. The UI omits unavailable counts and continues to show the feed.
+
 Grouping never rewrites `agent_sessions.cwd`, raw events, or historical meld rows. Projects
 remain a continuity read model with their existing identity-curation controls.
 

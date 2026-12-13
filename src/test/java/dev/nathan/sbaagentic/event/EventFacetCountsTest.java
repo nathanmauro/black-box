@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite.EventFtsIndex;
 import dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite.RecordingSqlStore;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -203,6 +204,33 @@ class EventFacetCountsTest {
 
         assertThat(counts.total()).isEqualTo(1);
         assertThat(counts.fields().source()).containsExactly(new EventFacetCounts.ValueCount("codex-" + key, 1));
+    }
+
+    @Test
+    void projectCountsStayWithinTheGroupEvenWhenDroppingAKindFilter() {
+        String key = uniqueKey("group");
+        String primary = "/tmp/" + key;
+        String alias = primary + "-worktree";
+        Instant now = Instant.parse("2026-07-01T12:00:00Z");
+        seed(key, "codex", key + "-a", "Decision", primary, null, now);
+        seed(key, "claude", key + "-b", "Handoff", alias + "/", "Read", now);
+        seed(key, "codex", key + "-c", "Decision", primary + "-outside", null, now);
+
+        List<String> scopes = List.of(primary, alias);
+        String group = "project_group:" + primary;
+        assertThat(repository.facetCounts(group, true, scopes).total()).isEqualTo(2);
+        assertThat(repository.facetCounts(group, true, List.of()).total()).isZero();
+
+        EventFacetCounts counts = repository.facetCounts(group + " kind:Decision", true, scopes);
+        assertThat(counts.total()).isOne();
+        assertThat(counts.fields().project()).containsExactly(new EventFacetCounts.ValueCount(primary, 1));
+        assertThat(counts.fields().kind())
+                .extracting(EventFacetCounts.ValueCount::value)
+                .containsExactlyInAnyOrder("Decision", "Handoff");
+        assertThat(repository
+                        .facetCounts(group + " project_exact:" + alias, true, scopes)
+                        .total())
+                .isOne();
     }
 
     private void seed(
