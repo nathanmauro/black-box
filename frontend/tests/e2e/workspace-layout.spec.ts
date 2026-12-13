@@ -37,3 +37,21 @@ for (const width of [320, 390, 768, 1440]) {
     }
   });
 }
+
+test("trajectory labels select the same nodes as their markers", async ({ page }) => {
+  await page.goto("/projects");
+  await page.locator(".project-catalog-row").filter({ hasText: E2E_PROJECT_CWD }).first().click();
+  const graph = page.locator(".project-trajectory");
+  const head = graph.locator('[data-node-kind="head"]');
+  const projection = graph.locator('[data-node-kind="future-ghost"]').first();
+
+  await head.locator(".traj-node-shape").click();
+  await expect(head).toHaveAttribute("aria-pressed", "true");
+  await projection.locator(".traj-label").click();
+  await expect(projection).toHaveAttribute("aria-pressed", "true");
+  await expect(head).toHaveAttribute("aria-pressed", "false");
+  await head.locator(".traj-label").click();
+  await expect(head).toHaveAttribute("aria-pressed", "true");
+  await projection.locator(".traj-eyebrow").click();
+  await expect(projection).toHaveAttribute("aria-pressed", "true");
+});

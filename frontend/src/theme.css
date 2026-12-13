@@ -4861,7 +4861,6 @@ textarea::placeholder {
   stroke-width: 4px;
   stroke-linejoin: round;
   font-family: var(--font-mono);
-  pointer-events: none;
 }
 .traj-label {
   fill: var(--text-bright);
