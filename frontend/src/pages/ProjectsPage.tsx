@@ -193,7 +193,9 @@ function ProjectCatalog() {
   const storylineCount = createMemo(() =>
     storyView() === "trajectory"
       ? `${trajectoryGraph().nodes.length.toLocaleString()} ${trajectoryGraph().nodes.length === 1 ? "node" : "nodes"}`
-      : `${(timelineValue().count ?? 0).toLocaleString()} ${timelineValue().count === 1 ? "block" : "blocks"}`,
+      : timelineValue().count == null
+        ? "counting blocks"
+        : `${timelineValue().count!.toLocaleString()} ${timelineValue().count === 1 ? "block" : "blocks"}`,
   );
 
   createEffect(() => {

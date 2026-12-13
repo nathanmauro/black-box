@@ -19,10 +19,13 @@ public class ProjectService implements ProjectOperations {
 
     private final ProjectCatalogStore repository;
     private final ProjectAliasService aliasService;
+    private final TimelineCountSnapshots timelineCounts;
 
-    public ProjectService(ProjectCatalogStore repository, ProjectAliasService aliasService) {
+    public ProjectService(
+            ProjectCatalogStore repository, ProjectAliasService aliasService, TimelineCountSnapshots timelineCounts) {
         this.repository = repository;
         this.aliasService = aliasService;
+        this.timelineCounts = timelineCounts;
     }
 
     public List<ProjectSummary> projects() {
@@ -63,7 +66,9 @@ public class ProjectService implements ProjectOperations {
                 canonical,
                 ProjectKeyCodec.labelFor(canonical),
                 pageSize,
-                cursor == null ? repository.countTimelineBlocks(canonical) : null,
+                cursor == null
+                        ? timelineCounts.count(canonical, () -> repository.countTimelineBlocks(canonical))
+                        : null,
                 page.items(),
                 next);
     }
