@@ -193,6 +193,10 @@ feed keeps its chronological lookup so it can stop as soon as the page is full. 
 one optional filter-count request at a time to leave connections available for capture and
 replay. Overlapping requests to `GET /api/events/facets` return `reason: "busy"` with null
 `total` and `fields`. The UI omits unavailable counts and continues to show the feed.
+SQLite cannot cancel a statement when the browser disconnects, so the feed and the counts also
+run under a read deadline (a SQLite progress handler): counts past `sba.stream.count-deadline`
+return `reason: "timeout"`, and a feed page past `sba.stream.feed-deadline` returns 503
+`read_timeout`. Either way the connection goes back to the pool.
 
 Grouping never rewrites `agent_sessions.cwd`, raw events, or historical meld rows. Projects
 remain a continuity read model with their existing identity-curation controls.

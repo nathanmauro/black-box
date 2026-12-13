@@ -26,6 +26,7 @@ import dev.nathan.sbaagentic.recording.TurnFollowup;
 import dev.nathan.sbaagentic.recording.internal.application.port.RecordingStore;
 import jakarta.annotation.PostConstruct;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -37,10 +38,13 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
 import org.springframework.dao.EmptyResultDataAccessException;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -86,7 +90,12 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
     private final EventFtsIndex ftsIndex;
     private final boolean postgres;
     private final SqlInstant observedTime;
+    private static final Duration FEED_SLOT_WAIT = Duration.ofSeconds(2);
+
     private final Semaphore sqliteFacetSlot = new Semaphore(1);
+    private final Semaphore sqliteFeedSlots = new Semaphore(2);
+    private Duration countDeadline = Duration.ofSeconds(5);
+    private Duration feedDeadline = Duration.ofSeconds(20);
 
     public RecordingSqlStore(
             JdbcTemplate jdbcTemplate, ObjectMapper objectMapper, Clock clock, EventFtsIndex ftsIndex) {
@@ -108,6 +117,18 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
                 objectMapper.readerFor(MAP_TYPE).at("/rawHook").with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
         this.clock = clock;
         this.ftsIndex = ftsIndex;
+    }
+
+    /** Longest a Stream filter-count read may hold a SQLite connection before it reports a timeout. */
+    @Value("${sba.stream.count-deadline:5s}")
+    void setCountDeadline(Duration countDeadline) {
+        this.countDeadline = countDeadline;
+    }
+
+    /** Longest a Stream feed page may hold a SQLite connection before it fails with a timeout. */
+    @Value("${sba.stream.feed-deadline:20s}")
+    void setFeedDeadline(Duration feedDeadline) {
+        this.feedDeadline = feedDeadline;
     }
 
     /**
@@ -751,14 +772,24 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
         args.add(limit + 1);
 
         List<EventFeedItem> fetched;
+        acquireFeedSlot();
         try {
-            fetched = jdbcTemplate.query(sql.toString(), this::mapFeedItem, args.toArray());
+            fetched =
+                    boundedRead(feedDeadline, reads -> reads.query(sql.toString(), this::mapFeedItem, args.toArray()));
         } catch (org.springframework.dao.DataAccessException ex) {
-            if (!usedFts) {
+            if (SqliteReadDeadline.interrupted(ex)) {
+                throw new QueryTimeoutException("Stream feed read exceeded " + feedDeadline, ex);
+            }
+            if (!usedFts || failedBeforeQuery(ex)) {
                 throw ex;
             }
             // Fail soft: a broken FTS table must never take the feed down — drop to LIKE and retry.
             ftsIndex.markUnavailable();
+            fetched = null;
+        } finally {
+            releaseFeedSlot();
+        }
+        if (fetched == null) {
 
             return feed(query, meaningfulOnly, before, since, projectScopes, limit, humanOnly, hardSessionId);
         }
@@ -790,38 +821,15 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
             return EventFacetCounts.skipped("busy");
         }
         try {
-            // Without counted-field include lists every per-field WHERE is identical, so all four
-            // group-bys plus the total can share one scan (the meaningful predicate makes each
-            // scan ~250ms on the live corpus — paying it once instead of four times matters).
-            // With includes set, drop-own-field makes the predicates genuinely differ per field.
-            if (!hasCountedIncludes(facets)) {
 
-                return onePassCounts(facets, meaningfulOnly, humanOnly, projectScopes);
-            }
-            Long total = queryTotal(facets, meaningfulOnly, humanOnly, projectScopes);
-
-            return new EventFacetCounts(
-                    total == null ? 0L : total,
-                    new EventFacetCounts.Fields(
-                            groupCounts(
-                                    facets, meaningfulOnly, humanOnly, projectScopes, Field.SOURCE, "e.source", null),
-                            groupCounts(
-                                    facets, meaningfulOnly, humanOnly, projectScopes, Field.KIND, "e.event_type", null),
-                            // Anchoring on tool_name IS NOT NULL lets the planner drive the whole
-                            // group-by off idx_agent_events_tool_observed (measured ~11ms) while
-                            // also keeping NULL out of the value list.
-                            groupCounts(
-                                    facets,
-                                    meaningfulOnly,
-                                    humanOnly,
-                                    projectScopes,
-                                    Field.TOOL,
-                                    "e.tool_name",
-                                    "e.tool_name IS NOT NULL"),
-                            projectCounts(facets, meaningfulOnly, humanOnly, projectScopes)),
-                    null);
+            return boundedRead(
+                    countDeadline, reads -> countWithin(reads, facets, meaningfulOnly, humanOnly, projectScopes));
         } catch (org.springframework.dao.DataAccessException ex) {
-            if (facets.freeTerms().isEmpty()) {
+            if (SqliteReadDeadline.interrupted(ex)) {
+
+                return EventFacetCounts.skipped("timeout");
+            }
+            if (facets.freeTerms().isEmpty() || failedBeforeQuery(ex)) {
                 throw ex;
             }
             // A broken FTS table must never 500 the counts: report them unavailable (same envelope
@@ -834,6 +842,103 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
                 sqliteFacetSlot.release();
             }
         }
+    }
+
+    private EventFacetCounts countWithin(
+            JdbcTemplate reads,
+            EventQuery facets,
+            boolean meaningfulOnly,
+            boolean humanOnly,
+            List<String> projectScopes) {
+        // Without counted-field include lists every per-field WHERE is identical, so all four
+        // group-bys plus the total can share one scan (the meaningful predicate makes each
+        // scan ~250ms on the live corpus — paying it once instead of four times matters).
+        // With includes set, drop-own-field makes the predicates genuinely differ per field.
+        if (!hasCountedIncludes(facets)) {
+
+            return onePassCounts(reads, facets, meaningfulOnly, humanOnly, projectScopes);
+        }
+        Long total = queryTotal(reads, facets, meaningfulOnly, humanOnly, projectScopes);
+
+        return new EventFacetCounts(
+                total == null ? 0L : total,
+                new EventFacetCounts.Fields(
+                        groupCounts(
+                                reads,
+                                facets,
+                                meaningfulOnly,
+                                humanOnly,
+                                projectScopes,
+                                Field.SOURCE,
+                                "e.source",
+                                null),
+                        groupCounts(
+                                reads,
+                                facets,
+                                meaningfulOnly,
+                                humanOnly,
+                                projectScopes,
+                                Field.KIND,
+                                "e.event_type",
+                                null),
+                        // Anchoring on tool_name IS NOT NULL lets the planner drive the whole
+                        // group-by off idx_agent_events_tool_observed (measured ~11ms) while
+                        // also keeping NULL out of the value list.
+                        groupCounts(
+                                reads,
+                                facets,
+                                meaningfulOnly,
+                                humanOnly,
+                                projectScopes,
+                                Field.TOOL,
+                                "e.tool_name",
+                                "e.tool_name IS NOT NULL"),
+                        projectCounts(reads, facets, meaningfulOnly, humanOnly, projectScopes)),
+                null);
+    }
+
+    /**
+     * Two Stream feed reads at most, so with the one count slot the Stream can hold three of the
+     * four pooled SQLite connections and capture always has one. A request that cannot get a slot
+     * soon fails fast instead of queueing ahead of capture for a connection.
+     */
+    private void acquireFeedSlot() {
+        if (postgres) {
+
+            return;
+        }
+        try {
+            if (sqliteFeedSlots.tryAcquire(FEED_SLOT_WAIT.toMillis(), TimeUnit.MILLISECONDS)) {
+
+                return;
+            }
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
+
+        throw new QueryTimeoutException("Stream feed is busy; retry shortly");
+    }
+
+    private void releaseFeedSlot() {
+        if (!postgres) {
+            sqliteFeedSlots.release();
+        }
+    }
+
+    /** A pool timeout says nothing about the FTS table, so it must not switch the index off. */
+    private static boolean failedBeforeQuery(org.springframework.dao.DataAccessException ex) {
+
+        return ex instanceof CannotGetJdbcConnectionException;
+    }
+
+    /** PostgreSQL bounds statements server-side; SQLite needs the client to interrupt the scan. */
+    private <T> T boundedRead(Duration budget, java.util.function.Function<JdbcTemplate, T> read) {
+        if (postgres) {
+
+            return read.apply(jdbcTemplate);
+        }
+
+        return SqliteReadDeadline.run(jdbcTemplate, budget, read);
     }
 
     private static boolean hasCountedIncludes(EventQuery facets) {
@@ -851,7 +956,11 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
      * are applied in Java after the single round trip.
      */
     private EventFacetCounts onePassCounts(
-            EventQuery facets, boolean meaningfulOnly, boolean humanOnly, List<String> projectScopes) {
+            JdbcTemplate reads,
+            EventQuery facets,
+            boolean meaningfulOnly,
+            boolean humanOnly,
+            List<String> projectScopes) {
         List<Object> args = new ArrayList<>();
         StringBuilder matched = new StringBuilder()
                 .append("SELECT e.source AS source, e.event_type AS event_type, ")
@@ -879,7 +988,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
 
         long[] total = {0};
         Map<String, List<EventFacetCounts.ValueCount>> byField = new java.util.HashMap<>();
-        jdbcTemplate.query(
+        reads.query(
                 sql,
                 rs -> {
                     String field = rs.getString("field");
@@ -918,17 +1027,23 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
                 .toList();
     }
 
-    private Long queryTotal(EventQuery facets, boolean meaningfulOnly, boolean humanOnly, List<String> projectScopes) {
+    private Long queryTotal(
+            JdbcTemplate reads,
+            EventQuery facets,
+            boolean meaningfulOnly,
+            boolean humanOnly,
+            List<String> projectScopes) {
         List<Object> args = new ArrayList<>();
         StringBuilder sql = new StringBuilder().append("SELECT COUNT(*)\n").append("  FROM agent_events e\n");
         appendSessionsJoinIfNeeded(sql, facets, null);
         sql.append(" WHERE 1=1\n");
         appendQueryPredicates(sql, args, facets, meaningfulOnly, humanOnly, projectScopes, null, QueryShape.FACETS);
 
-        return jdbcTemplate.queryForObject(sql.toString(), Long.class, args.toArray());
+        return reads.queryForObject(sql.toString(), Long.class, args.toArray());
     }
 
     private List<EventFacetCounts.ValueCount> groupCounts(
+            JdbcTemplate reads,
             EventQuery facets,
             boolean meaningfulOnly,
             boolean humanOnly,
@@ -954,7 +1069,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
                 .append(" LIMIT ")
                 .append(EventFacetCounts.VALUE_LIMIT);
 
-        return jdbcTemplate.query(sql.toString(), this::mapValueCount, args.toArray());
+        return reads.query(sql.toString(), this::mapValueCount, args.toArray());
     }
 
     /**
@@ -964,7 +1079,11 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
      * corpus for the same result.
      */
     private List<EventFacetCounts.ValueCount> projectCounts(
-            EventQuery facets, boolean meaningfulOnly, boolean humanOnly, List<String> projectScopes) {
+            JdbcTemplate reads,
+            EventQuery facets,
+            boolean meaningfulOnly,
+            boolean humanOnly,
+            List<String> projectScopes) {
         List<Object> args = new ArrayList<>();
         StringBuilder sql = new StringBuilder()
                 .append("SELECT ")
@@ -983,7 +1102,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog {
                 .append(" LIMIT ")
                 .append(EventFacetCounts.VALUE_LIMIT);
 
-        return jdbcTemplate.query(sql.toString(), this::mapValueCount, args.toArray());
+        return reads.query(sql.toString(), this::mapValueCount, args.toArray());
     }
 
     private EventFacetCounts.ValueCount mapValueCount(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {

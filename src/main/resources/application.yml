@@ -54,6 +54,11 @@ management:
         enabled: true
 
 sba:
+  stream:
+    # SQLite cannot cancel a statement when the browser goes away. These deadlines interrupt a
+    # Stream read so it returns its pooled connection to capture.
+    count-deadline: ${SBA_STREAM_COUNT_DEADLINE:5s}
+    feed-deadline: ${SBA_STREAM_FEED_DEADLINE:20s}
   storage:
     # Explicit, irreversible retirement of dormant board rows after a database backup.
     retire-workflow: ${SBA_RETIRE_WORKFLOW:false}

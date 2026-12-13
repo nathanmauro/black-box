@@ -7,6 +7,7 @@ import java.util.stream.Collectors;
 import org.apache.catalina.connector.ClientAbortException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
@@ -48,6 +49,15 @@ public class ApiExceptionHandler {
 
             return new ApiError(new ErrorBody(status.value(), type, message));
         }
+    }
+
+    /** A Stream read that ran out its SQLite deadline; the client can retry or narrow the query. */
+    @ExceptionHandler(QueryTimeoutException.class)
+    public ResponseEntity<ApiError> handleQueryTimeout(QueryTimeoutException ex) {
+
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header("Retry-After", "5")
+                .body(ApiError.of(HttpStatus.SERVICE_UNAVAILABLE, "read_timeout", ex.getMessage()));
     }
 
     @ExceptionHandler(ResponseStatusException.class)
