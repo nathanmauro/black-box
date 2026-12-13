@@ -293,8 +293,14 @@ Each hit has the same fields for canonical and indexed results: `eventId`, `sess
 `backends`, `provenance`, `sourceReference`, and observer-similarity fields. Excerpts contain at
 most 600 Unicode code points. They are captured text, not generated summaries; a match may be in
 metadata absent from the excerpt. Full metadata, tool JSON and raw hooks are not returned.
-The local projection does not fetch/decode those payload fields. Searching metadata can still
-scan large stored values, so a smaller response is not a database latency guarantee.
+The local projection does not fetch/decode those payload fields.
+
+On SQLite, once the full-text index has caught up, free-text terms in `searchContext`,
+`searchSessions` and `GET /api/search` match the way the Stream does: each term must match a token
+prefix (`sql` finds `sqlite`; `qlite` does not) in event text, the tool name, or the leading part of
+tool input, tool output and metadata that the index stores. Source and event-type names still match
+as substrings. Until the index is ready, or if a full-text query fails, search falls back to
+substring scans of the full stored values, which can be slow on a large ledger.
 
 Check `coverage` for each backend: `searched`, `disabled`, `unavailable`, or `skipped_filters`.
 Candidate counts describe only the bounded pool, not all matches. Each backend reads at most

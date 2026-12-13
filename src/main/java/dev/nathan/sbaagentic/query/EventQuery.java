@@ -244,6 +244,23 @@ public final class EventQuery {
         return sessionRef != null || sinceSpec != null || untilSpec != null || includeAll;
     }
 
+    /** No restriction on which event rows match; {@code is:all} only disables the meaningful default. */
+    public boolean matchesAllRows() {
+
+        return freeTerms.isEmpty() && !(hasAnyFacet() && !onlyIncludeAll());
+    }
+
+    private boolean onlyIncludeAll() {
+        for (Field field : Field.values()) {
+            if (!values.get(field).isEmpty() || !excluded.get(field).isEmpty()) {
+
+                return false;
+            }
+        }
+
+        return sessionRef == null && sinceSpec == null && untilSpec == null;
+    }
+
     /** Splits on whitespace but keeps double-quoted spans (incl. {@code field:"two words"}) together. */
     static List<String> tokenize(String query) {
         List<String> tokens = new ArrayList<>();

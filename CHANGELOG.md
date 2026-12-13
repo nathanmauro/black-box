@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Stream text filters, search and `searchContext` no longer read every matching row to sort it.
+  Free text walks the time index and probes the full-text match set, so a common term on a 20 GB
+  ledger answers in 0.2 s instead of 12.7 s. Search on SQLite now uses the full-text index too,
+  which changes its free-text matching from substrings to token prefixes, as the Stream already did.
+- Project filters pick between walking the time index and reading the project's sessions from an
+  estimate of both costs. A quiet project's Stream page went from a 20 s deadline failure to 0.03 s.
+- Query-free Stream facet counts read only indexes and are served from a snapshot that is at most
+  15 s old, or up to about 2 minutes old while a background refresh runs. See
+  `docs/performance/sqlite-read-plans.md`.
+
 ## [0.4.0] - 2026-12-13
 
 - Stream filter counts and feed pages can no longer hold every pooled SQLite connection and stall

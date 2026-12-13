@@ -1,12 +1,12 @@
 package dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite;
 
+import dev.nathan.sbaagentic.recording.EventTextIndex;
 import dev.nathan.sbaagentic.recording.FullTextIndexStatus;
 import dev.nathan.sbaagentic.recording.internal.application.port.FullTextIndexInspector;
 import jakarta.annotation.PostConstruct;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,7 +42,7 @@ import org.springframework.stereotype.Repository;
  * renumber its implicit rowids and silently remap every FTS hit.
  */
 @Repository
-public class EventFtsIndex implements FullTextIndexInspector {
+public class EventFtsIndex implements FullTextIndexInspector, EventTextIndex {
 
     private static final Logger log = LoggerFactory.getLogger(EventFtsIndex.class);
 
@@ -136,6 +136,7 @@ public class EventFtsIndex implements FullTextIndexInspector {
     }
 
     /** MATCH may serve queries: installed, healthy, and the backfill has covered every old row. */
+    @Override
     public boolean ready() {
 
         return available && backfillComplete;
@@ -178,6 +179,7 @@ public class EventFtsIndex implements FullTextIndexInspector {
     }
 
     /** Fail-soft switch, flipped by the feed on a MATCH error; a later re-probe can restore. */
+    @Override
     public void markUnavailable() {
         if (available) {
             log.warn("FTS5 query failed; falling back to LIKE until the next re-probe");
@@ -280,9 +282,7 @@ public class EventFtsIndex implements FullTextIndexInspector {
      */
     public static String matchExpression(List<String> terms) {
 
-        return terms.stream()
-                .map(term -> "\"" + term.replace("\"", "\"\"") + "\"*")
-                .collect(Collectors.joining(" "));
+        return EventTextIndex.matchExpression(terms);
     }
 
     static String extraExpression(String prefix) {

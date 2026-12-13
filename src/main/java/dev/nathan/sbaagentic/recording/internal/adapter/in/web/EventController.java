@@ -13,6 +13,7 @@ import dev.nathan.sbaagentic.recording.IngestResponse;
 import dev.nathan.sbaagentic.recording.ProjectScopeResolver;
 import dev.nathan.sbaagentic.recording.RecordingCatalog;
 import dev.nathan.sbaagentic.recording.TurnFollowup;
+import dev.nathan.sbaagentic.recording.internal.application.EventFacetSnapshots;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.http.ResponseEntity;
@@ -31,12 +32,17 @@ public class EventController {
     private final EventRecorder ingestService;
     private final RecordingCatalog repository;
     private final ProjectScopeResolver projectScopes;
+    private final EventFacetSnapshots facetSnapshots;
 
     public EventController(
-            EventRecorder ingestService, RecordingCatalog repository, ProjectScopeResolver projectScopes) {
+            EventRecorder ingestService,
+            RecordingCatalog repository,
+            ProjectScopeResolver projectScopes,
+            EventFacetSnapshots facetSnapshots) {
         this.ingestService = ingestService;
         this.repository = repository;
         this.projectScopes = projectScopes;
+        this.facetSnapshots = facetSnapshots;
     }
 
     @PostMapping("/events")
@@ -77,6 +83,11 @@ public class EventController {
             @RequestParam(required = false) String q,
             @RequestParam(defaultValue = "false") boolean meaningful,
             @RequestParam(defaultValue = "false") boolean humanOnly) {
+        if (EventFacetSnapshots.cacheable(q)) {
+
+            return facetSnapshots.counts(
+                    meaningful, humanOnly, () -> repository.facetCounts(q, meaningful, List.of(), humanOnly));
+        }
         List<String> scopes = EventQuery.parse(q).projectGroups().stream()
                 .flatMap(group -> projectScopes.scopesFor(group).stream())
                 .distinct()

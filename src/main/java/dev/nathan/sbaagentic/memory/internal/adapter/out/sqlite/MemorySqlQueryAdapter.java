@@ -9,14 +9,18 @@ import dev.nathan.sbaagentic.memory.internal.application.port.CompactEventReader
 import dev.nathan.sbaagentic.memory.internal.application.port.IdeaEventReader;
 import dev.nathan.sbaagentic.query.EventQuery;
 import dev.nathan.sbaagentic.query.EventQuery.Field;
+import dev.nathan.sbaagentic.query.ProjectEventScan;
 import dev.nathan.sbaagentic.query.SqlInstant;
 import dev.nathan.sbaagentic.recording.AgentEvent;
+import dev.nathan.sbaagentic.recording.EventTextIndex;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -41,14 +45,29 @@ public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventRea
                     + "substr(e.event_type,1,257) AS event_type, substr(e.role,1,257) AS role, "
                     + "substr(e.observed_at,1,64) AS observed_at, substr(e.text,1,601) AS text";
 
+    /**
+     * Free text rides the FTS5 index as a token-prefix match. The unary plus keeps SQLite walking
+     * the chronology index and probing the match set: driving from FTS rowids sorts every match,
+     * and observed_at sits behind the JSON overflow pages, so a common term read ~70k rows from
+     * disk. Semantics follow the Stream feed: token prefixes, with tool JSON and metadata clipped
+     * as the index stores them, instead of raw substrings.
+     */
+    private static final String TEXT_INDEX_MEMBER =
+            "+e.rowid IN (SELECT rowid FROM event_fts WHERE event_fts MATCH ?)";
+
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
     private final Clock clock;
     private final boolean postgres;
     private final SqlInstant observedTime;
+    private final EventTextIndex textIndex;
 
     public MemorySqlQueryAdapter(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper, Clock clock) {
         this(jdbcTemplate, objectMapper, clock, "sqlite");
+    }
+
+    public MemorySqlQueryAdapter(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper, Clock clock, String backend) {
+        this(jdbcTemplate, objectMapper, clock, backend, (EventTextIndex) null);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -56,7 +75,18 @@ public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventRea
             JdbcTemplate jdbcTemplate,
             ObjectMapper objectMapper,
             Clock clock,
-            @org.springframework.beans.factory.annotation.Value("${sba.storage.backend:sqlite}") String backend) {
+            @org.springframework.beans.factory.annotation.Value("${sba.storage.backend:sqlite}") String backend,
+            ObjectProvider<EventTextIndex> textIndex) {
+        this(jdbcTemplate, objectMapper, clock, backend, textIndex.getIfAvailable());
+    }
+
+    public MemorySqlQueryAdapter(
+            JdbcTemplate jdbcTemplate,
+            ObjectMapper objectMapper,
+            Clock clock,
+            String backend,
+            EventTextIndex textIndex) {
+        this.textIndex = textIndex;
         this.postgres = "postgres".equals(backend);
         this.observedTime = SqlInstant.column("e.observed_at", postgres);
         this.jdbcTemplate = jdbcTemplate;
@@ -115,7 +145,9 @@ public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventRea
                 .append(", ")
                 .append(observedTime.expression())
                 .append(" AS order_key, e.id AS cursor_id\n  FROM agent_events e\n");
-        if (query.projectExact() != null) {
+        boolean walkProject =
+                query.projectExact() != null && walksChronology(List.of(query.projectExact()), limit);
+        if (walkProject) {
             sql.append("  JOIN agent_sessions s ON s.id = e.session_id\n");
         }
         sql.append(" WHERE ").append(observedTime.expression()).append(" <= ?\n");
@@ -125,7 +157,7 @@ public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventRea
             args.add(query.sessionId());
         }
         if (query.projectExact() != null) {
-            sql.append("   AND ").append(SESSION_CANONICAL_CWD_SQL).append(" = ?\n");
+            sql.append("   AND ").append(projectPredicate(1, walkProject)).append("\n");
             args.add(query.projectExact());
         }
         // Position functions compare bound text exactly: no wildcard, escape, or case folding.
@@ -182,6 +214,38 @@ public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventRea
             boolean compact,
             boolean humanOnly,
             RowMapper<T> mapper) {
+        boolean textIndexed = !postgres
+                && !facets.freeTerms().isEmpty()
+                && textIndex != null
+                && textIndex.ready();
+        if (!textIndexed) {
+
+            return searchProjection(
+                    facets, projectScopes, limit, requestClock, excludeSession, compact, humanOnly, mapper, false);
+        }
+        try {
+
+            return searchProjection(
+                    facets, projectScopes, limit, requestClock, excludeSession, compact, humanOnly, mapper, true);
+        } catch (DataAccessException ex) {
+            // A broken FTS table must never take search down: report it and rescan.
+            textIndex.markUnavailable();
+
+            return searchProjection(
+                    facets, projectScopes, limit, requestClock, excludeSession, compact, humanOnly, mapper, false);
+        }
+    }
+
+    private <T> List<T> searchProjection(
+            EventQuery facets,
+            List<String> projectScopes,
+            int limit,
+            Clock requestClock,
+            String excludeSession,
+            boolean compact,
+            boolean humanOnly,
+            RowMapper<T> mapper,
+            boolean textIndexed) {
         String projection = compact
                 ? COMPACT_PROJECTION + "\n"
                 : "SELECT e.id, e.session_id, e.source, e.client_session_id, e.turn_id, e.event_type, "
@@ -200,6 +264,15 @@ public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventRea
             }
             for (String term : facets.freeTerms()) {
                 String like = "%" + term.toLowerCase() + "%";
+                if (textIndexed) {
+                    // FTS has no event_type or source column, so those two keep their substring test.
+                    sql.append("   AND (").append(TEXT_INDEX_MEMBER).append(" OR lower(coalesce(event_type, '')) LIKE ?")
+                            .append(" OR lower(coalesce(source, '')) LIKE ?)\n");
+                    args.add(EventTextIndex.matchExpression(List.of(term)));
+                    args.add(like);
+                    args.add(like);
+                    continue;
+                }
                 sql.append("   AND (lower(coalesce(text, '')) LIKE ?")
                         .append(" OR lower(coalesce(tool_name, '')) LIKE ?")
                         .append(" OR lower(coalesce(event_type, '')) LIKE ?")
@@ -249,10 +322,8 @@ public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventRea
         List<String> exactCwds = facets.values(Field.PROJECT_EXACT);
         if (!exactCwds.isEmpty()) {
             sql.append("   AND ")
-                    .append(SESSION_CANONICAL_CWD_SQL)
-                    .append(" IN (")
-                    .append(String.join(", ", Collections.nCopies(exactCwds.size(), "?")))
-                    .append(")\n");
+                    .append(projectPredicate(exactCwds.size(), walksChronology(exactCwds, limit)))
+                    .append("\n");
             args.addAll(exactCwds);
         }
         List<String> excludedExactCwds = facets.excluded(Field.PROJECT_EXACT);
@@ -264,7 +335,7 @@ public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventRea
                     .append(")\n");
             args.addAll(excludedExactCwds);
         }
-        appendProjectGroup(sql, args, facets.projectGroups(), projectScopes);
+        appendProjectGroup(sql, args, facets.projectGroups(), projectScopes, limit);
         for (String cwd : facets.excluded(Field.PROJECT)) {
             sql.append("   AND lower(coalesce(s.cwd, '')) NOT LIKE lower(?)\n");
             args.add("%" + cwd + "%");
@@ -284,7 +355,11 @@ public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventRea
             SqlInstant.bind(args, spec.resolve(requestClock));
         });
         // is:all is deliberately a no-op here: search has no meaningful filter to disable.
-        for (String term : facets.freeTerms()) {
+        if (textIndexed) {
+            sql.append("   AND ").append(TEXT_INDEX_MEMBER).append("\n");
+            args.add(EventTextIndex.matchExpression(facets.freeTerms()));
+        }
+        for (String term : textIndexed ? List.<String>of() : facets.freeTerms()) {
             String like = "%" + term.toLowerCase() + "%";
             sql.append("   AND (lower(coalesce(e.text, '')) LIKE ?")
                     .append(" OR lower(coalesce(e.tool_name, '')) LIKE ?")
@@ -528,8 +603,8 @@ public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventRea
         args.addAll(values);
     }
 
-    private static void appendProjectGroup(
-            StringBuilder sql, List<Object> args, List<String> groups, List<String> projectScopes) {
+    private void appendProjectGroup(
+            StringBuilder sql, List<Object> args, List<String> groups, List<String> projectScopes, int limit) {
         if (groups.isEmpty()) {
 
             return;
@@ -541,11 +616,37 @@ public class MemorySqlQueryAdapter implements MemoryEventReader, CompactEventRea
             return;
         }
         sql.append("   AND ")
-                .append(SESSION_CANONICAL_CWD_SQL)
-                .append(" IN (")
-                .append(String.join(", ", Collections.nCopies(scopes.size(), "?")))
-                .append(")\n");
+                .append(projectPredicate(scopes.size(), walksChronology(scopes, limit)))
+                .append("\n");
         args.addAll(scopes);
+    }
+
+    /** Whether a limited read of these projects should walk the chronology index; see {@link ProjectEventScan}. */
+    private boolean walksChronology(List<String> canonicalCwds, int limit) {
+
+        return ProjectEventScan.choose(jdbcTemplate, canonicalCwds, limit, postgres)
+                == ProjectEventScan.Plan.CHRONOLOGY;
+    }
+
+    /** The walk filters on the joined {@code agent_sessions s}; the session form needs no join. */
+    private static String projectPredicate(int projectCount, boolean walkChronology) {
+        if (!walkChronology) {
+
+            return sessionsInProjects(projectCount);
+        }
+
+        return SESSION_CANONICAL_CWD_SQL + " IN (" + String.join(", ", Collections.nCopies(projectCount, "?")) + ")";
+    }
+
+    /** Scopes events to projects by resolving their sessions first. */
+    private static String sessionsInProjects(int projectCount) {
+        String placeholders = String.join(", ", Collections.nCopies(projectCount, "?"));
+
+        return "e.session_id IN (SELECT s.id FROM agent_sessions s WHERE "
+                + SESSION_CANONICAL_CWD_SQL
+                + " IN ("
+                + placeholders
+                + "))";
     }
 
     private AgentEvent mapEvent(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {
