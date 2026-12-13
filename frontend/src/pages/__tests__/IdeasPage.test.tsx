@@ -264,9 +264,9 @@ describe("IdeasPage", () => {
 
     expect(await screen.findByRole("heading", { name: "No ideas in this project" })).toBeVisible();
     expect(screen.getByText("Pick All projects to see ideas from every project.")).toBeVisible();
-    expect(
-      screen.queryByRole("heading", { name: "No ideas captured yet" }),
-    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show all projects" }));
+    expect(params.project).toBeUndefined();
+    expect(await screen.findByRole("heading", { name: "No ideas captured yet" })).toBeVisible();
   });
 
   it("says the global source filter, not missing capture, hid every idea", async () => {

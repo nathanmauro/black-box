@@ -75,7 +75,16 @@ export default function CompactList(props: CompactListProps) {
       >
         <Show
           when={props.model.projects.length > 0}
-          fallback={<p class="companion-empty">Quiet. No active projects in the last 24h.</p>}
+          fallback={
+            <Show when={props.model.pulse !== "disconnected" && props.model.pulse !== "connecting"}>
+              <p class="companion-empty">
+                <svg viewBox="0 0 480 300" aria-hidden="true">
+                  <use href="/instruments.svg#signal" />
+                </svg>
+                Quiet. No active projects in the last 24h.
+              </p>
+            </Show>
+          }
         >
           <ul class="companion-projects">
             <Index each={props.model.projects}>

@@ -171,6 +171,25 @@ source, and event badges name the record kind so color is a secondary cue.
 The [artwork and screenshot guide](showcase.md) describes how to regenerate the install icons,
 cover and README examples. The renderer runs separately from the app build.
 
+The empty views share `EmptyState` and the six illustrations in `frontend/public/instruments.svg`.
+Each symbol uses the same recorder base. The art is decorative. The heading names the state and
+the text or control explains a useful next step. Keep loading, errors, filtered results and an
+empty history distinct. Only request the sprite when a view needs an illustration.
+
+## Project graphs
+
+Open Graph from Projects. It reads up to 30 days of decisions, handoffs and observations from
+Recall and respects the source filter. Unscoped records group by source. Matching last directory
+names do not merge repositories. Each record links to the exact session and event in Browse.
+Desktop reserves one row per record and balances whole projects between the two sides. At
+1,040px or below the same links form a vertical tree. The graph tests check geometry across the
+breakpoint, kind selection, empty results, retry and navigation to a captured event.
+
+The separate Trajectory view shows a single project's history, rejected alternatives and possible
+next steps. At 620px or below it starts with the current state and puts its branches underneath.
+Selecting a node moves focus to its detail panel. Resizing preserves the selected node. The full
+catalog remains available under Browse catalog up to 880px, alongside the project picker.
+
 ## Responsive utility header
 
 Navigation shows destination names above 368px. At narrower widths the icons retain their
@@ -292,7 +311,10 @@ also closes on Escape or an outside press. Interacting inside a panel keeps it o
 suggestions are visible, the first Escape dismisses only those suggestions and keeps query focus;
 a subsequent Escape closes an open Views, Options or Sources panel.
 
-Narrow Stream layouts wrap the query controls and session actions so they remain reachable.
+Narrow Stream layouts give the query and Filter a full row, with Cards, Views and Options below.
+Within a run up to 610px wide, the filter, copy and session links use icons with accessible names.
+The event kind and time move above each decision, handoff and observation so the headline gets
+the full row. This layout also works in individual project cards on desktop.
 Command-palette event labels retain a bounded single-line excerpt; My turns continues to use the
 cleaned human text, and selection still opens the exact original event.
 

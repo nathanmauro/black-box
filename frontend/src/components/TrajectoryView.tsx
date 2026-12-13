@@ -1,4 +1,5 @@
-import { createMemo, For, onMount, Show } from "solid-js";
+import { createMediaQuery } from "../lib/media";
+import { createEffect, createMemo, For, Show } from "solid-js";
 import {
   layoutTrajectory,
   type TrajectoryGraph,
@@ -10,17 +11,18 @@ import {
 export type TrajectoryViewProps = {
   graph: TrajectoryGraph;
   selectedNodeId?: string | null;
-  onSelect: (node: TrajectoryLayoutNode) => void;
+  onSelect: (node: TrajectoryLayoutNode, focus?: "detail") => void;
 };
 
 export default function TrajectoryView(props: TrajectoryViewProps) {
   let stageRef: HTMLElement | undefined;
+  const narrow = createMediaQuery("(max-width: 620px)");
   const layout = createMemo(() => layoutTrajectory(props.graph));
 
-  onMount(() => {
+  createEffect(() => {
     const stage = stageRef;
 
-    if (!stage) {
+    if (narrow() || !stage) {
       return;
     }
 
@@ -37,34 +39,115 @@ export default function TrajectoryView(props: TrajectoryViewProps) {
       fallback={<p class="traj-empty">No trajectory captures yet</p>}
     >
       <section ref={stageRef} class="traj-stage" aria-label="Project trajectory graph">
-        <svg
-          class="traj-svg"
-          viewBox={`0 0 ${layout().width} ${layout().height}`}
-          width={layout().width}
-          height={layout().height}
-          role="group"
-          aria-label="Project trajectory graph"
+        <Show
+          when={!narrow()}
+          fallback={
+            <NarrowTrajectory
+              nodes={layout().nodes}
+              selected={props.selectedNodeId}
+              stale={props.graph.stale}
+              onSelect={props.onSelect}
+            />
+          }
         >
-          <g class="traj-edges" aria-hidden="true">
-            <For each={layout().edges}>
-              {(edge) => <path class={`traj-edge traj-edge--${edge.type}`} d={edgePath(edge)} />}
-            </For>
-          </g>
-          <g class="traj-nodes">
-            <For each={layout().nodes}>
-              {(node) => (
-                <TrajectoryNodeView
-                  node={node}
-                  stale={props.graph.stale}
-                  selected={props.selectedNodeId === node.id}
-                  onSelect={props.onSelect}
-                />
-              )}
-            </For>
-          </g>
-        </svg>
+          <svg
+            class="traj-svg"
+            viewBox={`0 0 ${layout().width} ${layout().height}`}
+            width={layout().width}
+            height={layout().height}
+            role="group"
+            aria-label="Project trajectory graph"
+          >
+            <g class="traj-edges" aria-hidden="true">
+              <For each={layout().edges}>
+                {(edge) => <path class={`traj-edge traj-edge--${edge.type}`} d={edgePath(edge)} />}
+              </For>
+            </g>
+            <g class="traj-nodes">
+              <For each={layout().nodes}>
+                {(node) => (
+                  <TrajectoryNodeView
+                    node={node}
+                    stale={props.graph.stale}
+                    selected={props.selectedNodeId === node.id}
+                    onSelect={props.onSelect}
+                  />
+                )}
+              </For>
+            </g>
+          </svg>
+        </Show>
       </section>
     </Show>
+  );
+}
+
+// Keep the current state and its branches together in a narrow pane. Rejected alternatives
+// stay beside the burst that produced them, including alternatives to the current head.
+function NarrowTrajectory(props: {
+  nodes: TrajectoryLayoutNode[];
+  selected?: string | null;
+  stale: boolean;
+  onSelect: TrajectoryViewProps["onSelect"];
+}) {
+  const head = () => props.nodes.find((node) => node.kind === "head");
+  const futures = createMemo(() => props.nodes.filter((node) => node.kind.startsWith("future-")));
+  const history = createMemo(() =>
+    props.nodes.filter((node) => node.kind === "burst" || node.kind === "deep-past").reverse(),
+  );
+  const alternatives = createMemo(
+    () =>
+      new Map(
+        props.nodes
+          .filter((node) => node.kind === "stub")
+          .map((node) => [node.sourceBurstId, node]),
+      ),
+  );
+
+  function row(node: TrajectoryLayoutNode) {
+    return (
+      <button
+        type="button"
+        class="traj-stop"
+        style={nodeStyle(node)}
+        data-node-kind={node.kind}
+        data-node-id={node.id}
+        aria-pressed={props.selected === node.id}
+        aria-label={tooltipFor(node)}
+        onClick={() => props.onSelect(node, "detail")}
+      >
+        <span class="traj-stop-dot" aria-hidden="true" />
+        <span>
+          <small>{node.eyebrow}</small>
+          <strong>{node.label}</strong>
+        </span>
+        <span aria-hidden="true">→</span>
+      </button>
+    );
+  }
+
+  function burst(node: TrajectoryLayoutNode) {
+    return (
+      <>
+        {row(node)}
+        <Show when={alternatives().get(node.id)}>{(stub) => row(stub())}</Show>
+      </>
+    );
+  }
+
+  return (
+    <div class="traj-narrow">
+      <Show when={head()}>{(current) => burst(current())}</Show>
+      <Show when={futures().length}>
+        <div class="traj-futures" classList={{ "traj-futures--stale": props.stale }}>
+          <For each={futures()}>{row}</For>
+        </div>
+      </Show>
+      <Show when={history().length}>
+        <h3>Earlier activity</h3>
+        <For each={history()}>{burst}</For>
+      </Show>
+    </div>
   );
 }
 

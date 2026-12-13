@@ -1,3 +1,4 @@
+import EmptyState from "../EmptyState";
 import {
   createEffect,
   createMemo,
@@ -143,7 +144,14 @@ export default function ProjectWindowGrid(props: ProjectWindowGridProps) {
   return (
     <Show
       when={windows().length}
-      fallback={<p class="empty-state">No projects were active in the last {props.windowSpan}.</p>}
+      fallback={
+        <EmptyState art="graph" title={`No projects were active in the last ${props.windowSpan}.`}>
+          <p>Choose a longer window or look for older records in Recall.</p>
+          <a class="secondary-action" href="/recall">
+            Open Recall <span aria-hidden="true">↗</span>
+          </a>
+        </EmptyState>
+      }
     >
       <div class="project-windows" role="list" aria-label="Active projects">
         <For each={windows()}>

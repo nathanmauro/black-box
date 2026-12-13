@@ -135,9 +135,19 @@ export default function ExpandedView(props: ExpandedViewProps) {
         // only when the stream is actually live; while disconnected, say so instead.
         fallback={
           <p class="companion-empty">
-            {props.model.pulse === "disconnected"
-              ? "Disconnected from Black Box."
-              : "Nothing meaningful in the last 24h."}
+            <Show
+              when={props.model.pulse !== "disconnected" && props.model.pulse !== "connecting"}
+              fallback={
+                props.model.pulse === "disconnected"
+                  ? "Disconnected from Black Box."
+                  : "Connecting…"
+              }
+            >
+              <svg viewBox="0 0 480 300" aria-hidden="true">
+                <use href="/instruments.svg#activity" />
+              </svg>
+              Nothing meaningful in the last 24h.
+            </Show>
           </p>
         }
       >

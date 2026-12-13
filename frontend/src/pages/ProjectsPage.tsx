@@ -1,3 +1,4 @@
+import EmptyState from "../components/EmptyState";
 import { A, useLocation, useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import {
   createEffect,
@@ -13,6 +14,7 @@ import {
 import BroadcastList from "../components/BroadcastList";
 import KindBadge from "../components/KindBadge";
 import SavedBraidsReader from "../components/SavedBraidsReader";
+import ProjectNavigation from "../components/ProjectNavigation";
 import ProjectPicker from "../components/ProjectPicker";
 import SourceDot from "../components/SourceDot";
 import TrajectoryView from "../components/TrajectoryView";
@@ -64,14 +66,7 @@ export default function ProjectsPage() {
 
   return (
     <div class="projects-shell">
-      <nav class="projects-workspace-nav" aria-label="Project workspaces">
-        <a href="/projects" aria-current={!braidsView() ? "page" : undefined}>
-          Projects
-        </a>
-        <a href="/projects?view=braids" aria-current={braidsView() ? "page" : undefined}>
-          Saved braids
-        </a>
-      </nav>
+      <ProjectNavigation current={braidsView() ? "braids" : "projects"} />
       <Show when={braidsView()} fallback={<ProjectCatalog />}>
         <SavedBraidsReader selectedId={searchParams.meld} />
       </Show>
@@ -84,6 +79,7 @@ function ProjectCatalog() {
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams<{ focus?: string }>();
+  const [catalogOpen, setCatalogOpen] = createSignal(false);
   const [mergeTargetKey, setMergeTargetKey] = createSignal<string>();
   const [curationError, setCurationError] = createSignal<string | null>(null);
   const [curationBusyKey, setCurationBusyKey] = createSignal<string | null>(null);
@@ -215,6 +211,8 @@ function ProjectCatalog() {
   }
 
   function selectProject(projectKey: string | undefined) {
+    setCatalogOpen(false);
+
     if (projectKey) {
       navigate(`/projects/${encodeURIComponent(projectKey)}`);
     } else {
@@ -306,6 +304,19 @@ function ProjectCatalog() {
           onSelect={selectProject}
         />
 
+        <Show when={projectList().length}>
+          <button
+            class="project-catalog-toggle"
+            type="button"
+            aria-expanded={catalogOpen()}
+            aria-controls="project-catalog"
+            onClick={() => setCatalogOpen(!catalogOpen())}
+          >
+            {catalogOpen() ? "Hide catalog" : "Browse catalog"} ·{" "}
+            {projectList().length.toLocaleString()}
+            <span aria-hidden="true">{catalogOpen() ? "−" : "+"}</span>
+          </button>
+        </Show>
         <div class="project-catalog-label">
           <span class="eyebrow">Project catalog</span>
           <span>{projectList().length.toLocaleString()} observed</span>
@@ -337,16 +348,8 @@ function ProjectCatalog() {
               />
             }
           >
-            <Show
-              when={projectList().length}
-              fallback={
-                <WorkspaceState
-                  title="No observed projects"
-                  detail="Projects appear after Black Box records a working directory."
-                />
-              }
-            >
-              <nav class="project-catalog-list" aria-label="Project catalog">
+            <Show when={projectList().length}>
+              <nav id="project-catalog" class="project-catalog-list" aria-label="Project catalog">
                 <For each={rankProjects(projectList(), "")}>
                   {(project) => (
                     <button
@@ -391,10 +394,12 @@ function ProjectCatalog() {
             <Show
               when={selectedProject()}
               fallback={
-                <WorkspaceState
-                  title="Select a project"
-                  detail="Choose a catalog entry to inspect its recorded storyline."
-                />
+                <EmptyState art="graph" title="No observed projects">
+                  <p>Projects appear after Black Box records a working directory.</p>
+                  <a class="secondary-action" href="/">
+                    View activity <span aria-hidden="true">↗</span>
+                  </a>
+                </EmptyState>
               }
             >
               {(project) => (
@@ -459,10 +464,21 @@ function ProjectCatalog() {
                                 <Show
                                   when={timelineValue().items.length}
                                   fallback={
-                                    <WorkspaceState
+                                    <EmptyState
+                                      art="activity"
                                       title={`No recorded storyline for ${projectShortName(project())}`}
-                                      detail="This project identity has no timeline blocks yet."
-                                    />
+                                    >
+                                      <p>
+                                        This project has no timeline blocks yet. Check its sessions
+                                        for individual events.
+                                      </p>
+                                      <a
+                                        class="secondary-action"
+                                        href={`/?view=browse&project=${encodeURIComponent(project().projectKey)}`}
+                                      >
+                                        Browse sessions <span aria-hidden="true">↗</span>
+                                      </a>
+                                    </EmptyState>
                                   }
                                 >
                                   <For each={timelineValue().items}>
@@ -497,16 +513,37 @@ function ProjectCatalog() {
                               <Show
                                 when={trajectoryGraph().nodes.length}
                                 fallback={
-                                  <WorkspaceState
-                                    title="No trajectory captures yet"
-                                    detail="Timeline tab still reachable."
-                                  />
+                                  <EmptyState art="graph" title="No trajectory captures yet">
+                                    <p>
+                                      Decisions and handoffs recorded for this project will appear
+                                      here.
+                                    </p>
+                                    <button
+                                      class="secondary-action"
+                                      type="button"
+                                      onClick={() => setStoryView("timeline")}
+                                    >
+                                      View timeline
+                                    </button>
+                                  </EmptyState>
                                 }
                               >
                                 <TrajectoryView
                                   graph={trajectoryGraph()}
                                   selectedNodeId={selectedTrajectoryNodeId()}
-                                  onSelect={(node) => setSearchParams({ focus: node.id })}
+                                  onSelect={(node, focus) => {
+                                    setSearchParams({ focus: node.id });
+
+                                    if (focus === "detail") {
+                                      requestAnimationFrame(() => {
+                                        const detail =
+                                          document.getElementById("trajectory-detail-title");
+
+                                        detail?.focus({ preventScroll: true });
+                                        detail?.scrollIntoView({ block: "start" });
+                                      });
+                                    }
+                                  }}
                                 />
                               </Show>
                             </Show>
@@ -592,7 +629,7 @@ function TrajectoryDetailCard(props: { node: TrajectoryGraphNode; project: Proje
       aria-labelledby="trajectory-detail-title"
     >
       <div class="pane-head">
-        <span id="trajectory-detail-title" class="eyebrow">
+        <span id="trajectory-detail-title" class="eyebrow" tabIndex={-1}>
           Trajectory detail
         </span>
         <span>{kindLabel(props.node.kind)}</span>

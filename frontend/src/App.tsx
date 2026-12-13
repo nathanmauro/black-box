@@ -233,7 +233,7 @@ function isCurrentLink(id: UtilityLinkId, path: string, view?: string): boolean 
   }
 
   if (id === "projects") {
-    return path === "/projects" || path.startsWith("/projects/");
+    return path === "/projects" || path.startsWith("/projects/") || path === "/graph";
   }
 
   return path === `/${id}`;

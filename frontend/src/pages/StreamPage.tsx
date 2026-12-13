@@ -1,3 +1,4 @@
+import EmptyState from "../components/EmptyState";
 import { A, useSearchParams } from "@solidjs/router";
 import {
   batch,
@@ -1228,7 +1229,8 @@ export default function StreamPage(props: StreamPageProps = {}) {
               onClick={(event) => trackCaret(event.currentTarget)}
               onSelect={(event) => trackCaret(event.currentTarget)}
               onFocus={(event) => trackCaret(event.currentTarget)}
-              placeholder="source:codex kind:Decision recall bug"
+              placeholder="Search activity"
+              title="Try source:codex kind:Decision recall bug"
               aria-label="Stream query"
               role="combobox"
               autocapitalize="off"
@@ -1245,19 +1247,6 @@ export default function StreamPage(props: StreamPageProps = {}) {
               }
             />
             <button type="submit">Filter</button>
-            <Show when={props.onLayoutChange}>
-              <button
-                type="button"
-                class="stream-layout-toggle"
-                aria-pressed={cardsLayout()}
-                title={
-                  cardsLayout() ? "Back to the single stream" : "One window per active project"
-                }
-                onClick={() => props.onLayoutChange?.(cardsLayout() ? "stream" : "cards")}
-              >
-                {cardsLayout() ? "Stream" : "Cards"}
-              </button>
-            </Show>
             {/* Always mounted (hidden when closed) so aria-controls never points at nothing. */}
             <ul
               class="suggest-popover"
@@ -1324,6 +1313,17 @@ export default function StreamPage(props: StreamPageProps = {}) {
               </For>
             </ul>
           </div>
+          <Show when={props.onLayoutChange}>
+            <button
+              type="button"
+              class="stream-layout-toggle"
+              aria-pressed={cardsLayout()}
+              title={cardsLayout() ? "Back to the single stream" : "One window per active project"}
+              onClick={() => props.onLayoutChange?.(cardsLayout() ? "stream" : "cards")}
+            >
+              {cardsLayout() ? "Stream" : "Cards"}
+            </button>
+          </Show>
           <div ref={viewsRef} class="stream-options stream-views">
             <button
               type="button"
@@ -1787,17 +1787,30 @@ export default function StreamPage(props: StreamPageProps = {}) {
               )}
             </For>
             <Show when={!items().length && !error()}>
-              <p class="empty-state">
-                {hasVisibleFilter() || props.project
-                  ? humanOnly()
-                    ? "No human turns match the current filters."
-                    : "No stream events match the current filters."
-                  : humanOnly()
-                    ? "No human turns recorded yet."
-                    : parsed().isAll
-                      ? "No events recorded yet."
-                      : "No meaningful events recorded yet."}
-              </p>
+              <EmptyState
+                art="activity"
+                title={
+                  hasVisibleFilter() || props.project
+                    ? humanOnly()
+                      ? "No human turns match the current filters."
+                      : "No stream events match the current filters."
+                    : humanOnly()
+                      ? "No human turns recorded yet."
+                      : parsed().isAll
+                        ? "No events recorded yet."
+                        : "No meaningful events recorded yet."
+                }
+              >
+                <Show
+                  when={hasVisibleFilter() || props.project || humanOnly()}
+                  fallback={<p>Activity appears as connected agents record events.</p>}
+                >
+                  <p>Try a wider time range or remove a filter.</p>
+                  <button class="secondary-action" type="button" onClick={() => inputRef?.focus()}>
+                    Edit query
+                  </button>
+                </Show>
+              </EmptyState>
               <Show when={recoveryNotes().length}>
                 <QueryNoteList
                   notes={recoveryNotes()}

@@ -1,3 +1,4 @@
+import EmptyState from "../components/EmptyState";
 import { A, useSearchParams } from "@solidjs/router";
 import { humanOnly } from "../lib/humanOnly";
 import {
@@ -102,6 +103,20 @@ export default function SearchPage(props: SearchPageProps = {}) {
   const mode = () => props.mode ?? internalMode();
   const setMode = (next: SearchMode) => setInternalMode(next);
   const showModeTabs = () => props.showModeTabs !== false;
+
+  function recallHref() {
+    const query = new URLSearchParams();
+
+    if (props.project) {
+      query.set("project", props.project.projectKey);
+    }
+
+    if (draft().trim()) {
+      query.set("query", draft().trim());
+    }
+
+    return query.size ? "/recall?" + query : "/recall";
+  }
 
   const searchRequest = createMemo(() => ({
     submitted: visibleSubmitted(),
@@ -259,11 +274,21 @@ export default function SearchPage(props: SearchPageProps = {}) {
             <Show
               when={askReady()}
               fallback={
-                <p class="empty-state">
-                  {askReady.loading
-                    ? "Checking Ask dependencies..."
-                    : "Ask is unavailable on this server."}
-                </p>
+                <Show
+                  when={!askReady.loading}
+                  fallback={<p class="empty-state">Checking Ask dependencies...</p>}
+                >
+                  <EmptyState art="lens" title="Ask is unavailable on this server.">
+                    <p>
+                      You can still search decisions, handoffs and observations directly in Recall.
+                    </p>
+                    <Show when={!props.projectScopePending}>
+                      <a class="secondary-action" href={recallHref()}>
+                        Open Recall <span aria-hidden="true">↗</span>
+                      </a>
+                    </Show>
+                  </EmptyState>
+                </Show>
               }
             >
               <AskPanel project={props.project} />
@@ -379,10 +404,19 @@ export default function SearchPage(props: SearchPageProps = {}) {
           <Show
             when={visibleSubmitted().trim()}
             fallback={
-              <p class="empty-state">
-                Search the recorded memory — try <code>source:codex kind:Decision</code> or a
-                phrase.
-              </p>
+              <EmptyState art="lens" title="Search the recorded memory">
+                <p>Enter a phrase or narrow your search by source and kind.</p>
+                <button
+                  class="secondary-action"
+                  type="button"
+                  onClick={() => {
+                    setDraft("source:codex kind:Decision");
+                    inputRef?.focus();
+                  }}
+                >
+                  Try a sample query
+                </button>
+              </EmptyState>
             }
           >
             <Show when={!response.loading} fallback={<p class="empty-state">Searching…</p>}>
@@ -440,9 +474,16 @@ export default function SearchPage(props: SearchPageProps = {}) {
                 </Show>
 
                 <Show when={!filtered().length}>
-                  <p class="empty-state">
-                    No results. Remove a facet or turn off “meaningful events only”.
-                  </p>
+                  <EmptyState art="lens" title="No results">
+                    <p>Remove a facet or try a broader phrase.</p>
+                    <button
+                      class="secondary-action"
+                      type="button"
+                      onClick={() => inputRef?.select()}
+                    >
+                      Edit search
+                    </button>
+                  </EmptyState>
                 </Show>
               </Show>
             </Show>

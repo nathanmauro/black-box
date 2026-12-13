@@ -6,9 +6,11 @@ async function contained(locator: Locator, width: number) {
   const boxes = await locator.evaluateAll((elements) =>
     elements.map((element) => {
       const r = element.getBoundingClientRect();
+
       return { left: r.left, right: r.right, width: r.width };
     }),
   );
+
   for (const box of boxes) {
     expect.soft(box.left).toBeGreaterThanOrEqual(0);
     expect.soft(box.right).toBeLessThanOrEqual(width + 1);
@@ -40,8 +42,10 @@ for (const [width, height] of [
         metadata: { title: "Stream controls fixture" },
       },
     });
+
     expect(result.ok()).toBeTruthy();
     const capture = await result.json();
+
     await page.goto(`/?q=${encodeURIComponent(`project_exact:${repo}`)}`);
     await expect(page.locator(".stream-row")).toHaveCount(1);
     await page.screenshot({ path: info.outputPath(`stream-${width}.png`), fullPage: true });
@@ -52,21 +56,26 @@ for (const [width, height] of [
     const filter = page.getByRole("button", { name: "Filter", exact: true });
     const styling = await filter.evaluate((button) => {
       const sample = document.createElement("span");
+
       sample.style.backgroundColor = "var(--accent)";
       document.body.append(sample);
       const expected = getComputedStyle(sample).backgroundColor;
+
       sample.remove();
+
       return {
         background: getComputedStyle(button).backgroundColor,
         expected,
         height: button.getBoundingClientRect().height,
       };
     });
+
     expect.soft(styling.background).toBe(styling.expected);
     expect.soft(styling.height).toBe(46);
 
     const views = page.getByRole("button", { name: "Views", exact: true });
     const options = page.getByRole("button", { name: "Options", exact: true });
+
     await views.focus();
     await page.keyboard.press("Enter");
     await expect(views).toHaveAttribute("aria-expanded", "true");
@@ -76,7 +85,10 @@ for (const [width, height] of [
     );
     await page.screenshot({ path: info.outputPath(`views-${width}.png`), fullPage: true });
     await options.click();
-    await contained(page.locator("#stream-options-panel"), width);
+    const optionsPanel = page.locator("#stream-options-panel");
+
+    await contained(optionsPanel, width);
+    await expect(optionsPanel).toBeInViewport({ ratio: 1 });
     await expect(views).toHaveAttribute("aria-expanded", "false");
     await page.getByRole("button", { name: "Expanded", exact: true }).focus();
     await page.keyboard.press("Escape");
@@ -89,8 +101,10 @@ for (const [width, height] of [
     await expect(views).toHaveAttribute("aria-expanded", "false");
 
     const sources = page.getByRole("button", { name: "Filter sources" });
+
     await sources.click();
     const codexSource = page.locator("#source-filter-panel").getByRole("button", { name: /Codex/ });
+
     await codexSource.click();
     await expect(sources).toHaveAttribute("aria-expanded", "true");
     await codexSource.click();
@@ -104,6 +118,7 @@ for (const [width, height] of [
 
     // Submit the retained scope by keyboard and confirm real filtering still works.
     const query = page.getByLabel("Stream query");
+
     await query.fill(`project_exact:${repo} kind:Observation`);
     await query.press("Enter");
     await expect(page.locator(".stream-row")).toHaveCount(1);
@@ -113,15 +128,21 @@ for (const [width, height] of [
     await page.getByRole("button", { name: "Open command palette" }).click();
     await page.getByPlaceholder("Jump to session or filter Stream...").fill(marker);
     const eventOption = page.getByRole("option").filter({ has: page.locator(".kind-badge") });
+
     await expect(eventOption).toHaveCount(1);
     await expect.soft(eventOption.locator("strong")).toContainText(marker);
     const label = await eventOption.locator("strong").textContent();
+
     expect.soft(label?.length).toBeLessThanOrEqual(120);
     expect.soft(label).toMatch(/…$/);
     const eventIndex = await page
       .getByRole("option")
       .evaluateAll((options) => options.findIndex((option) => option.querySelector(".kind-badge")));
-    for (let index = 0; index < eventIndex; index++) await page.keyboard.press("ArrowDown");
+
+    for (let index = 0; index < eventIndex; index++) {
+      await page.keyboard.press("ArrowDown");
+    }
+
     await expect(eventOption).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL((url) => url.searchParams.get("event") === capture.eventId);
@@ -135,6 +156,7 @@ for (const [width, height] of [
         picker: picker.getBoundingClientRect().right,
         pane: picker.parentElement!.getBoundingClientRect().right,
       }));
+
     expect.soft(sizes.picker).toBeLessThanOrEqual(sizes.pane);
     expect
       .soft(await page.evaluate(() => document.documentElement.scrollWidth))
@@ -147,23 +169,34 @@ for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/");
     const query = page.getByLabel("Stream query");
+
     for (const name of ["Views", "Options", "Filter sources"]) {
       await query.focus();
       await query.fill("");
       const trigger = page.getByRole("button", { name, exact: true });
       const toTrigger = name === "Filter sources" ? "Shift+Tab" : "Tab";
+
       for (let step = 0; step < 30; step++) {
-        if (await trigger.evaluate((element) => element === document.activeElement)) break;
+        if (await trigger.evaluate((element) => element === document.activeElement)) {
+          break;
+        }
+
         await page.keyboard.press(toTrigger);
       }
+
       await expect(trigger).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(trigger).toHaveAttribute("aria-expanded", "true");
       const toQuery = name === "Filter sources" ? "Tab" : "Shift+Tab";
+
       for (let step = 0; step < 30; step++) {
-        if (await query.evaluate((element) => element === document.activeElement)) break;
+        if (await query.evaluate((element) => element === document.activeElement)) {
+          break;
+        }
+
         await page.keyboard.press(toQuery);
       }
+
       await expect(query).toBeFocused();
       await page.keyboard.insertText("kind:");
       await expect(page.getByRole("listbox", { name: "Query suggestions" })).toBeVisible();
@@ -187,6 +220,7 @@ for (const width of [1440, 390]) {
   test(`empty states reflect filters and preserve errors at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     let failFeed = false;
+
     await page.route(/\/api\/events(?:\?|$)/, async (route) =>
       route.fulfill({
         status: failFeed ? 503 : 200,
@@ -201,6 +235,7 @@ for (const width of [1440, 390]) {
       page.getByText("No meaningful events recorded yet.", { exact: true }),
     ).toBeVisible();
     const query = page.getByLabel("Stream query");
+
     await query.fill("is:all");
     await query.press("Enter");
     await expect(page.getByText("No events recorded yet.", { exact: true })).toBeVisible();

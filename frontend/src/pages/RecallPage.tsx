@@ -1,3 +1,4 @@
+import EmptyState from "../components/EmptyState";
 import { ReaderText } from "../components/events/EventRow";
 import HandoffContext from "../components/events/HandoffContext";
 import { A, useSearchParams } from "@solidjs/router";
@@ -606,11 +607,12 @@ export default function RecallPage() {
         <Show
           when={result()}
           fallback={
-            <div class="recall-empty">
-              <img src="/favicon.svg" alt="" width="52" height="52" />
-              <h2>Run a recall query</h2>
+            <EmptyState art="lens" title="Run a recall query">
               <p>Leave the question blank to see the latest records for the selected project.</p>
-            </div>
+              <a class="secondary-action" href="/graph">
+                Explore all projects on the graph <span aria-hidden="true">↗</span>
+              </a>
+            </EmptyState>
           }
         >
           {(resolved) => (
@@ -649,9 +651,23 @@ export default function RecallPage() {
               <Show
                 when={filteredItems().length}
                 fallback={
-                  <p class="empty-state">
-                    No recall items match this project, question, and source filter.
-                  </p>
+                  <EmptyState
+                    art="lens"
+                    title="No recall items match this project, question, and source filter."
+                  >
+                    <Show
+                      when={resolved().items.length}
+                      fallback={<p>Try fewer words or choose a longer time range.</p>}
+                    >
+                      <button
+                        type="button"
+                        class="secondary-action"
+                        onClick={() => sourceFilter.clear()}
+                      >
+                        Show all sources
+                      </button>
+                    </Show>
+                  </EmptyState>
                 }
               >
                 <section class="recall-briefing" aria-labelledby="recall-briefing-title">

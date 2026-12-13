@@ -1,0 +1,146 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" fill="none">
+  <defs>
+    <linearGradient id="metal" x2=".85" y2="1">
+      <stop stop-color="#68829e"/><stop offset=".12" stop-color="#2c445e"/>
+      <stop offset=".56" stop-color="#192b40"/><stop offset="1" stop-color="#09131e"/>
+    </linearGradient>
+    <linearGradient id="face">
+      <stop stop-color="#263c52"/><stop offset=".45" stop-color="#0d1927"/>
+      <stop offset=".52" stop-color="#070e17"/><stop offset="1" stop-color="#203548"/>
+    </linearGradient>
+    <radialGradient id="glass" cx=".35" cy=".27" r=".8">
+      <stop stop-color="#354556"/><stop offset=".46" stop-color="#142232"/><stop offset="1" stop-color="#0c141e"/>
+    </radialGradient>
+    <radialGradient id="light"><stop stop-color="#ffd38b" stop-opacity=".36"/><stop offset="1" stop-color="#ffc06e" stop-opacity="0"/></radialGradient>
+    <radialGradient id="pool"><stop stop-color="#4edee9" stop-opacity=".24"/><stop offset="1" stop-color="#4edee9" stop-opacity="0"/></radialGradient>
+    <pattern id="mesh" width="48" height="24" patternUnits="userSpaceOnUse">
+      <path d="M0 12 24 0 48 12 24 24Z" stroke="#6a92b0" stroke-width=".6" opacity=".4"/>
+      <circle cx="24" r="1.7" fill="#bbd9e4" opacity=".45"/>
+    </pattern>
+    <radialGradient id="fade"><stop stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>
+    <mask id="floor"><ellipse cx="240" cy="210" rx="240" ry="96" fill="url(#fade)"/></mask>
+    <filter id="glow" x="-70%" y="-70%" width="240%" height="240%">
+      <feGaussianBlur stdDeviation="4"/>
+    </filter>
+    <path id="lid" d="M151 196Q144 192 151 188L231 149Q240 145 249 149L329 188Q336 192 329 196L249 235Q240 239 231 235Z"/>
+    <path id="lip" d="M148 192Q148 195 154 198L231 235Q240 239 249 235L326 198Q332 195 332 192"/>
+    <path id="trace" d="M10 245H57L116 215H179M0 254H60L121 224H164M36 263H65L124 233H153M95 270L151 242H194"/>
+    <g id="desk" stroke-linecap="round" stroke-linejoin="round">
+      <rect width="480" height="300" fill="url(#mesh)" mask="url(#floor)"/>
+      <ellipse cx="240" cy="211" rx="137" ry="53" fill="#060f18" opacity=".55"/>
+      <ellipse cx="240" cy="205" rx="166" ry="87" fill="url(#pool)"/>
+      <g stroke="currentColor" opacity=".5">
+        <use href="#trace"/><use href="#trace" transform="translate(480 -4) scale(-1 1)"/>
+        <path d="m119 150 99 48m143-48-99 48" stroke-dasharray="2 6"/>
+      </g>
+      <g stroke="currentColor" stroke-width="1.7" fill="#101c29">
+        <circle cx="116" cy="215" r="3.5"/><circle cx="88" cy="251" r="3"/>
+        <circle cx="376" cy="229" r="3"/><circle cx="415" cy="259" r="3"/>
+      </g>
+      <use href="#lid" y="22" fill="#050c12" stroke="#334a62" stroke-width="2"/>
+      <path d="M148 192v19q0 5 7 8l76 37q9 4 18 0l76-37q7-3 7-8v-19" fill="url(#face)" stroke="#5b7992"/>
+      <use href="#lip" y="15" stroke="#050a11" stroke-width="5"/>
+      <use href="#lip" y="12" stroke="currentColor" stroke-width="5" filter="url(#glow)"/>
+      <use href="#lip" y="12" stroke="currentColor" stroke-width="1.8"/>
+      <use href="#lip" y="5" stroke="#070d17" stroke-width="3"/>
+      <use href="#lid" fill="url(#metal)" stroke="#9abad0" stroke-width="1.6"/>
+      <use href="#lid" transform="translate(19.2 15.36) scale(.92)" fill="#0c1725" stroke="#69869f"/>
+      <g stroke="#405c71" stroke-width="1.3">
+        <ellipse cx="240" cy="192" rx="52" ry="25"/>
+        <ellipse cx="240" cy="192" rx="44" ry="21" stroke-dasharray="1 5"/>
+      </g>
+      <ellipse cx="240" cy="192" rx="37" ry="17" fill="url(#face)" stroke="currentColor" stroke-width="1.5"/>
+      <ellipse cx="240" cy="192" rx="30" ry="13" fill="#08121d" stroke="#65849d"/>
+      <path d="m168 208 19 9" stroke="#ffc06e" stroke-width="3"/>
+      <path d="m276 225 1 -3m4 1 1-3m4 1 1-3m4 1 1-3" stroke="#77c9d2" stroke-width="1.7"/>
+      <path d="m240 170v-46m-19 58-12-31m50 31 12-31" stroke="currentColor" stroke-dasharray="1 6" opacity=".65"/>
+    </g>
+    <g id="spark" fill="currentColor"><path d="M0-10 2-2 9 0 2 2 0 10-2 2-9 0-2-2Z"/></g>
+    <g id="beacon">
+      <circle r="14" fill="currentColor" filter="url(#glow)" opacity=".45"/>
+      <circle r="8" fill="#142335" stroke="currentColor" stroke-width="2"/>
+      <circle r="4" fill="currentColor"/>
+    </g>
+    <g id="page" stroke-linejoin="round">
+      <path d="m160 127 78-38 82 40v9l-78 38-82-40Z" fill="url(#face)" stroke="#7896af" stroke-width="1.5"/>
+      <path d="m160 127 78-38 82 40-78 38Z" fill="url(#metal)" stroke="currentColor" stroke-width="2"/>
+      <path d="m192 124 44-21m-33 27 45-21m-33 27 22-11" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+      <path d="m270 122 20 10-34 16-20-10Z" stroke="#a3bed2"/>
+    </g>
+    <path id="bulb" d="M224 139C223 121 197 113 197 84a43 43 0 1 1 86 0c0 29-26 37-27 55Z"/>
+    <g id="signal-wave" stroke-linecap="round">
+      <path d="M211 52a41 41 0 0 0 0 62" stroke-width="5"/>
+      <path d="M196 37a62 62 0 0 0 0 92" stroke-width="3.5"/>
+      <path d="M181 22a83 83 0 0 0 0 122" stroke-width="2.2" opacity=".7"/>
+      <path d="M165 11a104 104 0 0 0-2 142" stroke-width="1.6" stroke-dasharray="2 8" opacity=".6"/>
+    </g>
+    <g id="braid" fill="none" stroke-width="3.5" stroke-linecap="round">
+      <path d="M153 54c0 37 124 41 124 76 0 18-37 26-37 61" stroke="#ffc06e"/>
+      <path d="M240 29c0 48-37 47-37 83 0 40 74 33 74 80" stroke="#79dce5"/>
+      <path d="M327 54c0 66-124 51-124 138" stroke="#c1b3ff"/>
+    </g>
+  </defs>
+  <symbol id="ideas" viewBox="0 0 480 300" fill="none" color="#ffc06e" stroke-linecap="round">
+    <use href="#desk"/>
+    <ellipse cx="240" cy="92" rx="118" ry="92" fill="url(#light)"/>
+    <use href="#bulb" fill="url(#glass)" stroke="currentColor" stroke-width="3"/>
+    <path d="M208 80q5-24 28-29" stroke="#f9ebcd" stroke-width="3"/>
+    <path d="M218 111q-7-7-9-16" stroke="#ffde98" stroke-width="2"/>
+    <path d="M226 139h28l-2 19q-12 18-24 0Z" fill="url(#metal)" stroke="#96b5ce" stroke-width="2"/>
+    <path d="m226 148 28-6m-28 13 28-6m-25 12 23-5" stroke="#a2b8cc" stroke-width="2.5"/>
+    <g stroke="currentColor" stroke-width="2.7">
+      <path id="filament" d="m235 138-10-53 10 6 5-9 5 9 10-6-10 53"/>
+      <use href="#filament" stroke-width="7" filter="url(#glow)"/>
+      <path d="M240 25v-12m-57 72h-18m132 0h18M196 45l-10-10m98 10 10-10m-98 91-9 10m97-10 9 10"/>
+    </g>
+    <use href="#spark" x="327" y="57"/><use href="#spark" x="154" y="118" color="#79dce5"/>
+    <circle cx="126" cy="68" r="3" stroke="#79dce5" stroke-width="2"/>
+    <circle cx="348" cy="111" r="2.5" fill="#ffc06e"/>
+  </symbol>
+  <symbol id="signal" viewBox="0 0 480 300" fill="none" color="#79dce5" stroke-linejoin="round">
+    <use href="#desk"/>
+    <circle cx="240" cy="83" r="95" fill="url(#pool)"/>
+    <path d="M212 191 237 89h6l25 102m-50-23 36-25-24-18m32 43-36-25 24-18m-38 66 48-23m8 23-48-23" stroke="#83bacd" stroke-width="3.2"/>
+    <path d="M240 99v93" stroke="#79dce5" stroke-width="2"/>
+    <path d="M240 99v93" stroke="#79dce5" stroke-width="6" filter="url(#glow)"/>
+    <g stroke="currentColor"><use href="#signal-wave"/><use href="#signal-wave" transform="translate(480 0) scale(-1 1)"/></g>
+    <use href="#beacon" x="240" y="83" color="#ffc06e" transform="translate(-120 -41.5) scale(1.5)"/>
+    <use href="#beacon" x="157" y="83"/><use href="#beacon" x="323" y="83"/>
+  </symbol>
+  <symbol id="lens" viewBox="0 0 480 300" fill="none" color="#79dce5">
+    <use href="#desk"/>
+    <use href="#page" y="14" color="#b5a7ff"/><use href="#page" y="-10" color="#79dce5"/><use href="#page" y="-34" color="#ffc06e"/>
+    <path d="m278 111 53 48" stroke="#070e16" stroke-width="23" stroke-linecap="round"/>
+    <path d="m278 111 53 48" stroke="#739aae" stroke-width="17" stroke-linecap="round"/>
+    <path d="m292 124 39 35" stroke="#182838" stroke-width="14" stroke-linecap="round"/>
+    <path d="m292 119 40 36" stroke="#476780" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="243" cy="78" r="51" fill="#113449" fill-opacity=".62" stroke="#08111d" stroke-width="13"/>
+    <circle cx="243" cy="78" r="51" stroke="#74a1b8" stroke-width="8"/>
+    <circle cx="243" cy="78" r="47" stroke="#aaf4fb" stroke-width="2.5"/>
+    <path d="M204 76q3-31 35-36" stroke="#ccf7ff" stroke-width="3" stroke-linecap="round"/>
+    <path d="M219 79h48m-24-24v48" stroke="#83e4e9" stroke-dasharray="5 6" stroke-width="2"/>
+    <use href="#beacon" x="243" y="79" color="#ffc06e"/>
+  </symbol>
+  <symbol id="braids" viewBox="0 0 480 300" fill="none" color="#bba8ff">
+    <use href="#desk"/><use href="#braid" filter="url(#glow)"/><use href="#braid"/>
+    <use href="#beacon" x="153" y="54" color="#ffc06e"/><use href="#beacon" x="240" y="29" color="#79dce5"/><use href="#beacon" x="327" y="54"/>
+  </symbol>
+  <symbol id="graph" viewBox="0 0 480 300" fill="none" color="#79dce5">
+    <use href="#desk"/>
+    <path d="M240 191V95L154 64 135 132 240 95 320 52 342 131 240 95V30" stroke="#89ccdf" stroke-width="2"/>
+    <use href="#beacon" x="135" y="132"/><use href="#beacon" x="154" y="64" color="#ffc06e"/><use href="#beacon" x="320" y="52"/>
+    <use href="#beacon" x="342" y="131" color="#bba8ff"/><use href="#beacon" x="240" y="30" color="#bba8ff"/>
+    <use href="#beacon" transform="translate(240 95) scale(2)" color="#ffc06e"/>
+  </symbol>
+  <symbol id="activity" viewBox="0 0 480 300" fill="none" color="#79dce5" stroke-linecap="round">
+    <use href="#desk"/>
+    <g transform="translate(0 -10)">
+      <rect x="129" y="55" width="222" height="107" rx="14" fill="url(#metal)" stroke="#6e8ca9" stroke-width="2"/>
+      <rect x="136" y="62" width="208" height="93" rx="9" fill="#0c1a27"/>
+      <path d="M146 87h188m-188 43h188M180 70v74m60-74v74m60-74v74" stroke="#35516a" stroke-dasharray="3 4"/>
+      <path id="pulse" d="M147 111h40l13-20 13 43 23-59 21 53 12-17h63" stroke="#79dce5" stroke-width="3" stroke-linejoin="round"/>
+      <use href="#pulse" filter="url(#glow)"/>
+      <use href="#beacon" x="311" y="111" color="#ffc06e"/>
+    </g>
+  </symbol>
+</svg>

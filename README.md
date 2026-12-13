@@ -89,6 +89,9 @@ related work without moving the underlying records.
 
 ![Activity shows the handoff from Codex and the subsequent Claude session that finished logout.](docs/assets/hero.png)
 
+**[Graph](docs/assets/graph.png)** groups the last 30 days of recalled decisions, handoffs and
+observations by repository or agent source. Filter by kind and open any record in Browse.
+
 **Trajectories** put recorded history beside proposed next steps. Selecting a node reveals its
 source. Projections are possibilities written by an agent; their declared confidence is not a
 calibrated prediction.

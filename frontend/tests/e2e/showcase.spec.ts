@@ -5,7 +5,7 @@ import type { IngestResponse, ProjectSummary } from "../../src/lib/api";
 import { assertSafeSeedBaseUrl } from "../../src/e2e/seedData";
 
 // Opt-in README showcase capture. Ordinary `npm run e2e` skips this file; set SBA_SHOWCASE_OUT to
-// the directory that should receive hero.png, recall.png, and trajectory.png (docs/showcase.md).
+// the directory that should receive the four product screenshots (docs/showcase.md).
 // Everything shown is the synthetic story below, recorded through the public capture API into the
 // isolated fixture database, then read back through the unmodified UI.
 const OUT = process.env.SBA_SHOWCASE_OUT;
@@ -282,6 +282,12 @@ test("showcase: capture, recall, activity, and trajectory from one synthetic sto
   ).toBeVisible();
   await expect(page.locator(".stream-result-count")).toBeVisible();
   await shoot(page, "hero.png");
+
+  // The graph also contains the other projects in the isolated browser fixture.
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.goto("/graph");
+  await expect(page.locator(".graph-label--leaf").filter({ hasText: HANDOFF })).toBeVisible();
+  await shoot(page, "graph.png");
 
   // Trajectory: select the newest burst and read its evidence in the context rail.
   await page.setViewportSize({ width: 1680, height: 1000 });

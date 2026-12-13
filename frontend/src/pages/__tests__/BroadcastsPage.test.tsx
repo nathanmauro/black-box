@@ -91,6 +91,23 @@ beforeEach(() => {
 });
 
 describe("BroadcastsPage", () => {
+  it("distinguishes a quiet project from a filtered list and offers a return path", async () => {
+    vi.mocked(getBroadcasts).mockResolvedValue({
+      broadcasts: [],
+      count: 0,
+      staleAfterHours: 72,
+      asOf: "2026-11-22T12:00:00Z",
+    });
+    renderPage(liveStore().store);
+    await screen.findByRole("heading", { name: "No active broadcasts" });
+    fireEvent.click(screen.getByRole("button", { name: "View cleared broadcasts" }));
+    await screen.findByRole("heading", { name: "No broadcasts match" });
+    expect(params.cleared).toBe("1");
+    fireEvent.click(screen.getByRole("button", { name: "Show active broadcasts" }));
+    await screen.findByRole("heading", { name: "No active broadcasts" });
+    expect(params.cleared).toBeUndefined();
+  });
+
   it("groups every project's live broadcasts and flags stale tentacles", async () => {
     renderPage(liveStore().store);
 

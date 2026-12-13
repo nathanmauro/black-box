@@ -41,8 +41,8 @@ export default function RunHeader(props: RunHeaderProps) {
       </span>
       <span class="stream-run-span">{runSpan(run())}</span>
       {props.actions}
-      <A href={props.sessionHref} class="stream-session-link">
-        View session <span aria-hidden="true">→</span>
+      <A href={props.sessionHref} class="stream-session-link" title="View session">
+        <span>View session</span> <span aria-hidden="true">→</span>
       </A>
     </article>
   );

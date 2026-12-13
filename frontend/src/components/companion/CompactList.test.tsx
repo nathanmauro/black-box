@@ -94,6 +94,19 @@ describe("CompactList", () => {
     expect(screen.getByRole("button", { name: /a: 3 live, 1 unseen/ })).toBe(row);
   });
 
+  it("does not report a quiet project list during a disconnect", () => {
+    render(() => (
+      <CompactList
+        model={{ ...model, projects: [], pulse: "disconnected" }}
+        onOpenProject={vi.fn()}
+        onOpenRiver={vi.fn()}
+        onCollapse={vi.fn()}
+      />
+    ));
+    expect(screen.getByText("Disconnected from Black Box")).toBeVisible();
+    expect(screen.queryByText(/Quiet\./)).not.toBeInTheDocument();
+  });
+
   it("shows the quiet empty state and the river and collapse controls", () => {
     const onOpenRiver = vi.fn();
     const onCollapse = vi.fn();

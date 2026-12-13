@@ -1,3 +1,4 @@
+import EmptyState from "../components/EmptyState";
 import { A, useSearchParams } from "@solidjs/router";
 import { createEffect, createMemo, createResource, createSignal, For, on, Show } from "solid-js";
 import {
@@ -103,10 +104,21 @@ export default function IdeasPage() {
   // The global source filter can hide every idea the server returned.
   const hiddenBySource = createMemo(() => (items()?.length ?? 0) > visible().length);
   const emptyState = createMemo(() => {
+    if (hiddenBySource()) {
+      return {
+        title: "No ideas from the selected sources",
+        hint: "Other agents have recorded ideas that match this view.",
+        action: "Show all sources",
+        run: () => sourceFilter.clear(),
+      };
+    }
+
     if (filtered()) {
       return {
         title: "No ideas match these filters",
-        hint: "Clear a filter or search for different words.",
+        hint: "Try different words or widen the status and origin filters.",
+        action: "Reset idea filters",
+        run: clearFilters,
       };
     }
 
@@ -114,19 +126,14 @@ export default function IdeasPage() {
       return {
         title: "No ideas in this project",
         hint: "Pick All projects to see ideas from every project.",
-      };
-    }
-
-    if (hiddenBySource()) {
-      return {
-        title: "No ideas from the selected sources",
-        hint: "Change the source filter to see ideas from other agents.",
+        action: "Show all projects",
+        run: () => setParams({ project: undefined }),
       };
     }
 
     return {
       title: "No ideas captured yet",
-      hint: "Agents capture ideas with captureIdea; they appear here once recorded.",
+      hint: "Ask your agent to save a thought with captureIdea. You can come back to it here.",
     };
   });
 
@@ -161,12 +168,8 @@ export default function IdeasPage() {
     <section class="page ideas-page">
       <header class="ideas-hero">
         <div>
-          <p class="eyebrow">captured ideas</p>
           <h1>Ideas</h1>
-          <p>
-            Proposals agents made and asides people dropped that nobody acted on yet. Each row is
-            the latest capture for its idea.
-          </p>
+          <p>Proposals from people and agents, with the latest status of each idea.</p>
         </div>
         <ProjectPicker
           projects={projects.error ? [] : projects()}
@@ -256,11 +259,29 @@ export default function IdeasPage() {
           <Show
             when={visible().length}
             fallback={
-              <div class="ideas-empty">
-                <p class="eyebrow">nothing here</p>
-                <h2>{emptyState().title}</h2>
+              <EmptyState art="ideas" title={emptyState().title}>
                 <p>{emptyState().hint}</p>
-              </div>
+                <Show
+                  when={emptyState().action}
+                  fallback={
+                    <details>
+                      <summary>Example prompt</summary>
+                      <blockquote>
+                        Save an idea with captureIdea. Let me compare two sessions side by side to
+                        see where their approaches diverged.
+                      </blockquote>
+                    </details>
+                  }
+                >
+                  <button
+                    class="secondary-action"
+                    type="button"
+                    onClick={() => emptyState().run?.()}
+                  >
+                    {emptyState().action}
+                  </button>
+                </Show>
+              </EmptyState>
             }
           >
             <Show

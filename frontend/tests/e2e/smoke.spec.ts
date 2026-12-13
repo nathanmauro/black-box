@@ -182,6 +182,10 @@ test("graph shows the seeded recall constellation", async ({ page, request }) =>
   await expect(page.locator(".graph-node--leaf").first()).toBeVisible();
   await expect(page.locator(".graph-label--leaf").filter({ hasText: marker })).toBeVisible();
   await page.screenshot({ path: `${SHOT_DIR}/graph.png`, fullPage: true });
+  const capture = await seeded.json();
+
+  await page.locator(".graph-label--leaf").filter({ hasText: marker }).click();
+  await expect(page.locator(`#event-${capture.eventId}`)).toHaveClass(/event-flow-row--target/);
 });
 
 test("projects opens the catalog-backed project workspace", async ({ page }) => {

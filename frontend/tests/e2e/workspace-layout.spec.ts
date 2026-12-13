@@ -55,3 +55,23 @@ test("trajectory labels select the same nodes as their markers", async ({ page }
   await projection.locator(".traj-eyebrow").click();
   await expect(projection).toHaveAttribute("aria-pressed", "true");
 });
+
+test("a narrow trajectory keeps branches readable and offers the same detail", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/projects");
+  await page.getByRole("button", { name: /Browse catalog/ }).click();
+  await page.locator(".project-catalog-row").filter({ hasText: E2E_PROJECT_CWD }).first().click();
+  const stage = page.locator(".traj-stage");
+  const projection = stage.locator('[data-node-kind="future-ghost"]').first();
+
+  await expect(stage.locator('[data-node-kind="head"]')).toBeInViewport();
+  await expect(projection).toBeVisible();
+  expect(await stage.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  await projection.press("Enter");
+  await expect(page.locator("#trajectory-detail-title")).toBeFocused();
+  await expect(page.locator("#trajectory-detail-title")).toBeInViewport();
+  await expect(projection).toHaveAttribute("aria-pressed", "true");
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await expect(stage.locator("svg")).toBeVisible();
+  await expect(projection).toHaveAttribute("aria-pressed", "true");
+});

@@ -1,3 +1,4 @@
+import EmptyState from "../components/EmptyState";
 import { useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import {
   batch,
@@ -909,6 +910,11 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
             when={filteredSessions().length}
             fallback={
               <p class="empty-state session-list-empty">
+                <Show when={compactReader() && !allSessions.loading && !projectSessions.loading}>
+                  <svg aria-hidden="true" viewBox="0 0 480 300">
+                    <use href="/instruments.svg#activity" />
+                  </svg>
+                </Show>
                 {allSessions.loading || projectSessions.loading
                   ? "Loading sessions..."
                   : sessionFilter().trim() || sourceFilter.key() || props.project
@@ -986,14 +992,37 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
             when={selectedSession()}
             fallback={
               <div class="empty-detail">
-                <p class="eyebrow">session detail</p>
                 <Show
                   when={revealLinkedSession()}
                   fallback={
-                    <>
-                      <h1>Select a session</h1>
-                      <p>Use the list or ⌘K to jump into a recorded trace.</p>
-                    </>
+                    <Show
+                      when={!allSessions.loading && !projectSessions.loading}
+                      fallback={<p>Loading sessions…</p>}
+                    >
+                      <EmptyState
+                        art="activity"
+                        title={sessions().length ? "Select a session" : "Session history"}
+                      >
+                        <Show
+                          when={sessions().length}
+                          fallback={
+                            <p>
+                              Recorded turns, tool calls and decisions appear here when a session is
+                              available.
+                            </p>
+                          }
+                        >
+                          <p>Use the list or ⌘K to jump into a recorded trace.</p>
+                          <button
+                            class="secondary-action"
+                            type="button"
+                            onClick={() => sessionSearch?.focus()}
+                          >
+                            Search sessions
+                          </button>
+                        </Show>
+                      </EmptyState>
+                    </Show>
                   }
                 >
                   <h1>
@@ -1205,11 +1234,27 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                       <Show
                         when={displayedPromptTurns().length}
                         fallback={
-                          <p class="empty-state transcript-empty-state">
-                            {transcriptQuery().trim()
-                              ? "No transcript turns match this search."
-                              : "No readable transcript events were captured."}
-                          </p>
+                          <Show
+                            when={transcriptQuery().trim()}
+                            fallback={
+                              <EmptyState
+                                art="activity"
+                                title="No readable transcript events were captured."
+                              >
+                                <p>Choose another session to read its recorded turns.</p>
+                              </EmptyState>
+                            }
+                          >
+                            <EmptyState art="lens" title="No transcript turns match this search.">
+                              <button
+                                type="button"
+                                class="secondary-action"
+                                onClick={() => updateTranscriptQuery("")}
+                              >
+                                Show all turns
+                              </button>
+                            </EmptyState>
+                          </Show>
                         }
                       >
                         <For each={displayedPromptTurns()}>
