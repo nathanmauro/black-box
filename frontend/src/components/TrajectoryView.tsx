@@ -19,10 +19,15 @@ export default function TrajectoryView(props: TrajectoryViewProps) {
 
   onMount(() => {
     const stage = stageRef;
-    if (!stage) return;
+
+    if (!stage) {
+      return;
+    }
+
     const head = layout().nodes.find((node) => node.id === props.graph.headId);
     const maxScroll = Math.max(0, stage.scrollWidth - stage.clientWidth);
     const target = head ? head.x - stage.clientWidth / 3 : maxScroll;
+
     stage.scrollLeft = Math.min(maxScroll, Math.max(0, target));
   });
 
@@ -70,6 +75,7 @@ function TrajectoryNodeView(props: {
   onSelect: (node: TrajectoryLayoutNode) => void;
 }) {
   const select = () => props.onSelect(props.node);
+
   return (
     <g
       class={nodeClass(props.node, props.stale, props.selected)}
@@ -127,6 +133,7 @@ function TrajectoryNodeLabel(props: { node: TrajectoryLayoutNode }) {
       </text>
     );
   }
+
   if (props.node.kind === "future-task") {
     return (
       <>
@@ -139,6 +146,7 @@ function TrajectoryNodeLabel(props: { node: TrajectoryLayoutNode }) {
       </>
     );
   }
+
   if (props.node.kind.startsWith("future-")) {
     return (
       <>
@@ -151,6 +159,7 @@ function TrajectoryNodeLabel(props: { node: TrajectoryLayoutNode }) {
       </>
     );
   }
+
   if (props.node.kind === "head") {
     return (
       <>
@@ -163,6 +172,7 @@ function TrajectoryNodeLabel(props: { node: TrajectoryLayoutNode }) {
       </>
     );
   }
+
   if (props.node.kind === "stub") {
     return (
       <>
@@ -177,6 +187,7 @@ function TrajectoryNodeLabel(props: { node: TrajectoryLayoutNode }) {
   }
 
   const above = props.node.labelSide !== "below";
+
   return (
     <>
       <text class="traj-label" x="0" y={above ? -20 : 30} text-anchor="middle">
@@ -192,13 +203,16 @@ function TrajectoryNodeLabel(props: { node: TrajectoryLayoutNode }) {
 function edgePath(edge: TrajectoryLayoutEdge): string {
   if (edge.type === "possible" || edge.type === "projected") {
     const midpoint = edge.from.x + (edge.to.x - edge.from.x) / 2;
+
     return `M ${edge.from.x} ${edge.from.y} C ${midpoint} ${edge.from.y}, ${midpoint} ${edge.to.y}, ${edge.to.x} ${edge.to.y}`;
   }
+
   return `M ${edge.from.x} ${edge.from.y} L ${edge.to.x} ${edge.to.y}`;
 }
 
 function nodeClass(node: TrajectoryLayoutNode, stale: boolean, selected: boolean): string {
   const futureStale = stale && node.kind.startsWith("future-");
+
   return [
     "traj-node",
     `traj-node--${node.kind}`,
@@ -212,45 +226,103 @@ function nodeClass(node: TrajectoryLayoutNode, stale: boolean, selected: boolean
 
 function nodeStyle(node: TrajectoryLayoutNode): Record<string, string> {
   const style: Record<string, string> = { "--node-color": nodeColor(node) };
+
   if (node.kind === "future-ghost") {
     const confidence = typeof node.confidence === "number" ? node.confidence : 0.5;
+
     style["--ghost-opacity"] = String(0.45 + 0.4 * confidence);
   }
+
   return style;
 }
 
 function nodeColor(node: TrajectoryLayoutNode): string {
-  if (node.kind === "head") return "var(--accent)";
-  if (node.kind === "future-next") return "var(--green)";
-  if (node.kind === "future-loop") return "var(--yellow)";
-  if (node.kind === "future-ghost") return "var(--accent)";
-  if (node.kind === "future-task") return taskColor(node.task?.status);
-  if (node.kind === "future-more") return "var(--text-dim)";
-  if (node.kind === "stub") return "var(--text-faint)";
+  if (node.kind === "head") {
+    return "var(--accent)";
+  }
+
+  if (node.kind === "future-next") {
+    return "var(--green)";
+  }
+
+  if (node.kind === "future-loop") {
+    return "var(--yellow)";
+  }
+
+  if (node.kind === "future-ghost") {
+    return "var(--accent)";
+  }
+
+  if (node.kind === "future-task") {
+    return taskColor(node.task?.status);
+  }
+
+  if (node.kind === "future-more") {
+    return "var(--text-dim)";
+  }
+
+  if (node.kind === "stub") {
+    return "var(--text-faint)";
+  }
+
   return "var(--text-dim)";
 }
 
 function taskColor(status: string | null | undefined): string {
-  if (status === "open") return "var(--blue)";
-  if (status === "claimed" || status === "in_progress") return "var(--accent)";
-  if (status === "blocked") return "var(--red)";
-  if (status === "done") return "var(--green)";
-  if (status === "cancelled") return "var(--text-faint)";
+  if (status === "open") {
+    return "var(--blue)";
+  }
+
+  if (status === "claimed" || status === "in_progress") {
+    return "var(--accent)";
+  }
+
+  if (status === "blocked") {
+    return "var(--red)";
+  }
+
+  if (status === "done") {
+    return "var(--green)";
+  }
+
+  if (status === "cancelled") {
+    return "var(--text-faint)";
+  }
+
   return "var(--text-dim)";
 }
 
 function radiusFor(kind: TrajectoryNodeKind): number {
-  if (kind === "head") return 14;
-  if (kind === "burst") return 9;
-  if (kind === "deep-past") return 7;
-  if (kind === "stub") return 6;
-  if (kind === "future-ghost") return 11;
+  if (kind === "head") {
+    return 14;
+  }
+
+  if (kind === "burst") {
+    return 9;
+  }
+
+  if (kind === "deep-past") {
+    return 7;
+  }
+
+  if (kind === "stub") {
+    return 6;
+  }
+
+  if (kind === "future-ghost") {
+    return 11;
+  }
+
   return 10;
 }
 
 function tooltipFor(node: TrajectoryLayoutNode): string {
   const parts = [node.label, titleCase(node.kind.replace("future-", "").replace("-", " "))];
-  if (node.eyebrow) parts.push(node.eyebrow);
+
+  if (node.eyebrow) {
+    parts.push(node.eyebrow);
+  }
+
   return parts.join(" - ");
 }
 

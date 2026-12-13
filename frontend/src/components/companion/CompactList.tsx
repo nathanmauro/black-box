@@ -26,6 +26,7 @@ function projectRowLabel(card: {
 }): string {
   const live = card.liveSessions > 0 ? `${card.liveSessions} live` : "quiet";
   const latest = card.latest ? `, latest ${card.latest.eventType}: ${card.latest.headline}` : "";
+
   return `${card.name}: ${live}, ${card.unseen} unseen${latest}`;
 }
 

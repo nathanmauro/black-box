@@ -44,16 +44,26 @@ export default function App(props: AppProps) {
   // Escape returns focus to Sources; an outside pointer press closes without stealing focus.
   // Listeners exist only while this panel is open.
   createEffect(() => {
-    if (!sourcesOpen()) return;
+    if (!sourcesOpen()) {
+      return;
+    }
+
     const onPointerDown = (event: PointerEvent) => {
-      if (!sourcesMenuRef?.contains(event.target as Node)) setSourcesOpen(false);
+      if (!sourcesMenuRef?.contains(event.target as Node)) {
+        setSourcesOpen(false);
+      }
     };
+
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.key !== "Escape" || event.defaultPrevented) {
+        return;
+      }
+
       event.preventDefault();
       setSourcesOpen(false);
       sourcesTriggerRef?.focus();
     };
+
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
     onCleanup(() => {
@@ -67,8 +77,10 @@ export default function App(props: AppProps) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setPaletteOpen((open) => !open);
+
         return;
       }
+
       if (
         event.key.toLowerCase() === "h" &&
         !event.metaKey &&
@@ -82,6 +94,7 @@ export default function App(props: AppProps) {
         toggleHumanOnly();
       }
     };
+
     window.addEventListener("keydown", handler);
     onCleanup(() => window.removeEventListener("keydown", handler));
   });
@@ -206,13 +219,20 @@ export default function App(props: AppProps) {
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+
   const tag = target.tagName;
+
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
 }
 
 function utilityLinkLabel(item: (typeof UTILITY_LINKS)[number], attention: number): string {
-  if (item.id !== "broadcasts" || attention === 0) return item.label;
+  if (item.id !== "broadcasts" || attention === 0) {
+    return item.label;
+  }
+
   return `${item.label}: ${attention} need attention`;
 }
 
@@ -229,6 +249,7 @@ function utilityLinkClass(
         : item.id === "projects"
           ? pathname === "/projects" || pathname.startsWith("/projects/")
           : pathname === item.href;
+
   return active ? "utility-icon-link active" : "utility-icon-link";
 }
 

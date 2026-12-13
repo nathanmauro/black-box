@@ -26,36 +26,48 @@ COLS=96
 ROWS=34
 
 if [[ -t 1 ]]; then
-  BOLD=$'\033[1m'; CYAN=$'\033[36m'; GREEN=$'\033[32m'
-  YELLOW=$'\033[33m'; RED=$'\033[31m'; RESET=$'\033[0m'
+    BOLD=$'\033[1m'
+    CYAN=$'\033[36m'
+    GREEN=$'\033[32m'
+    YELLOW=$'\033[33m'
+    RED=$'\033[31m'
+    RESET=$'\033[0m'
 else
-  BOLD=""; CYAN=""; GREEN=""; YELLOW=""; RED=""; RESET=""
+    BOLD=""
+    CYAN=""
+    GREEN=""
+    YELLOW=""
+    RED=""
+    RESET=""
 fi
 
-say()  { printf '%s\n' "$*"; }
+say() { printf '%s\n' "$*"; }
 step() { printf '\n%s==>%s %s%s%s\n' "$CYAN" "$RESET" "$BOLD" "$*" "$RESET"; }
-ok()   { printf '%s  OK%s %s\n' "$GREEN" "$RESET" "$*"; }
+ok() { printf '%s  OK%s %s\n' "$GREEN" "$RESET" "$*"; }
 warn() { printf '%s  !!%s %s\n' "$YELLOW" "$RESET" "$*"; }
-die()  { printf '%s  XX %s%s\n' "$RED" "$*" "$RESET" >&2; exit 1; }
+die() {
+    printf '%s  XX %s%s\n' "$RED" "$*" "$RESET" >&2
+    exit 1
+}
 
 missing=()
 step "Preflight checks"
 command -v asciinema >/dev/null 2>&1 || missing+=("asciinema"$'\n'"     macOS: brew install asciinema"$'\n'"     alternative: pipx install asciinema")
 command -v agg >/dev/null 2>&1 || missing+=("agg"$'\n'"     macOS: brew install agg"$'\n'"     alternative: cargo install --git https://github.com/asciinema/agg")
 command -v lsof >/dev/null 2>&1 || missing+=("lsof")
-if (( ${#missing[@]} > 0 )); then
-  for item in "${missing[@]}"; do
-    printf '%s  XX%s %s\n' "$RED" "$RESET" "$item" >&2
-  done
-  exit 1
+if ((${#missing[@]} > 0)); then
+    for item in "${missing[@]}"; do
+        printf '%s  XX%s %s\n' "$RED" "$RESET" "$item" >&2
+    done
+    exit 1
 fi
-[[ "$PORT" =~ ^[0-9]{1,5}$ ]] && (( 10#$PORT >= 1 && 10#$PORT <= 65535 )) \
-  || die "SBA_DEMO_PORT must be an integer from 1 to 65535."
+[[ "$PORT" =~ ^[0-9]{1,5}$ ]] && ((10#$PORT >= 1 && 10#$PORT <= 65535)) ||
+    die "SBA_DEMO_PORT must be an integer from 1 to 65535."
 PORT=$((10#$PORT))
-[[ "$PACE" =~ ^[0-9]+(\.[0-9]+)?$ ]] && awk -v p="$PACE" 'BEGIN { exit !(p <= 10) }' \
-  || die "SBA_DEMO_PACE must be a number from 0 to 10."
+[[ "$PACE" =~ ^[0-9]+(\.[0-9]+)?$ ]] && awk -v p="$PACE" 'BEGIN { exit !(p <= 10) }' ||
+    die "SBA_DEMO_PACE must be a number from 0 to 10."
 if [[ -n "$(lsof -nP -iTCP:"$PORT" -sTCP:LISTEN -t 2>/dev/null || true)" ]]; then
-  die "Port ${PORT} is in use. Set SBA_DEMO_PORT to a free port; this script never stops a foreign listener."
+    die "Port ${PORT} is in use. Set SBA_DEMO_PORT to a free port; this script never stops a foreign listener."
 fi
 ok "asciinema, agg, and lsof present; port ${PORT} is free."
 
@@ -76,24 +88,27 @@ CAST_FILE="${RUN_DIR}/demo.cast"
 # Stop only the recorder this recording started: the PID demo.sh printed, and only
 # while it is still the listener on our port.
 cleanup_demo() {
-  local status=$? pid
-  trap - EXIT
-  pid="$(sed -n -e 's/.*Recorder launched (PID \([0-9][0-9]*\)).*/\1/p' \
-    -e 's/.*Recorder PID \([0-9][0-9]*\).*/\1/p' "$CAST_FILE" 2>/dev/null | sed -n '$p' || true)"
-  if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
-    if [[ "$(lsof -nP -iTCP:"$PORT" -sTCP:LISTEN -t 2>/dev/null || true)" != "$pid" ]]; then
-      warn "Cannot confirm ownership of live PID ${pid}; preserving ${RUN_DIR}." >&2
-      exit 1
+    local status=$? pid
+    trap - EXIT
+    pid="$(sed -n -e 's/.*Recorder launched (PID \([0-9][0-9]*\)).*/\1/p' \
+        -e 's/.*Recorder PID \([0-9][0-9]*\).*/\1/p' "$CAST_FILE" 2>/dev/null | sed -n '$p' || true)"
+    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+        if [[ "$(lsof -nP -iTCP:"$PORT" -sTCP:LISTEN -t 2>/dev/null || true)" != "$pid" ]]; then
+            warn "Cannot confirm ownership of live PID ${pid}; preserving ${RUN_DIR}." >&2
+            exit 1
+        fi
+        kill "$pid" 2>/dev/null || true
+        for _ in 1 2 3 4 5 6 7 8 9 10; do
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 1
+        done
+        if kill -0 "$pid" 2>/dev/null; then
+            warn "Recorder PID ${pid} has not stopped; preserving ${RUN_DIR}." >&2
+            exit 1
+        fi
     fi
-    kill "$pid" 2>/dev/null || true
-    for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
-    if kill -0 "$pid" 2>/dev/null; then
-      warn "Recorder PID ${pid} has not stopped; preserving ${RUN_DIR}." >&2
-      exit 1
-    fi
-  fi
-  rm -rf "$RUN_DIR" || exit 1
-  exit "$status"
+    rm -rf "$RUN_DIR" || exit 1
+    exit "$status"
 }
 trap cleanup_demo EXIT
 
@@ -103,14 +118,14 @@ cd "$PROJECT_DIR"
 # records the real recall loop, and stops the printed PID after recording.
 # The leading printf shows viewers the command that is actually run.
 env HOME="${RUN_DIR}/home" TMPDIR="${RUN_DIR}/tmp" \
-  SBA_DEMO_PORT="$PORT" SBA_DEMO_PACE="$PACE" SBA_DEMO_NO_OPEN=1 \
-  asciinema rec --return --overwrite --quiet --window-size "${COLS}x${ROWS}" \
-  -c "printf '\\033[1;32m\$\\033[0m ./scripts/demo.sh\\n'; sleep 1; ./scripts/demo.sh" \
-  "$CAST_FILE"
+    SBA_DEMO_PORT="$PORT" SBA_DEMO_PACE="$PACE" SBA_DEMO_NO_OPEN=1 \
+    asciinema rec --return --overwrite --quiet --window-size "${COLS}x${ROWS}" \
+    -c "printf '\\033[1;32m\$\\033[0m ./scripts/demo.sh\\n'; sleep 1; ./scripts/demo.sh" \
+    "$CAST_FILE"
 
 grep -q "the loop just closed" "$CAST_FILE" || die "Recording does not contain the recall proof."
 if grep -Fq "$HOME" "$CAST_FILE"; then
-  die "Recording contains the real HOME path; refusing to publish it."
+    die "Recording contains the real HOME path; refusing to publish it."
 fi
 [[ -z "${SBA_DEMO_KEEP_CAST:-}" ]] || cp "$CAST_FILE" "$SBA_DEMO_KEEP_CAST"
 
@@ -119,6 +134,6 @@ step "Converting cast to GIF"
 # JVM startup wait, so it must stay above the longest scripted hold.
 IDLE_LIMIT="$(awk -v p="$PACE" 'BEGIN { v = 5 * p + 1; printf "%.1f", (v < 2 ? 2 : v) }')"
 agg --idle-time-limit "$IDLE_LIMIT" --last-frame-duration 6 --theme monokai --font-size 16 \
-  "$CAST_FILE" "$GIF_FILE"
+    "$CAST_FILE" "$GIF_FILE"
 ok "Wrote ${GIF_FILE#"${PROJECT_DIR}"/}"
 warn "Eyeball the GIF before committing."

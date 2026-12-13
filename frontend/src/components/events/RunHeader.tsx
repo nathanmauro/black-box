@@ -53,6 +53,10 @@ export default function RunHeader(props: RunHeaderProps) {
 function runSpan(run: RunSegment): string {
   const recency = timeAgo(run.newestAt);
   const spanMs = Date.parse(run.newestAt) - Date.parse(run.oldestAt);
-  if (!Number.isFinite(spanMs) || spanMs < 1000) return recency;
+
+  if (!Number.isFinite(spanMs) || spanMs < 1000) {
+    return recency;
+  }
+
   return `${recency} · over ${durationLabel(spanMs)}`;
 }

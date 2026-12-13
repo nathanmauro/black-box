@@ -125,6 +125,7 @@ function ProjectCatalog() {
   // projectKey is an opaque route id; the broadcast list resolves aliases from the canonical path.
   const broadcasts = createLiveBroadcasts(() => {
     const canonical = selectedProject()?.canonicalKey;
+
     return canonical ? { project: canonical } : null;
   });
   const [melds, { refetch: refetchMelds }] = createResource(

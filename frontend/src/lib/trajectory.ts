@@ -149,7 +149,11 @@ type PositionedNode = TrajectoryGraphNode & { x: number; y: number };
 
 export function buildTrajectory(feed: ProjectTrajectoryResponse, nowMs: number): TrajectoryGraph {
   const captures = sortedCaptures(feed.captures ?? []);
-  if (!captures.length) return { nodes: [], edges: [], stale: false };
+
+  if (!captures.length) {
+    return { nodes: [], edges: [], stale: false };
+  }
+
   const hiddenCount = hiddenCaptureCount(feed.totalCaptures, captures.length);
 
   const bursts = buildBursts(captures);
@@ -167,9 +171,11 @@ export function buildTrajectory(feed: ProjectTrajectoryResponse, nowMs: number):
     Math.max(0, historicalBursts.length - SPINE_MAX),
   );
   const visibleBursts = historicalBursts.slice(Math.max(0, historicalBursts.length - SPINE_MAX));
+
   if (hiddenCount > 0 && visibleBursts.length) {
     collapsedBursts.push(visibleBursts.shift()!);
   }
+
   let spineIndex = 0;
 
   if (collapsedBursts.length || hiddenCount > 0) {
@@ -177,6 +183,7 @@ export function buildTrajectory(feed: ProjectTrajectoryResponse, nowMs: number):
     const memberCount = collapsedCaptures.length + hiddenCount;
     const capped = hiddenCount > 0;
     const firstVisibleStartMs = visibleBursts[0]?.startMs ?? newestBurst.startMs;
+
     nodes.push({
       id: "deep-past",
       kind: "deep-past",
@@ -213,6 +220,7 @@ export function buildTrajectory(feed: ProjectTrajectoryResponse, nowMs: number):
   }
 
   const headId = `head:${headCapture.id}`;
+
   nodes.push({
     id: headId,
     kind: "head",
@@ -238,6 +246,7 @@ export function buildTrajectory(feed: ProjectTrajectoryResponse, nowMs: number):
   const spineNodes = nodes
     .filter((node) => node.spineIndex !== undefined)
     .sort((left, right) => (left.spineIndex ?? 0) - (right.spineIndex ?? 0));
+
   for (let index = 1; index < spineNodes.length; index += 1) {
     edges.push({
       id: `trail:${spineNodes[index - 1].id}:${spineNodes[index].id}`,
@@ -248,8 +257,10 @@ export function buildTrajectory(feed: ProjectTrajectoryResponse, nowMs: number):
   }
 
   const futures = rankedFutures(captures, feed.tasks ?? [], newestBurst, headCapture, nowMs);
+
   for (const future of futures.visible) {
     const node = futureNode(future, futures.rankById.get(future.id) ?? 0);
+
     nodes.push(node);
     edges.push({
       id: `${node.kind === "future-ghost" ? "projected" : "possible"}:${headId}:${node.id}`,
@@ -258,6 +269,7 @@ export function buildTrajectory(feed: ProjectTrajectoryResponse, nowMs: number):
       type: node.kind === "future-ghost" ? "projected" : "possible",
     });
   }
+
   if (futures.overflow.length) {
     const overflowNode: TrajectoryGraphNode = {
       id: "future:more",
@@ -268,6 +280,7 @@ export function buildTrajectory(feed: ProjectTrajectoryResponse, nowMs: number):
       rank: futures.visible.length,
       items: futures.overflow,
     };
+
     nodes.push(overflowNode);
     edges.push({
       id: `possible:${headId}:${overflowNode.id}`,
@@ -280,11 +293,17 @@ export function buildTrajectory(feed: ProjectTrajectoryResponse, nowMs: number):
   const stubSources = collapsedBursts.length
     ? [{ id: "deep-past", captures: collapsedBursts.flatMap((burst) => burst.captures) }]
     : [];
+
   stubSources.push(...visibleBursts.map((burst) => ({ id: burst.id, captures: burst.captures })));
   stubSources.push({ id: headId, captures: newestBurst.captures });
+
   for (const source of stubSources) {
     const alternatives = source.captures.flatMap((capture) => cleanList(capture.alternatives));
-    if (!alternatives.length) continue;
+
+    if (!alternatives.length) {
+      continue;
+    }
+
     const stub: TrajectoryGraphNode = {
       id: `stub:${source.id}`,
       kind: "stub",
@@ -295,6 +314,7 @@ export function buildTrajectory(feed: ProjectTrajectoryResponse, nowMs: number):
       sourceCapture: source.captures.find((capture) => cleanList(capture.alternatives).length),
       sourceBurstId: source.id,
     };
+
     nodes.push(stub);
     edges.push({
       id: `rejected:${source.id}:${stub.id}`,
@@ -316,11 +336,18 @@ export function findTrajectoryNodeForCapture(
   graph: TrajectoryGraph,
   eventId: string,
 ): TrajectoryGraphNode | null {
-  if (!eventId) return null;
+  if (!eventId) {
+    return null;
+  }
+
   const containing = graph.nodes.find((node) =>
     node.members?.some((capture) => capture.id === eventId),
   );
-  if (containing) return containing;
+
+  if (containing) {
+    return containing;
+  }
+
   return graph.nodes.find((node) => node.sourceCapture?.id === eventId) ?? null;
 }
 
@@ -341,6 +368,7 @@ export function layoutTrajectory(graph: TrajectoryGraph): TrajectoryLayout {
 
   for (const node of spine) {
     const index = node.spineIndex ?? 0;
+
     positions.set(node.id, {
       ...node,
       x: TRAIL_START_X + index * TRAIL_SPACING + (node.kind === "head" ? HEAD_PULL : 0),
@@ -350,9 +378,11 @@ export function layoutTrajectory(graph: TrajectoryGraph): TrajectoryLayout {
 
   const head = graph.headId ? positions.get(graph.headId) : undefined;
   const centerSlot = Math.max(0, Math.floor((futureRows - 1) / 2));
+
   futures.forEach((node, index) => {
     const distanceFromCenter = Math.abs(index - centerSlot);
     const shellOffset = node.kind === "future-ghost" ? GHOST_SHELL_OFFSET : 0;
+
     positions.set(node.id, {
       ...node,
       x:
@@ -365,8 +395,10 @@ export function layoutTrajectory(graph: TrajectoryGraph): TrajectoryLayout {
   });
 
   const stubs = graph.nodes.filter((node) => node.kind === "stub");
+
   for (const stub of stubs) {
     const source = stub.sourceBurstId ? positions.get(stub.sourceBurstId) : undefined;
+
     positions.set(stub.id, {
       ...stub,
       x: (source?.x ?? TRAIL_START_X) + STUB_X_OFFSET,
@@ -390,13 +422,18 @@ export function layoutTrajectory(graph: TrajectoryGraph): TrajectoryLayout {
   const edges = graph.edges.flatMap((edge): TrajectoryLayoutEdge[] => {
     const from = nodesById.get(edge.from);
     const to = nodesById.get(edge.to);
-    if (!from || !to) return [];
+
+    if (!from || !to) {
+      return [];
+    }
+
     return [{ ...edge, from, to }];
   });
 
   const maxX = Math.max(...nodes.map((node) => node.x));
   const maxY = Math.max(...nodes.map((node) => node.y));
   const maxLabelRight = Math.max(...nodes.map((node) => node.labelRight));
+
   return {
     nodes,
     edges,
@@ -408,21 +445,30 @@ export function layoutTrajectory(graph: TrajectoryGraph): TrajectoryLayout {
 function sortedCaptures(captures: TrajectoryCapture[]): TrajectoryCapture[] {
   return [...captures].sort((left, right) => {
     const delta = timestampValue(left.observedAt) - timestampValue(right.observedAt);
-    if (delta !== 0) return delta;
+
+    if (delta !== 0) {
+      return delta;
+    }
+
     return left.id.localeCompare(right.id);
   });
 }
 
 function hiddenCaptureCount(totalCaptures: number, visibleCaptureCount: number): number {
-  if (!Number.isSafeInteger(totalCaptures) || totalCaptures < 0) return 0;
+  if (!Number.isSafeInteger(totalCaptures) || totalCaptures < 0) {
+    return 0;
+  }
+
   return Math.max(0, totalCaptures - visibleCaptureCount);
 }
 
 function buildBursts(captures: TrajectoryCapture[]): Burst[] {
   const bursts: Burst[] = [];
+
   for (const capture of captures) {
     const captureMs = timestampValue(capture.observedAt);
     const previous = bursts[bursts.length - 1];
+
     if (!previous || captureMs - previous.endMs > GAP_HOURS * HOUR_MS) {
       bursts.push({
         id: `burst:${bursts.length}:${capture.id}`,
@@ -434,11 +480,13 @@ function buildBursts(captures: TrajectoryCapture[]): Burst[] {
       });
       continue;
     }
+
     previous.captures.push(capture);
     previous.endMs = Math.max(previous.endMs, captureMs);
     previous.label = dateRangeLabel(previous.startMs, previous.endMs);
     previous.hasDecision = previous.hasDecision || capture.kind === "decision";
   }
+
   return bursts;
 }
 
@@ -461,8 +509,11 @@ function burstNode(burst: Burst, spineIndex: number): TrajectoryGraphNode {
 
 function latestHandoff(captures: TrajectoryCapture[]): TrajectoryCapture | undefined {
   for (let index = captures.length - 1; index >= 0; index -= 1) {
-    if (captures[index].kind === "handoff") return captures[index];
+    if (captures[index].kind === "handoff") {
+      return captures[index];
+    }
   }
+
   return undefined;
 }
 
@@ -482,7 +533,11 @@ function rankedFutures(
     frontier
       .map((capture): SolidCandidate | null => {
         const text = cleanText(capture.nextAction);
-        if (!text) return null;
+
+        if (!text) {
+          return null;
+        }
+
         return {
           id: `future:next:${capture.id}`,
           source: "nextAction",
@@ -526,6 +581,7 @@ function rankedFutures(
 
   if (ghosts.length) {
     const solidSlots = Math.max(0, actualSlots - 1);
+
     visible.push(...solids.slice(0, solidSlots));
     visible.push(...ghosts.slice(0, actualSlots - visible.length));
   } else {
@@ -534,6 +590,7 @@ function rankedFutures(
 
   const visibleIds = new Set(visible.map((candidate) => candidate.id));
   const overflow = ranked.filter((candidate) => !visibleIds.has(candidate.id));
+
   return { visible, overflow, rankById };
 }
 
@@ -547,12 +604,20 @@ function frontierHandoffs(
   const bySession = new Map<string, TrajectoryCapture>();
 
   for (const capture of captures) {
-    if (capture.kind !== "handoff" || !capture.sessionId) continue;
+    if (capture.kind !== "handoff" || !capture.sessionId) {
+      continue;
+    }
+
     const captureMs = timestampValue(capture.observedAt);
     const inHeadBurst = headBurstIds.has(capture.id);
     const nearHead = Math.abs(captureMs - headMs) <= FRONTIER_DAYS * DAY_MS;
-    if (!inHeadBurst && !nearHead) continue;
+
+    if (!inHeadBurst && !nearHead) {
+      continue;
+    }
+
     const existing = bySession.get(capture.sessionId);
+
     if (!existing || captureMs >= timestampValue(existing.observedAt)) {
       bySession.set(capture.sessionId, capture);
     }
@@ -565,19 +630,29 @@ function frontierHandoffs(
 
 function rankedTasks(tasks: TrajectoryTask[], tiers: RankedTaskTier[]): SolidCandidate[] {
   const statusOrder = new Map<string, number>();
+
   tiers.forEach((tier, index) => {
     for (const status of Array.isArray(tier) ? tier : [tier]) {
       statusOrder.set(status, index);
     }
   });
+
   return tasks
     .filter((task) => statusOrder.has(task.status))
     .sort((left, right) => {
       const statusDelta =
         (statusOrder.get(left.status) ?? 99) - (statusOrder.get(right.status) ?? 99);
-      if (statusDelta !== 0) return statusDelta;
+
+      if (statusDelta !== 0) {
+        return statusDelta;
+      }
+
       const priorityDelta = right.priority - left.priority;
-      if (priorityDelta !== 0) return priorityDelta;
+
+      if (priorityDelta !== 0) {
+        return priorityDelta;
+      }
+
       return timestampValue(right.updatedAt) - timestampValue(left.updatedAt);
     })
     .map((task): SolidCandidate => ({
@@ -597,20 +672,34 @@ function ghostCandidates(
   solids: SolidCandidate[],
 ): GhostCandidate[] {
   let latestProjection: TrajectoryCapture | undefined;
+
   for (let index = captures.length - 1; index >= 0; index -= 1) {
     const capture = captures[index];
-    if (capture.kind !== "projection") continue;
+
+    if (capture.kind !== "projection") {
+      continue;
+    }
+
     const observedMs = timestampValue(capture.observedAt);
-    if (observedMs > 0 && nowMs - observedMs > PROJECTION_TTL * DAY_MS) continue;
+
+    if (observedMs > 0 && nowMs - observedMs > PROJECTION_TTL * DAY_MS) {
+      continue;
+    }
+
     latestProjection = capture;
     break;
   }
-  if (!latestProjection) return [];
+
+  if (!latestProjection) {
+    return [];
+  }
+
   const observedMs = timestampValue(latestProjection.observedAt);
 
   return cleanList(latestProjection.paths)
     .map((path, index): GhostCandidate => {
       const text = textValue(path.description, path.title, "Projected path");
+
       return {
         id: `future:ghost:${latestProjection.id}:${index}`,
         source: "ghost",
@@ -654,42 +743,64 @@ function futureNode(candidate: SolidCandidate | GhostCandidate, rank: number): T
 }
 
 function futureEyebrow(candidate: SolidCandidate | GhostCandidate): string {
-  if (candidate.source === "nextAction") return "next action";
-  if (candidate.source === "openLoop") return "open loop";
-  if (candidate.source === "task") return candidate.task?.status ?? "task";
+  if (candidate.source === "nextAction") {
+    return "next action";
+  }
+
+  if (candidate.source === "openLoop") {
+    return "open loop";
+  }
+
+  if (candidate.source === "task") {
+    return candidate.task?.status ?? "task";
+  }
+
   return "projection";
 }
 
 function dedupeNewest<T extends { text: string; sortMs: number }>(candidates: T[]): T[] {
   const sorted = [...candidates].sort((left, right) => right.sortMs - left.sortMs);
   const kept: T[] = [];
+
   for (const candidate of sorted) {
     if (!kept.some((existing) => jaccard(candidate.text, existing.text) >= JACCARD_THRESHOLD)) {
       kept.push(candidate);
     }
   }
+
   return kept;
 }
 
 function dedupeRanked<T extends { text: string }>(candidates: T[]): T[] {
   const kept: T[] = [];
+
   for (const candidate of candidates) {
     if (!kept.some((existing) => jaccard(candidate.text, existing.text) >= JACCARD_THRESHOLD)) {
       kept.push(candidate);
     }
   }
+
   return kept;
 }
 
 function jaccard(left: string, right: string): number {
   const leftTokens = tokens(left);
   const rightTokens = tokens(right);
-  if (!leftTokens.size || !rightTokens.size) return 0;
-  let intersection = 0;
-  for (const token of leftTokens) {
-    if (rightTokens.has(token)) intersection += 1;
+
+  if (!leftTokens.size || !rightTokens.size) {
+    return 0;
   }
+
+  let intersection = 0;
+
+  for (const token of leftTokens) {
+    if (rightTokens.has(token)) {
+      intersection += 1;
+    }
+  }
+
   const union = new Set([...leftTokens, ...rightTokens]).size;
+
   return union ? intersection / union : 0;
 }
 
@@ -705,6 +816,7 @@ function tokens(value: string): Set<string> {
 function withLabelExtents(node: PositionedNode, xOffset: number): TrajectoryLayoutNode {
   const halfWidth = labelHalfWidth(node);
   const x = node.x + xOffset;
+
   return {
     ...node,
     x,
@@ -717,6 +829,7 @@ function withLabelExtents(node: PositionedNode, xOffset: number): TrajectoryLayo
 function labelHalfWidth(node: TrajectoryGraphNode): number {
   const labelWidth = textPixelWidth(renderedLabel(node), node.kind === "head" ? 11 : 10);
   const eyebrowWidth = textPixelWidth(node.eyebrow ?? "", 8);
+
   return Math.ceil(Math.max(labelWidth, eyebrowWidth) / 2 + shapeHalfWidth(node.kind) + 4);
 }
 
@@ -725,21 +838,50 @@ function textPixelWidth(value: string, fontSize: number): number {
 }
 
 function shapeHalfWidth(kind: TrajectoryNodeKind): number {
-  if (kind === "future-task") return 42;
-  if (kind === "future-more") return 36;
-  if (kind === "head") return 14;
-  if (kind === "burst") return 9;
-  if (kind === "deep-past") return 7;
-  if (kind === "stub") return 6;
-  if (kind === "future-ghost") return 11;
+  if (kind === "future-task") {
+    return 42;
+  }
+
+  if (kind === "future-more") {
+    return 36;
+  }
+
+  if (kind === "head") {
+    return 14;
+  }
+
+  if (kind === "burst") {
+    return 9;
+  }
+
+  if (kind === "deep-past") {
+    return 7;
+  }
+
+  if (kind === "stub") {
+    return 6;
+  }
+
+  if (kind === "future-ghost") {
+    return 11;
+  }
+
   return 10;
 }
 
 function renderedLabel(node: TrajectoryGraphNode): string {
-  if (node.kind === "future-task") return clampText(node.label, 16);
-  if (node.kind.startsWith("future-") && node.kind !== "future-more")
+  if (node.kind === "future-task") {
+    return clampText(node.label, 16);
+  }
+
+  if (node.kind.startsWith("future-") && node.kind !== "future-more") {
     return clampText(node.label, 24);
-  if (node.kind === "head") return clampText(node.label, 28);
+  }
+
+  if (node.kind === "head") {
+    return clampText(node.label, 28);
+  }
+
   return node.label;
 }
 
@@ -750,21 +892,26 @@ function clampText(value: string, max: number): string {
 function dateRangeLabel(startMs: number, endMs: number): string {
   const start = dateParts(startMs);
   const end = dateParts(endMs);
+
   if (start.year === end.year && start.month === end.month && start.day === end.day) {
     return `${start.monthName} ${start.day}`;
   }
+
   if (start.year === end.year && start.month === end.month) {
     return `${start.monthName} ${start.day}-${end.day}`;
   }
+
   if (start.year === end.year) {
     return `${start.monthName} ${start.day}-${end.monthName} ${end.day}`;
   }
+
   return `${start.monthName} ${start.day} ${start.year}-${end.monthName} ${end.day} ${end.year}`;
 }
 
 function dateParts(ms: number): { year: number; month: number; day: number; monthName: string } {
   const date = new Date(ms || 0);
   const month = date.getUTCMonth();
+
   return {
     year: date.getUTCFullYear(),
     month,
@@ -777,13 +924,33 @@ function dateParts(ms: number): { year: number; month: number; day: number; mont
 
 function ageLabel(value: string | null | undefined, nowMs: number): string {
   const ms = timestampValue(value);
-  if (!ms) return "unknown";
+
+  if (!ms) {
+    return "unknown";
+  }
+
   const ageMs = Math.max(0, nowMs - ms);
-  if (ageMs < HOUR_MS) return `${Math.max(1, Math.floor(ageMs / (60 * 1000)))}m`;
-  if (ageMs < DAY_MS) return `${Math.floor(ageMs / HOUR_MS)}h`;
-  if (ageMs < 7 * DAY_MS) return `${Math.floor(ageMs / DAY_MS)}d`;
-  if (ageMs < 30 * DAY_MS) return `${Math.floor(ageMs / (7 * DAY_MS))}w`;
-  if (ageMs < 365 * DAY_MS) return `${Math.floor(ageMs / (30 * DAY_MS))}mo`;
+
+  if (ageMs < HOUR_MS) {
+    return `${Math.max(1, Math.floor(ageMs / (60 * 1000)))}m`;
+  }
+
+  if (ageMs < DAY_MS) {
+    return `${Math.floor(ageMs / HOUR_MS)}h`;
+  }
+
+  if (ageMs < 7 * DAY_MS) {
+    return `${Math.floor(ageMs / DAY_MS)}d`;
+  }
+
+  if (ageMs < 30 * DAY_MS) {
+    return `${Math.floor(ageMs / (7 * DAY_MS))}w`;
+  }
+
+  if (ageMs < 365 * DAY_MS) {
+    return `${Math.floor(ageMs / (30 * DAY_MS))}mo`;
+  }
+
   return `${Math.floor(ageMs / (365 * DAY_MS))}y`;
 }
 
@@ -794,13 +961,18 @@ function timestampValue(value: string | null | undefined): number {
 function textValue(...values: Array<string | null | undefined>): string {
   for (const value of values) {
     const cleaned = cleanText(value);
-    if (cleaned) return cleaned;
+
+    if (cleaned) {
+      return cleaned;
+    }
   }
+
   return "";
 }
 
 function cleanText(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
+
   return trimmed || null;
 }
 
@@ -809,7 +981,10 @@ function cleanList<T>(value: T[] | null | undefined): T[] {
 }
 
 function clampConfidence(value: number | null | undefined): number | null {
-  if (typeof value !== "number" || Number.isNaN(value)) return null;
+  if (typeof value !== "number" || Number.isNaN(value)) {
+    return null;
+  }
+
   return Math.min(1, Math.max(0, value));
 }
 

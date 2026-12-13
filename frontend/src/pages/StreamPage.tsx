@@ -151,13 +151,19 @@ export default function StreamPage(props: StreamPageProps = {}) {
   function toggleRow(id: string) {
     setOverrides((current) => {
       const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+
       return next;
     });
     // Toggling a chatter row can restructure fold streaks around it, rebuilding its run's DOM
     // and dropping focus; put focus back on the row the user just activated.
     const active = document.activeElement;
+
     if (!active || active === document.body || !active.isConnected) {
       feedRef
         ?.querySelector<HTMLButtonElement>(`button[data-event-id="${CSS.escape(id)}"]`)
@@ -166,7 +172,10 @@ export default function StreamPage(props: StreamPageProps = {}) {
   }
 
   function switchDensity(next: StreamDensity) {
-    if (next === density()) return;
+    if (next === density()) {
+      return;
+    }
+
     setDensity(next);
     saveStreamDensity(next);
     setOverrides(new Set<string>());
@@ -177,17 +186,22 @@ export default function StreamPage(props: StreamPageProps = {}) {
   // synchronously on the signal write, so the revealed row exists by the querySelector.
   function unfold(fold: FoldRow) {
     const firstId = fold.items[0]?.id;
+
     setUnfolds((current) => {
       const next = new Set(current);
+
       next.add(fold.key);
+
       return next;
     });
+
     if (firstId) {
       feedRef
         ?.querySelector<HTMLButtonElement>(`button[data-event-id="${CSS.escape(firstId)}"]`)
         ?.focus();
     }
   }
+
   // The popover opens on input and closes on accept, Escape, Tab, submit or an outside press.
   const [suggestionsOpen, setSuggestionsOpen] = createSignal(false);
   // ArrowDown/ArrowUp asked for the list, so field names show before a letter is typed.
@@ -212,13 +226,20 @@ export default function StreamPage(props: StreamPageProps = {}) {
   // onto <body> when the panel's contents unmount.
   function closePanel(restoreFocus = false) {
     const panel = openPanel();
-    if (!panel) return;
+
+    if (!panel) {
+      return;
+    }
+
     setOpenPanel(null);
+
     if (restoreFocus) {
       const wrap = panel === "views" ? viewsRef : optionsRef;
+
       wrap?.querySelector<HTMLButtonElement>(".stream-options-trigger")?.focus();
     }
   }
+
   const [savedViews, setSavedViews] = createSignal(listSavedViews());
   const [saveViewName, setSaveViewName] = createSignal("");
   // On-demand counted browser (spec §6.5, D10): opened from the match count, never standing.
@@ -252,6 +273,7 @@ export default function StreamPage(props: StreamPageProps = {}) {
   // merge are suppressed while it is active — live behavior must never contradict the query.
   const livePaused = createMemo(() => {
     const until = parsed().until;
+
     return until !== null && resolvesToPastInstant(until);
   });
   // The result-header scope phrase (spec §4.6): the standing "meaningful" word whenever the
@@ -259,11 +281,22 @@ export default function StreamPage(props: StreamPageProps = {}) {
   // The match count renders beside these when available and is omitted otherwise.
   const scopePhrases = createMemo(() => {
     const phrases: string[] = [];
-    if (!parsed().isAll) phrases.push("meaningful");
+
+    if (!parsed().isAll) {
+      phrases.push("meaningful");
+    }
+
     const since = parsed().since;
     const until = parsed().until;
-    if (since) phrases.push(quietPhrase(describeTimeSpec(since, "since")));
-    if (until) phrases.push(quietPhrase(describeTimeSpec(until, "until")));
+
+    if (since) {
+      phrases.push(quietPhrase(describeTimeSpec(since, "since")));
+    }
+
+    if (until) {
+      phrases.push(quietPhrase(describeTimeSpec(until, "until")));
+    }
+
     return phrases;
   });
   // "Visible filter" for the filter-honest gap labels (spec §4.2): anything that narrows the
@@ -271,6 +304,7 @@ export default function StreamPage(props: StreamPageProps = {}) {
   // (they are the two named standing defaults, P3); is:all widens, so it doesn't either.
   const hasVisibleFilter = createMemo(() => {
     const state = parsed();
+
     return (
       Object.values(state.facets).some((values) => values.length > 0) ||
       Object.values(state.excludeFacets).some((values) => values.length > 0) ||
@@ -284,6 +318,7 @@ export default function StreamPage(props: StreamPageProps = {}) {
   // color) — active tokens, the pinned project, or the is:all widening.
   const hasActiveChips = createMemo(() => {
     const state = parsed();
+
     return (
       Boolean(props.project) ||
       Object.values(state.facets).some((values) => values.length > 0) ||
@@ -309,7 +344,9 @@ export default function StreamPage(props: StreamPageProps = {}) {
           ? { isRowExpanded: (id) => overrides().has(id), unfolded: unfolds() }
           : undefined,
     });
+
     lastSegments = reconcileSegments(lastSegments, next);
+
     return lastSegments;
   });
 
@@ -318,7 +355,11 @@ export default function StreamPage(props: StreamPageProps = {}) {
   // text close. An unchanged draft keeps its caret.
   createEffect(() => {
     const next = visibleSubmitted();
-    if (untrack(draft) === next) return;
+
+    if (untrack(draft) === next) {
+      return;
+    }
+
     batch(() => {
       setDraft(next);
       setCaret(next.length);
@@ -334,10 +375,12 @@ export default function StreamPage(props: StreamPageProps = {}) {
     projectKey: string;
     tokens: string[];
   } | null>(null);
+
   createEffect(() => {
     const raw = submitted();
     const visible = visibleSubmitted();
     const project = props.project;
+
     if (project && visible !== raw) {
       setStrippedProject({
         query: visible,
@@ -346,24 +389,36 @@ export default function StreamPage(props: StreamPageProps = {}) {
       });
       // Replace, never push: Back would land on the unnormalized URL and come straight forward.
       setParams({ q: visible || undefined }, { replace: true });
+
       return;
     }
+
     const record = untrack(strippedProject);
+
     if (record && (raw !== record.query || project?.projectKey !== record.projectKey)) {
       setStrippedProject(null);
     }
   });
   const strippedProjectTokens = createMemo(() => {
     const record = strippedProject();
-    if (!record || record.query !== visibleSubmitted()) return [];
+
+    if (!record || record.query !== visibleSubmitted()) {
+      return [];
+    }
+
     return record.projectKey === props.project?.projectKey ? record.tokens : [];
   });
 
   createEffect(() => {
     snapshotRevision();
-    if (liveTimer) clearTimeout(liveTimer);
+
+    if (liveTimer) {
+      clearTimeout(liveTimer);
+    }
+
     liveTimer = undefined;
     canonicalRefreshNeeded = false;
+
     if (props.projectScopePending) {
       loadToken += 1;
       setLoading(true);
@@ -375,8 +430,10 @@ export default function StreamPage(props: StreamPageProps = {}) {
       setLoadingMore(false);
       setOverrides(new Set<string>());
       setUnfolds(new Set<string>());
+
       return;
     }
+
     if (cardsLayout()) {
       // Each window loads its own feed; the global one stays idle until the toggle flips back.
       loadToken += 1;
@@ -385,11 +442,14 @@ export default function StreamPage(props: StreamPageProps = {}) {
       setPendingItems([]);
       setNewCount(0);
       setNextBefore(null);
+
       return;
     }
+
     const q = apiQuery();
     const human = humanOnly();
     const token = ++loadToken;
+
     setLoading(true);
     setLoadingMore(false);
     setItems([]);
@@ -403,7 +463,10 @@ export default function StreamPage(props: StreamPageProps = {}) {
     // backend gives precedence (D16) — deep links and reloads reproduce the state from q alone.
     getEventFeed({ limit: FEED_LIMIT, q, meaningful: true, humanOnly: human || undefined })
       .then((response) => {
-        if (token !== loadToken) return;
+        if (token !== loadToken) {
+          return;
+        }
+
         setItems(response.items.slice(0, MAX_ROWS));
         setPendingItems([]);
         setNewCount(0);
@@ -412,11 +475,16 @@ export default function StreamPage(props: StreamPageProps = {}) {
         setUnfolds(new Set<string>());
       })
       .catch((cause) => {
-        if (token !== loadToken) return;
+        if (token !== loadToken) {
+          return;
+        }
+
         setError(cause instanceof Error ? cause.message : "Unable to load activity stream.");
       })
       .finally(() => {
-        if (token === loadToken) setLoading(false);
+        if (token === loadToken) {
+          setLoading(false);
+        }
       });
   });
 
@@ -424,17 +492,28 @@ export default function StreamPage(props: StreamPageProps = {}) {
   // the row expands and scrolls into view, then the param retires so reloads read as ordinary.
   createEffect(() => {
     const eventId = params.event;
-    if (!eventId || cardsLayout() || loading() || props.projectScopePending) return;
+
+    if (!eventId || cardsLayout() || loading() || props.projectScopePending) {
+      return;
+    }
+
     const target = untrack(items).find((item) => item.id === eventId);
+
     if (target && untrack(density) === "collapsed") {
       setOverrides((current) => new Set(current).add(target.id));
     }
+
     setParams({ event: undefined }, { replace: true });
-    if (!target) return;
+
+    if (!target) {
+      return;
+    }
+
     requestAnimationFrame(() => {
       const row = feedRef?.querySelector<HTMLButtonElement>(
         `button[data-event-id="${CSS.escape(target.id)}"]`,
       );
+
       row?.scrollIntoView({ block: "center" });
       row?.focus({ preventScroll: true });
     });
@@ -449,16 +528,27 @@ export default function StreamPage(props: StreamPageProps = {}) {
     const q = apiQuery();
     const human = humanOnly();
     const token = ++facetsToken;
+
     setFacetCounts(null);
     facetsAbort?.abort();
-    if (facetsTimer) clearTimeout(facetsTimer);
-    if (pendingScope) return;
+
+    if (facetsTimer) {
+      clearTimeout(facetsTimer);
+    }
+
+    if (pendingScope) {
+      return;
+    }
+
     facetsTimer = setTimeout(() => {
       const controller = new AbortController();
+
       facetsAbort = controller;
       getEventFacets({ q, meaningful: true, humanOnly: human || undefined }, controller.signal)
         .then((counts) => {
-          if (token === facetsToken) setFacetCounts(counts);
+          if (token === facetsToken) {
+            setFacetCounts(counts);
+          }
         })
         .catch(() => {
           // Unavailable counts stay omitted (scope phrase only) — never an error state.
@@ -468,10 +558,12 @@ export default function StreamPage(props: StreamPageProps = {}) {
 
   const countedFields = createMemo<EventFacetFields | null>(() => {
     const counts = facetCounts();
+
     return counts && counts.total !== null && counts.fields ? counts.fields : null;
   });
   const matchTotal = createMemo<number | null>(() => {
     const counts = facetCounts();
+
     return counts && counts.fields ? counts.total : null;
   });
 
@@ -483,9 +575,17 @@ export default function StreamPage(props: StreamPageProps = {}) {
   const recordedRequest = createMemo<RecordedRequest | null>(
     () => {
       const context = completion();
-      if (!suggestionsOpen() || !context || context.kind !== "value") return null;
+
+      if (!suggestionsOpen() || !context || context.kind !== "value") {
+        return null;
+      }
+
       const field = recordedValueField(context.field);
-      if (!field || !needsRecordedValues(context, countedFields())) return null;
+
+      if (!field || !needsRecordedValues(context, countedFields())) {
+        return null;
+      }
+
       return { key: `${field}\n${context.prefix}`, field, prefix: context.prefix };
     },
     null,
@@ -494,28 +594,44 @@ export default function StreamPage(props: StreamPageProps = {}) {
   const [recorded, setRecorded] = createSignal<{ key: string; values: string[] } | null>(null);
   let recordedTimer: ReturnType<typeof setTimeout> | undefined;
   let recordedAbort: AbortController | undefined;
+
   createEffect(() => {
     const request = recordedRequest();
-    if (recordedTimer) clearTimeout(recordedTimer);
+
+    if (recordedTimer) {
+      clearTimeout(recordedTimer);
+    }
+
     recordedAbort?.abort();
     recordedAbort = undefined;
-    if (!request) return;
+
+    if (!request) {
+      return;
+    }
+
     recordedTimer = setTimeout(() => {
       const controller = new AbortController();
+
       recordedAbort = controller;
       searchValues(request.field, request.prefix, RECORDED_VALUE_LIMIT, controller.signal)
         .then((values) => {
-          if (!controller.signal.aborted) setRecorded({ key: request.key, values });
+          if (!controller.signal.aborted) {
+            setRecorded({ key: request.key, values });
+          }
         })
         .catch(() => {
           // An unavailable value index leaves the list to the other sources.
-          if (!controller.signal.aborted) setRecorded({ key: request.key, values: [] });
+          if (!controller.signal.aborted) {
+            setRecorded({ key: request.key, values: [] });
+          }
         });
     }, VALUES_DEBOUNCE_MS);
   });
+
   // Only values answered for the token being edited now; a stale list is never selectable.
   const recordedValues = () => {
     const current = recorded();
+
     return current && current.key === recordedRequest()?.key ? current.values : null;
   };
 
@@ -523,32 +639,53 @@ export default function StreamPage(props: StreamPageProps = {}) {
   const [recentSessions, setRecentSessions] = createSignal<AgentSession[] | null>(null);
   let sessionsOpening = 0;
   let sessionsFetchedFor = -1;
+
   createEffect(() => {
-    if (suggestionsOpen()) return;
+    if (suggestionsOpen()) {
+      return;
+    }
+
     sessionsOpening += 1;
     setRecentSessions(null);
   });
   const wantsSessions = createMemo(() => {
     const context = completion();
+
     return suggestionsOpen() && context?.kind === "value" && context.field === "session";
   });
+
   createEffect(() => {
-    if (!wantsSessions() || sessionsFetchedFor === sessionsOpening) return;
+    if (!wantsSessions() || sessionsFetchedFor === sessionsOpening) {
+      return;
+    }
+
     const opening = sessionsOpening;
+
     sessionsFetchedFor = opening;
     getSessions(SESSION_SUGGESTION_LIMIT)
       .then((sessions) => {
-        if (opening === sessionsOpening) setRecentSessions(sessions);
+        if (opening === sessionsOpening) {
+          setRecentSessions(sessions);
+        }
       })
       .catch(() => {
-        if (opening === sessionsOpening) setRecentSessions([]);
+        if (opening === sessionsOpening) {
+          setRecentSessions([]);
+        }
       });
   });
 
   const suggestionOptions = createMemo<CompletionOption[]>(() => {
     const context = completion();
-    if (!context) return [];
-    if (context.kind === "field") return fieldOptions(context);
+
+    if (!context) {
+      return [];
+    }
+
+    if (context.kind === "field") {
+      return fieldOptions(context);
+    }
+
     return valueOptions(context, {
       counts: countedFields(),
       showCounts: countsApplyToDraft(draft(), context, visibleSubmitted()),
@@ -563,14 +700,22 @@ export default function StreamPage(props: StreamPageProps = {}) {
   );
   const showSuggestions = createMemo(() => {
     const context = completion();
-    if (!suggestionsOpen() || !context || !suggestionOptions().length) return false;
+
+    if (!suggestionsOpen() || !context || !suggestionOptions().length) {
+      return false;
+    }
+
     // Before a letter is typed, field names wait for an explicit ArrowDown/ArrowUp.
     return !(context.kind === "field" && context.explicitOnly) || explicitOpen();
   });
   // Rendered rows with their keyboard index; a note is never highlighted or accepted.
   const renderedOptions = createMemo(() => {
-    if (!showSuggestions()) return [];
+    if (!showSuggestions()) {
+      return [];
+    }
+
     let selectable = -1;
+
     return suggestionOptions().map((option) => ({
       option,
       index: option.kind === "note" ? -1 : ++selectable,
@@ -588,17 +733,29 @@ export default function StreamPage(props: StreamPageProps = {}) {
   const [activeSuggestionId, setActiveSuggestionId] = createSignal<string | null>(null);
   const activeSuggestion = createMemo(() => {
     const id = activeSuggestionId();
+
     return id === null ? -1 : selectableOptions().findIndex((option) => option.id === id);
   });
+
   // Another token under the caret (typing, moving, accepting) starts without a highlight.
   createEffect(on(completion, () => setActiveSuggestionId(null), { defer: true }));
   // Counts stay out of option names (aria-hidden); the polite region carries them instead.
   const suggestionAnnouncement = createMemo(() => {
-    if (!showSuggestions()) return "";
+    if (!showSuggestions()) {
+      return "";
+    }
+
     const options = selectableOptions();
     const active = options[activeSuggestion()];
-    if (active?.count !== undefined) return `${active.label}: ${active.count} in current results`;
-    if (!options.length) return "";
+
+    if (active?.count !== undefined) {
+      return `${active.label}: ${active.count} in current results`;
+    }
+
+    if (!options.length) {
+      return "";
+    }
+
     return `${options.length} ${options.length === 1 ? "suggestion" : "suggestions"}`;
   });
 
@@ -622,24 +779,32 @@ export default function StreamPage(props: StreamPageProps = {}) {
       zeroResults: zeroResults(),
       humanOnly: humanOnly(),
     });
+
     return widen ? [...notes, widen] : notes;
   });
 
   function refreshCanonicalSnapshot() {
     // Recovery can remove rows or reveal backdated captures. Reuse the full scoped load rather
     // than merging a head request bounded by the old observedAt; its tokens reject earlier reads.
-    if (liveTimer) clearTimeout(liveTimer);
+    if (liveTimer) {
+      clearTimeout(liveTimer);
+    }
+
     liveTimer = undefined;
     canonicalRefreshNeeded = false;
     setSnapshotRevision((revision) => revision + 1);
   }
+
   const stopReset = live.onReset?.(refreshCanonicalSnapshot);
+
   onCleanup(() => stopReset?.());
   createEffect(
     on(
       live.status,
       (status, previous) => {
-        if (status === "live" && previous === "down") refreshCanonicalSnapshot();
+        if (status === "live" && previous === "down") {
+          refreshCanonicalSnapshot();
+        }
       },
       { defer: true },
     ),
@@ -649,18 +814,35 @@ export default function StreamPage(props: StreamPageProps = {}) {
     // The live store retains at most 50 frames, so its length cannot signal later arrivals.
     const notification = live.events()[0];
     const newestEventId = notification?.id;
-    if (cardsLayout() || livePaused() || !newestEventId) return newestEventId;
-    if (newestEventId === previousEventId) return newestEventId;
+
+    if (cardsLayout() || livePaused() || !newestEventId) {
+      return newestEventId;
+    }
+
+    if (newestEventId === previousEventId) {
+      return newestEventId;
+    }
+
     const head = newestObservedAt();
+
     // Keep this sticky across the burst: a later fresh timestamp cannot erase an earlier
     // backdated/tied append, and an empty feed has no timestamp suitable for a head request.
     canonicalRefreshNeeded ||= !head || Date.parse(notification.observedAt) <= Date.parse(head);
-    if (liveTimer) clearTimeout(liveTimer);
+
+    if (liveTimer) {
+      clearTimeout(liveTimer);
+    }
+
     liveTimer = setTimeout(() => {
       liveTimer = undefined;
-      if (canonicalRefreshNeeded) refreshCanonicalSnapshot();
-      else void refetchHead(newestObservedAt());
+
+      if (canonicalRefreshNeeded) {
+        refreshCanonicalSnapshot();
+      } else {
+        void refetchHead(newestObservedAt());
+      }
     }, 500);
+
     return newestEventId;
   });
 
@@ -680,6 +862,7 @@ export default function StreamPage(props: StreamPageProps = {}) {
 
   function patchQuery(patch: (state: QueryState) => void) {
     const state = parseQuery(visibleSubmitted());
+
     patch(state);
     run(serializeQuery(state));
   }
@@ -694,7 +877,11 @@ export default function StreamPage(props: StreamPageProps = {}) {
   function saveCurrentView() {
     const name = saveViewName().trim();
     const q = visibleSubmitted().trim();
-    if (!name || !q) return;
+
+    if (!name || !q) {
+      return;
+    }
+
     setSavedViews(saveSavedView(name, q));
     setSaveViewName("");
   }
@@ -708,8 +895,10 @@ export default function StreamPage(props: StreamPageProps = {}) {
   function pickCountedValue(key: FacetField["key"], value: string) {
     if (key === "project" && value === "__no_project__") {
       run(setFacet(visibleSubmitted(), "project_exact", value));
+
       return;
     }
+
     run(setFacet(visibleSubmitted(), key, value));
   }
 
@@ -737,26 +926,43 @@ export default function StreamPage(props: StreamPageProps = {}) {
 
   function handleInputKeyDown(event: KeyboardEvent) {
     // Keys pressed while an IME composes text belong to the IME, not to the popover.
-    if (event.isComposing || event.keyCode === 229) return;
+    if (event.isComposing || event.keyCode === 229) {
+      return;
+    }
+
     if (event.key === "Escape") {
       // Dismiss the closest visible popup first; a later Escape can close a surrounding panel.
-      if (showSuggestions()) event.preventDefault();
+      if (showSuggestions()) {
+        event.preventDefault();
+      }
+
       dismissSuggestions();
+
       return;
     }
+
     if (event.key === "Tab") {
       handleTab(event);
+
       return;
     }
+
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      if (!selectableOptions().length) return;
+      if (!selectableOptions().length) {
+        return;
+      }
+
       event.preventDefault();
       batch(() => {
         setSuggestionsOpen(true);
         setExplicitOpen(true);
       });
       const options = selectableOptions();
-      if (!options.length) return;
+
+      if (!options.length) {
+        return;
+      }
+
       const index = activeSuggestion();
       const next =
         event.key === "ArrowDown"
@@ -764,14 +970,20 @@ export default function StreamPage(props: StreamPageProps = {}) {
           : index <= 0
             ? options.length - 1
             : index - 1;
+
       setActiveSuggestionId(options[next].id);
+
       return;
     }
+
     if (event.key === "Enter" && showSuggestions() && activeSuggestion() >= 0) {
       // Enter with a highlight accepts the suggestion; without one it submits the raw text.
       event.preventDefault();
       const option = selectableOptions()[activeSuggestion()];
-      if (option) acceptSuggestion(option);
+
+      if (option) {
+        acceptSuggestion(option);
+      }
     }
   }
 
@@ -783,16 +995,20 @@ export default function StreamPage(props: StreamPageProps = {}) {
   function handleTab(event: KeyboardEvent) {
     const modified = event.shiftKey || event.ctrlKey || event.altKey || event.metaKey;
     const context = completion();
+
     if (!modified && draft().trim() && showSuggestions() && context) {
       const options = selectableOptions();
       const target =
         options[activeSuggestion()] ?? (tabAcceptsFirstOption(context) ? options[0] : undefined);
+
       if (target) {
         event.preventDefault();
         acceptSuggestion(target);
+
         return;
       }
     }
+
     dismissSuggestions();
   }
 
@@ -800,8 +1016,13 @@ export default function StreamPage(props: StreamPageProps = {}) {
   // name keeps it open on that field's values.
   function acceptSuggestion(option: CompletionOption) {
     const context = completion();
-    if (!context || option.kind === "note") return;
+
+    if (!context || option.kind === "note") {
+      return;
+    }
+
     const next = applyCompletion(draft(), context, option);
+
     batch(() => {
       setDraft(next.text);
       setCaret(next.caret);
@@ -809,40 +1030,62 @@ export default function StreamPage(props: StreamPageProps = {}) {
       setExplicitOpen(false);
       setSuggestionsOpen(option.kind === "field");
     });
+
     // The value binding moved the caret to the end; put it after the inserted text.
     if (inputRef) {
-      if (inputRef.value !== next.text) inputRef.value = next.text;
-      if (document.activeElement !== inputRef) inputRef.focus();
+      if (inputRef.value !== next.text) {
+        inputRef.value = next.text;
+      }
+
+      if (document.activeElement !== inputRef) {
+        inputRef.focus();
+      }
+
       inputRef.setSelectionRange(next.caret, next.caret);
     }
+
     setCaret(next.caret);
   }
 
   function handleDocumentPointerDown(event: PointerEvent) {
     const target = event.target as Node;
-    if (!inputWrapRef?.contains(target)) dismissSuggestions();
-    if (openPanel() && !viewsRef?.contains(target) && !optionsRef?.contains(target)) closePanel();
+
+    if (!inputWrapRef?.contains(target)) {
+      dismissSuggestions();
+    }
+
+    if (openPanel() && !viewsRef?.contains(target) && !optionsRef?.contains(target)) {
+      closePanel();
+    }
   }
 
   function handleDocumentKeyDown(event: KeyboardEvent) {
-    if (event.key !== "Escape" || event.defaultPrevented || !openPanel()) return;
+    if (event.key !== "Escape" || event.defaultPrevented || !openPanel()) {
+      return;
+    }
+
     event.preventDefault();
     closePanel(true);
   }
 
   async function loadMore() {
     const before = nextBefore();
+
     if (
       props.projectScopePending ||
       loading() ||
       !before ||
       loadingMore() ||
       items().length >= MAX_ROWS
-    )
+    ) {
       return;
+    }
+
     const token = loadToken;
+
     setLoadingMore(true);
     setError(null);
+
     try {
       const response = await getEventFeed({
         limit: FEED_LIMIT,
@@ -851,20 +1094,33 @@ export default function StreamPage(props: StreamPageProps = {}) {
         humanOnly: humanOnly() || undefined,
         before,
       });
-      if (!isCurrentStreamRequest(token)) return;
+
+      if (!isCurrentStreamRequest(token)) {
+        return;
+      }
+
       setItems((current) => dedupe([...current, ...response.items]).slice(0, MAX_ROWS));
       setNextBefore(items().length >= MAX_ROWS ? null : (response.nextBefore ?? null));
     } catch (cause) {
-      if (!isCurrentStreamRequest(token)) return;
+      if (!isCurrentStreamRequest(token)) {
+        return;
+      }
+
       setError(cause instanceof Error ? cause.message : "Unable to load more events.");
     } finally {
-      if (isCurrentStreamRequest(token)) setLoadingMore(false);
+      if (isCurrentStreamRequest(token)) {
+        setLoadingMore(false);
+      }
     }
   }
 
   async function refetchHead(since: string | undefined) {
-    if (props.projectScopePending || !since || livePaused()) return;
+    if (props.projectScopePending || !since || livePaused()) {
+      return;
+    }
+
     const token = loadToken;
+
     try {
       const response = await getEventFeed({
         limit: FEED_LIMIT,
@@ -873,16 +1129,26 @@ export default function StreamPage(props: StreamPageProps = {}) {
         humanOnly: humanOnly() || undefined,
         since,
       });
-      if (!isCurrentStreamRequest(token)) return;
+
+      if (!isCurrentStreamRequest(token)) {
+        return;
+      }
+
       const existing = new Set([...items(), ...pendingItems()].map((item) => item.id));
       const fresh = response.items.filter((item) => !existing.has(item.id));
-      if (!fresh.length) return;
+
+      if (!fresh.length) {
+        return;
+      }
+
       if (nearTop()) {
         setItems((current) => dedupe([...fresh, ...current]).slice(0, MAX_ROWS));
       } else {
         setPendingItems((current) => {
           const merged = dedupe([...fresh, ...current]).slice(0, MAX_ROWS);
+
           setNewCount(merged.length);
+
           return merged;
         });
       }
@@ -901,7 +1167,11 @@ export default function StreamPage(props: StreamPageProps = {}) {
 
   function showNewItems() {
     const pending = pendingItems();
-    if (!pending.length) return;
+
+    if (!pending.length) {
+      return;
+    }
+
     setItems((current) => dedupe([...pending, ...current]).slice(0, MAX_ROWS));
     setPendingItems([]);
     setNewCount(0);
@@ -913,10 +1183,21 @@ export default function StreamPage(props: StreamPageProps = {}) {
   onCleanup(() => {
     document.removeEventListener("pointerdown", handleDocumentPointerDown);
     document.removeEventListener("keydown", handleDocumentKeyDown);
-    if (liveTimer) clearTimeout(liveTimer);
-    if (facetsTimer) clearTimeout(facetsTimer);
+
+    if (liveTimer) {
+      clearTimeout(liveTimer);
+    }
+
+    if (facetsTimer) {
+      clearTimeout(facetsTimer);
+    }
+
     facetsAbort?.abort();
-    if (recordedTimer) clearTimeout(recordedTimer);
+
+    if (recordedTimer) {
+      clearTimeout(recordedTimer);
+    }
+
     recordedAbort?.abort();
   });
 
@@ -1127,6 +1408,7 @@ export default function StreamPage(props: StreamPageProps = {}) {
                     checked={humanOnly() || !parsed().isAll}
                     onChange={(event) => {
                       const meaningful = event.currentTarget.checked;
+
                       patchQuery((state) => (state.isAll = !meaningful));
                     }}
                   />
@@ -1529,11 +1811,16 @@ export default function StreamPage(props: StreamPageProps = {}) {
 function dedupe(items: EventFeedItem[]): EventFeedItem[] {
   const seen = new Set<string>();
   const result: EventFeedItem[] = [];
+
   for (const item of items) {
-    if (seen.has(item.id)) continue;
+    if (seen.has(item.id)) {
+      continue;
+    }
+
     seen.add(item.id);
     result.push(item);
   }
+
   return result;
 }
 
@@ -1543,6 +1830,7 @@ function browserRows(listed: FacetValueCount[], active: string[]): FacetValueCou
   const missing = active
     .filter((value) => !listed.some((row) => row.value === value))
     .map((value) => ({ value, count: 0 }));
+
   return [...listed, ...missing];
 }
 
@@ -1563,8 +1851,10 @@ function quietPhrase(phrase: string): string {
 // project_group conjunction could empty the feed. Deep links reproduce what the sender saw.
 function sessionStreamLink(visibleQuery: string, sessionId: string, projectKey: string): string {
   const state = parseQuery(visibleQuery);
+
   state.session = sessionId;
   const search = new URLSearchParams({ q: serializeQuery(state), project: projectKey });
+
   return `${window.location.origin}/stream?${search.toString()}`;
 }
 
@@ -1581,7 +1871,11 @@ function sessionChipLabel(sessionRef: string, rows: EventFeedItem[]): string {
         row.sessionTitle?.trim(),
     )
     ?.sessionTitle?.trim();
-  if (!title) return shortSessionRef(sessionRef);
+
+  if (!title) {
+    return shortSessionRef(sessionRef);
+  }
+
   return title.length > SESSION_CHIP_TITLE_LIMIT
     ? `${title.slice(0, SESSION_CHIP_TITLE_LIMIT - 1)}…`
     : title;
@@ -1631,7 +1925,11 @@ function sessionHref(item: EventFeedItem, project: ProjectSummary | null | undef
     session: item.sessionId,
     event: item.id,
   });
-  if (project) query.set("project", project.projectKey);
+
+  if (project) {
+    query.set("project", project.projectKey);
+  }
+
   return `/?${query.toString()}`;
 }
 
@@ -1641,7 +1939,11 @@ function sessionHref(item: EventFeedItem, project: ProjectSummary | null | undef
 // the host page keeps its scope chrome.
 function askMemoryHref(phrase: string, project: ProjectSummary | null | undefined): string {
   const query = new URLSearchParams({ view: "ask", q: phrase });
-  if (project) query.set("project", project.projectKey);
+
+  if (project) {
+    query.set("project", project.projectKey);
+  }
+
   return `/?${query.toString()}`;
 }
 
@@ -1652,18 +1954,33 @@ function trajectoryHrefFor(
   item: EventFeedItem,
   projects: ProjectSummary[] | undefined,
 ): string | undefined {
-  if (!TRAJECTORY_LINK_KINDS.has(item.eventType ?? "")) return undefined;
-  if (!item.cwd || !projects?.length) return undefined;
+  if (!TRAJECTORY_LINK_KINDS.has(item.eventType ?? "")) {
+    return undefined;
+  }
+
+  if (!item.cwd || !projects?.length) {
+    return undefined;
+  }
+
   const project = findProjectByIdentifier(projects, item.cwd);
-  if (!project) return undefined;
+
+  if (!project) {
+    return undefined;
+  }
+
   const query = new URLSearchParams({ focus: `capture:${item.id}` });
+
   return `/projects/${encodeURIComponent(project.projectKey)}?${query.toString()}`;
 }
 
 // Session-level link for the run header ("View session →", spec §4.1): no event position.
 function runSessionHref(sessionId: string, project: ProjectSummary | null | undefined): string {
   const query = new URLSearchParams({ view: "browse", session: sessionId });
-  if (project) query.set("project", project.projectKey);
+
+  if (project) {
+    query.set("project", project.projectKey);
+  }
+
   return `/?${query.toString()}`;
 }
 

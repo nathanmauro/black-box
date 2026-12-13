@@ -142,6 +142,7 @@ const STORY: StoryEvent[] = [
 
 // The fresh Claude session arrives after the handoff and closes the open loop.
 const TODAY = STORY.filter((event) => event.daysAgo === 0);
+
 STORY.splice(STORY.length - TODAY.length, TODAY.length);
 
 const PROJECTION = {
@@ -159,6 +160,7 @@ const PROJECTION = {
 async function seedStory(request: APIRequestContext) {
   const now = Date.now();
   const captured = new Map<string, IngestResponse>();
+
   const post = async (event: StoryEvent) => {
     const response = await request.post("/api/events", {
       data: {
@@ -174,9 +176,14 @@ async function seedStory(request: APIRequestContext) {
         observedAt: event.daysAgo ? new Date(now - event.daysAgo * DAY).toISOString() : undefined,
       },
     });
+
     expect(response.ok(), `capture ${event.text}`).toBeTruthy();
   };
-  for (const event of STORY) await post(event);
+
+  for (const event of STORY) {
+    await post(event);
+  }
+
   // Today's structured intent goes through the dedicated capture endpoints, exactly as agents
   // record it over REST/MCP; these are the records Recall answers from.
   const decision = await request.post("/api/decisions", {
@@ -191,6 +198,7 @@ async function seedStory(request: APIRequestContext) {
       openLoops: ["revoke-on-logout is not wired yet", "refresh-token reuse detection is a TODO"],
     },
   });
+
   expect(decision.ok()).toBeTruthy();
   captured.set("decision", (await decision.json()) as IngestResponse);
   const handoff = await request.post("/api/handoffs", {
@@ -204,13 +212,20 @@ async function seedStory(request: APIRequestContext) {
       nextAction: "Wire revoke-on-logout against the rotation table",
     },
   });
+
   expect(handoff.ok()).toBeTruthy();
   captured.set("handoff", (await handoff.json()) as IngestResponse);
-  for (const event of TODAY) await post(event);
+
+  for (const event of TODAY) {
+    await post(event);
+  }
+
   expect((await request.post("/api/projections", { data: PROJECTION })).ok()).toBeTruthy();
   const projects = (await (await request.get("/api/projects")).json()) as ProjectSummary[];
   const project = projects.find((candidate) => candidate.canonicalKey === REPO);
+
   expect(project, "synthetic project is cataloged").toBeDefined();
+
   return { project: project!, captured };
 }
 
@@ -239,6 +254,7 @@ test("showcase: capture, recall, activity, and trajectory from one synthetic sto
   await page.getByLabel("Question", { exact: true }).fill("revoke-on-logout");
   await page.getByRole("button", { name: "Run recall" }).click();
   const handoffCard = page.getByRole("article", { name: HANDOFF });
+
   await expect(handoffCard).toBeVisible();
   await expect(handoffCard).toContainText("Wire revoke-on-logout against the rotation table");
   await expect(
@@ -270,12 +286,14 @@ test("showcase: capture, recall, activity, and trajectory from one synthetic sto
   await page.setViewportSize({ width: 1680, height: 1000 });
   await page.goto(`/projects/${encodeURIComponent(project.projectKey)}`);
   const head = page.locator('.project-trajectory [data-node-kind="head"]');
+
   await expect(head).toBeVisible();
   await expect(
     page.locator('.project-trajectory [data-node-kind="future-ghost"]').first(),
   ).toBeVisible();
   await head.click();
   const detail = page.getByRole("region", { name: "Trajectory detail" });
+
   await expect(detail).toBeVisible();
   await expect(detail.getByRole("link", { name: /View in Stream/ })).toBeVisible();
   await shoot(page, "trajectory.png");
