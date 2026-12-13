@@ -396,6 +396,17 @@ cached MCP clients after upgrading to refresh their tool inventory. Capture, rec
 projections, ideas, recent sessions, and model-status tools remain. See
 [retirement and upgrade notes](board-retirement.md) for storage and local-state boundaries.
 
+## Handing work to another session
+
+The [Agent Field Manual](https://github.com/nathanmauro/agent-field-manual) includes a
+[filled-in handoff](https://github.com/nathanmauro/agent-field-manual/blob/main/examples/durable-handoff/handoff.md).
+It records what changed, what was verified and what the next agent can try.
+
+Two independent tools can help you gather that evidence. [Herd](https://github.com/nathanmauro/herd)
+shows which sessions are live. [turnfold](https://github.com/nathanmauro/turnfold) reads commands
+and results from Claude Code and Codex transcripts. Choose the relevant facts for
+`captureHandoff` and keep sensitive terminal output out of shared records.
+
 ## Project broadcasts
 
 Decisions are immutable and handoffs are snapshots. A broadcast is the third shape: a small,
