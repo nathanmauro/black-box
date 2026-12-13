@@ -2,8 +2,10 @@ import { A } from "@solidjs/router";
 import { For, Show } from "solid-js";
 import type { EventFeedItem } from "../../lib/api";
 import { timeAgo, truncatePath } from "../../lib/format";
-import { kindMarkOf } from "../../lib/presenters/marks";
+import { GENERIC_MARK, kindMarkOf } from "../../lib/presenters/marks";
 import { LANDMARK_KINDS } from "../../lib/streamGroups";
+import { sessionConversationRole } from "../../lib/sessionTranscript";
+import ActivityGlyph from "../ActivityGlyph";
 import KindBadge from "../KindBadge";
 import { EventRenderer, eventHeadline, eventHeadlineSpans } from "./EventRow";
 import TurnFollowup from "./TurnFollowup";
@@ -34,6 +36,22 @@ export default function StreamRow(props: StreamRowProps) {
   const landmark = () => LANDMARK_KINDS.has(item().eventType ?? "");
   const mark = () => kindMarkOf(item());
 
+  const glyph = () => {
+    if (item().eventType === "UserPromptSubmit") {
+      return "user";
+    }
+
+    if (landmark() || item().eventType === "Projection") {
+      return item().eventType;
+    }
+
+    if (mark().label !== GENERIC_MARK) {
+      return mark().label;
+    }
+
+    return sessionConversationRole(item()) === "assistant" ? "response" : "other";
+  };
+
   return (
     <article
       classList={{
@@ -54,6 +72,7 @@ export default function StreamRow(props: StreamRowProps) {
         data-event-id={item().id}
         onClick={props.onToggle}
       >
+        <ActivityGlyph name={glyph()} />
         <Show
           when={landmark()}
           fallback={
@@ -61,7 +80,15 @@ export default function StreamRow(props: StreamRowProps) {
               classList={{ "kind-mark": true, "kind-mark--error": mark().error }}
               aria-hidden="true"
             >
-              {mark().label}
+              <Show
+                when={glyph() === "response" || glyph() === "Projection"}
+                fallback={mark().label}
+              >
+                <span class="stream-reply">
+                  {glyph() === "Projection" ? "Projection" : "reply"}
+                </span>
+                <span class="stream-reply-dot">{mark().label}</span>
+              </Show>
             </span>
           }
         >

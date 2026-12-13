@@ -6,6 +6,28 @@ import DecisionCard from "./DecisionCard";
 import EventRow, { EventRenderer, eventHeadline } from "./EventRow";
 
 describe("DecisionCard", () => {
+  const decision: AgentEvent = {
+    id: "decision",
+    sessionId: "review",
+    source: "codex",
+    clientSessionId: "fixture",
+    eventType: "Decision",
+    observedAt: "2026-06-16T20:00:00Z",
+  };
+
+  it.each([undefined, null, "", " ", "unknown", false])(
+    "does not report %s confidence as zero",
+    (confidence) => {
+      render(() => <DecisionCard event={{ ...decision, metadata: { confidence } }} />);
+      expect(screen.queryByRole("meter")).not.toBeInTheDocument();
+    },
+  );
+
+  it("preserves a recorded confidence of zero", () => {
+    render(() => <DecisionCard event={{ ...decision, metadata: { confidence: 0 } }} />);
+    expect(screen.getByRole("meter")).toHaveAttribute("value", "0");
+  });
+
   it("renders structured decision fields without using raw JSON as the headline", () => {
     const event: AgentEvent = {
       id: "evt-1",

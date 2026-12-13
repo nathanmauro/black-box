@@ -83,9 +83,10 @@ registered against a running server, agents can call `recallContext` at the star
 **Recall** separates the project from the question. Read decisions and handoffs, copy a briefing,
 follow supporting evidence, and explicitly record when a decision has been replaced.
 
-**Activity and Browse** let you search recorded events, filter by source or kind, inspect sessions,
+**Activity and [Browse](docs/assets/browse.png)** let you search recorded events, filter by source or kind, inspect sessions,
 and follow parent/child agent relationships. Saved views and projectless braids help collect
-related work without moving the underlying records.
+related work without moving the underlying records. On desktop, hover over the event strip to
+preview a record and click to jump to it. With the strip focused, use the arrow keys and Enter.
 
 ![Activity shows the handoff from Codex and the subsequent Claude session that finished logout.](docs/assets/hero.png)
 

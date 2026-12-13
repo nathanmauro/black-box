@@ -9,7 +9,9 @@ import {
   Show,
   Switch,
 } from "solid-js";
+import ActivityGlyph from "../components/ActivityGlyph";
 import ProjectPicker from "../components/ProjectPicker";
+import { createMediaQuery } from "../lib/media";
 import { getProjects } from "../lib/api";
 import {
   findProjectByIdentifier,
@@ -44,6 +46,8 @@ export type ActivityPageProps = {
 };
 
 export default function ActivityPage(props: ActivityPageProps = {}) {
+  const desktop = createMediaQuery("(min-width: 881px)");
+  let indexMount: HTMLDivElement | undefined;
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams<{
     q?: string;
@@ -266,6 +270,7 @@ export default function ActivityPage(props: ActivityPageProps = {}) {
           onSelect={selectProject}
         />
 
+        <div class="activity-index-slot" ref={indexMount} />
         <div class="activity-mode-tabs" role="tablist" aria-label="Activity mode">
           <For each={MODES}>
             {(item) => (
@@ -280,6 +285,7 @@ export default function ActivityPage(props: ActivityPageProps = {}) {
                 }}
                 onClick={() => selectMode(item.id)}
               >
+                <ActivityGlyph name={item.id} />
                 {item.label}
               </button>
             )}
@@ -321,6 +327,7 @@ export default function ActivityPage(props: ActivityPageProps = {}) {
                 fallback={<p class="empty-state">Resolving project scope…</p>}
               >
                 <SessionsPage
+                  indexMount={desktop() ? indexMount : undefined}
                   selectedSessionId={params.session}
                   targetEventId={params.event}
                   project={selectedProject()}
@@ -339,6 +346,7 @@ export default function ActivityPage(props: ActivityPageProps = {}) {
             </Match>
             <Match when={mode() === "stream"}>
               <StreamPage
+                indexMount={desktop() ? indexMount : undefined}
                 layout={layout()}
                 onLayoutChange={changeLayout}
                 onOpenProject={openProject}

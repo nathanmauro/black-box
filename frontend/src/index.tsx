@@ -4,6 +4,7 @@ import App from "./App";
 import { lazyRoute } from "./lib/lazyRoute";
 import type { ActivityPageProps } from "./pages/ActivityPage";
 import "./theme.css";
+import "./activity.css";
 
 const ActivityPage = lazyRoute<ActivityPageProps>(() => import("./pages/ActivityPage"));
 const BroadcastsPage = lazyRoute(() => import("./pages/BroadcastsPage"));

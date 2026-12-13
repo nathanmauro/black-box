@@ -1,6 +1,6 @@
 # Showcase assets
 
-The [README](../README.md) opens with an illustration. Its four product screenshots come from
+The [README](../README.md) opens with an illustration. Its five product screenshots come from
 the packaged app, seeded through the public capture API with a synthetic story. The terminal GIF
 records `scripts/demo.sh` running the decision → handoff → recall loop end to end.
 
@@ -10,6 +10,7 @@ records `scripts/demo.sh` running the decision → handoff → recall loop end t
 | `demo.gif`       | A Codex session commits a decision and handoff; a fresh Claude session recalls them, open loop included                  | `scripts/record-demo.sh`                                |
 | `recall.png`     | Recall with a project picked, the separate question `revoke-on-logout`, the briefing, and typed Handoff/Decision results | `frontend/tests/e2e/showcase.spec.ts`                   |
 | `hero.png`       | Activity scoped to the project: sessions with Decision, Handoff, and Observation landmarks and tool calls                | `frontend/tests/e2e/showcase.spec.ts`                   |
+| `browse.png`     | The logout session in Browse, with memory events visible beside the recorded tool activity                               | `frontend/tests/e2e/showcase.spec.ts`                   |
 | `graph.png`      | Recalled records grouped by repository or agent source across the isolated browser fixtures                              | `frontend/tests/e2e/showcase.spec.ts`                   |
 | `trajectory.png` | The project trajectory across four epochs, with the head node selected and its evidence in the detail rail               | `frontend/tests/e2e/showcase.spec.ts`                   |
 
@@ -52,7 +53,7 @@ npm --prefix frontend run art
 npm --prefix frontend run build
 
 # Screenshots: builds the jar, starts it on the isolated fixture port 8799 with a temporary
-# SQLite database and HOME, seeds the story, drives Recall, Activity, and Trajectory.
+# SQLite database and HOME, seeds the story, drives Recall, Activity, Browse, Graph and Trajectory.
 cd frontend
 SBA_SHOWCASE_OUT="$PWD/../docs/assets" npx playwright test tests/e2e/showcase.spec.ts
 

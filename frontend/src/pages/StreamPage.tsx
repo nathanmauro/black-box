@@ -1,3 +1,5 @@
+import ActivityGlyph from "../components/ActivityGlyph";
+import EventIndex from "../components/EventIndex";
 import EmptyState from "../components/EmptyState";
 import { A, useSearchParams } from "@solidjs/router";
 import {
@@ -98,6 +100,7 @@ type StreamPanel = "views" | "options";
 type RecordedRequest = { key: string; field: string; prefix: string };
 
 type StreamPageProps = {
+  indexMount?: HTMLElement;
   project?: ProjectSummary | null;
   // The full project catalog already loaded by the host page (ProjectPicker's source) — used to
   // resolve a row's cwd to a projectKey for the "Trajectory →" link. Optional: without it the
@@ -149,6 +152,10 @@ export default function StreamPage(props: StreamPageProps = {}) {
 
   const isExpanded = (id: string) => (density() === "expanded") !== overrides().has(id);
 
+  function rowButton(id: string) {
+    return feedRef?.querySelector<HTMLButtonElement>(`button[data-event-id="${CSS.escape(id)}"]`);
+  }
+
   function toggleRow(id: string) {
     setOverrides((current) => {
       const next = new Set(current);
@@ -166,9 +173,7 @@ export default function StreamPage(props: StreamPageProps = {}) {
     const active = document.activeElement;
 
     if (!active || active === document.body || !active.isConnected) {
-      feedRef
-        ?.querySelector<HTMLButtonElement>(`button[data-event-id="${CSS.escape(id)}"]`)
-        ?.focus();
+      rowButton(id)?.focus();
     }
   }
 
@@ -185,9 +190,7 @@ export default function StreamPage(props: StreamPageProps = {}) {
 
   // Unfold in place and move focus to the first revealed row (spec §4.4/§4.6). Solid renders
   // synchronously on the signal write, so the revealed row exists by the querySelector.
-  function unfold(fold: FoldRow) {
-    const firstId = fold.items[0]?.id;
-
+  function unfold(fold: FoldRow, focusFirst = true) {
     setUnfolds((current) => {
       const next = new Set(current);
 
@@ -196,11 +199,58 @@ export default function StreamPage(props: StreamPageProps = {}) {
       return next;
     });
 
-    if (firstId) {
-      feedRef
-        ?.querySelector<HTMLButtonElement>(`button[data-event-id="${CSS.escape(firstId)}"]`)
-        ?.focus();
+    if (focusFirst && fold.items.length) {
+      rowButton(fold.items[0].id)?.focus();
     }
+  }
+
+  // Sessions can be interleaved on the wire. Index the stitched display order, including
+  // each event in a collapsed tool streak, without reordering or refetching the feed.
+  function indexedEvents() {
+    const events: EventFeedItem[] = [];
+
+    for (const segment of segments()) {
+      if (segment.type !== "run") {
+        continue;
+      }
+
+      for (const row of segment.rows) {
+        if (row.type === "event") {
+          events.push(withHumanText(row.item, humanOnly()));
+        } else {
+          for (const item of row.items) {
+            events.push(withHumanText(item, humanOnly()));
+          }
+        }
+      }
+    }
+
+    return events;
+  }
+
+  function jumpToEvent(id: string) {
+    // Usually the button already exists. A folded row has to be revealed before taking focus.
+    if (!rowButton(id)) {
+      for (const segment of segments()) {
+        if (segment.type !== "run") {
+          continue;
+        }
+
+        const fold = segment.rows.find(
+          (row) => row.type === "fold" && row.items.some((item) => item.id === id),
+        );
+
+        if (fold?.type === "fold") {
+          unfold(fold, false);
+          break;
+        }
+      }
+    }
+
+    const row = rowButton(id);
+
+    row?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: "center" });
   }
 
   // The popover opens on input and closes on accept, Escape, Tab, submit or an outside press.
@@ -510,14 +560,7 @@ export default function StreamPage(props: StreamPageProps = {}) {
       return;
     }
 
-    requestAnimationFrame(() => {
-      const row = feedRef?.querySelector<HTMLButtonElement>(
-        `button[data-event-id="${CSS.escape(target.id)}"]`,
-      );
-
-      row?.scrollIntoView({ block: "center" });
-      row?.focus({ preventScroll: true });
-    });
+    requestAnimationFrame(() => jumpToEvent(target.id));
   });
 
   // Counts follow the query with a debounce and abort-on-change: the stale value clears the
@@ -1204,6 +1247,9 @@ export default function StreamPage(props: StreamPageProps = {}) {
 
   return (
     <section class="page page--stream">
+      <Show when={props.indexMount && !cardsLayout() && !loading()}>
+        <EventIndex mount={props.indexMount} events={indexedEvents()} onJump={jumpToEvent} />
+      </Show>
       <form class="stream-filter-bar" onSubmit={submit} autocomplete="off">
         <div class="stream-input-line">
           <div ref={inputWrapRef} class="search-input-wrap">
@@ -1321,6 +1367,7 @@ export default function StreamPage(props: StreamPageProps = {}) {
               title={cardsLayout() ? "Back to the single stream" : "One window per active project"}
               onClick={() => props.onLayoutChange?.(cardsLayout() ? "stream" : "cards")}
             >
+              <ActivityGlyph name={cardsLayout() ? "stream" : "cards"} />
               {cardsLayout() ? "Stream" : "Cards"}
             </button>
           </Show>
@@ -1332,6 +1379,7 @@ export default function StreamPage(props: StreamPageProps = {}) {
               aria-controls="stream-views-panel"
               onClick={() => togglePanel("views")}
             >
+              <ActivityGlyph name="views" />
               Views
             </button>
             <Show when={viewsOpen()}>
@@ -1409,6 +1457,7 @@ export default function StreamPage(props: StreamPageProps = {}) {
               aria-controls="stream-options-panel"
               onClick={() => togglePanel("options")}
             >
+              <ActivityGlyph name="options" />
               Options
             </button>
             <Show when={optionsOpen()}>
@@ -1600,6 +1649,29 @@ export default function StreamPage(props: StreamPageProps = {}) {
             </Show>
           </div>
         </Show>
+        <Show when={matchTotal() !== null || scopePhrases().length > 0 || livePaused()}>
+          <div class="stream-result-header">
+            {/* The count is omitted entirely while unavailable (loading, aborted, error, FTS
+              backfill) — the scope phrase stands alone, never a stale number (spec §4.6). */}
+            <Show when={matchTotal() !== null}>
+              <button
+                type="button"
+                class="stream-result-count"
+                aria-expanded={browserOpen()}
+                aria-controls="stream-count-browser"
+                onClick={() => setBrowserOpen((open) => !open)}
+              >
+                {formatMatchCount(matchTotal()!)}
+              </button>
+            </Show>
+            <Show when={scopePhrases().length}>
+              <span class="stream-result-scope">{scopePhrases().join(" · ")}</span>
+            </Show>
+            <Show when={livePaused()}>
+              <span class="stream-live-paused">live paused — historical scope</span>
+            </Show>
+          </div>
+        </Show>
         {/* How the applied query was read (plan 2026-10-15 §Slice 2): tokens searched as text,
             grammar limits and stripped project filters, each fix rewriting one token by span. */}
         <Show when={queryNotes().length}>
@@ -1613,30 +1685,6 @@ export default function StreamPage(props: StreamPageProps = {}) {
         <p class="human-mode-banner" role="status">
           Showing only your turns · press H for everything
         </p>
-      </Show>
-
-      <Show when={matchTotal() !== null || scopePhrases().length > 0 || livePaused()}>
-        <div class="stream-result-header">
-          {/* The count is omitted entirely while unavailable (loading, aborted, error, FTS
-              backfill) — the scope phrase stands alone, never a stale number (spec §4.6). */}
-          <Show when={matchTotal() !== null}>
-            <button
-              type="button"
-              class="stream-result-count"
-              aria-expanded={browserOpen()}
-              aria-controls="stream-count-browser"
-              onClick={() => setBrowserOpen((open) => !open)}
-            >
-              {formatMatchCount(matchTotal()!)}
-            </button>
-          </Show>
-          <Show when={scopePhrases().length}>
-            <span class="stream-result-scope">{scopePhrases().join(" · ")}</span>
-          </Show>
-          <Show when={livePaused()}>
-            <span class="stream-live-paused">live paused — historical scope</span>
-          </Show>
-        </div>
       </Show>
 
       {/* Semantic recall is linked, never blended (spec §4.6/§6.3, D9): free text earns one

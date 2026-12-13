@@ -42,10 +42,20 @@ export default function EventRow(props: EventRowProps) {
   const event = () => props.event;
   const headline = () => eventHeadline(event());
   const presentation = () => (event().toolName ? presentationOf(event()) : null);
+  const body = createMemo(() => {
+    const text = event().text;
+
+    return text && !looksLikeJson(text) && !duplicatesToolOutput(event()) ? text : null;
+  });
 
   return (
     <article
-      classList={{ "event-card": true, "event-card--muted": event().eventType === "PostToolUse" }}
+      classList={{
+        "event-card": true,
+        "event-card--muted": event().eventType === "PostToolUse",
+        "event-card--verbatim":
+          !!body() && !presentation()?.headline.length && body() === headline(),
+      }}
     >
       <div class="event-card-head">
         <SourceDot source={event().source} />
@@ -71,9 +81,9 @@ export default function EventRow(props: EventRowProps) {
         {event().toolName && !presentation() ? <span>{event().toolName}</span> : null}
         <span>seq {event().turnId || event().id.slice(0, 8)}</span>
       </div>
-      {event().text && !looksLikeJson(event().text) && !duplicatesToolOutput(event()) ? (
-        <ReaderText text={event().text ?? ""} expanded={props.textExpanded} />
-      ) : null}
+      <Show when={body()}>
+        {(text) => <ReaderText text={text()} expanded={props.textExpanded} />}
+      </Show>
       <Show
         when={presentation()}
         fallback={

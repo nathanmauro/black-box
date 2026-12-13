@@ -1066,6 +1066,20 @@ describe("SessionsPage", () => {
     expect(within(rail).getByText("Focused session")).toBeInTheDocument();
   });
 
+  it("opens a memory-only session from the empty reader without changing the default", async () => {
+    vi.mocked(getSessionTranscript).mockResolvedValue(transcriptResponse([events[1], events[2]]));
+    render(() => <SessionsPage selectedSessionId="session-1" />);
+    const reveal = await screen.findByRole("button", { name: "Show memory events" });
+    const toggle = screen.getByRole("checkbox", { name: "Show memory events" });
+
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(reveal);
+    expect(toggle).toBeChecked();
+    expect(await screen.findByText("Use the calmer session layout")).toBeVisible();
+    expect(reveal).not.toBeInTheDocument();
+    expect(document.querySelector(".detail-header h1")).toHaveFocus();
+  });
+
   it("renders prompts, agent responses, and tools by default with memory events opt-in", async () => {
     render(() => <SessionsPage />);
 

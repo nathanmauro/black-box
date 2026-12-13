@@ -5,7 +5,7 @@ import type { IngestResponse, ProjectSummary } from "../../src/lib/api";
 import { assertSafeSeedBaseUrl } from "../../src/e2e/seedData";
 
 // Opt-in README showcase capture. Ordinary `npm run e2e` skips this file; set SBA_SHOWCASE_OUT to
-// the directory that should receive the four product screenshots (docs/showcase.md).
+// the directory that should receive the five product screenshots (docs/showcase.md).
 // Everything shown is the synthetic story below, recorded through the public capture API into the
 // isolated fixture database, then read back through the unmodified UI.
 const OUT = process.env.SBA_SHOWCASE_OUT;
@@ -282,6 +282,20 @@ test("showcase: capture, recall, activity, and trajectory from one synthetic sto
   ).toBeVisible();
   await expect(page.locator(".stream-result-count")).toBeVisible();
   await shoot(page, "hero.png");
+
+  // Browse the same session, with the observation and projection alongside the tool results.
+  await page.setViewportSize({ width: 1320, height: 800 });
+  await page.locator(".stream-run-head .stream-session-link").first().click();
+  await page.getByRole("checkbox", { name: "Show memory events" }).check();
+  await expect(page.locator(".timeline-pane .kind-badge--observation")).toBeVisible();
+  const projection = page.locator(".timeline-pane .reader-text").filter({
+    hasText: "Add refresh-token reuse detection",
+  });
+
+  await expect(projection).toBeVisible();
+
+  await page.mouse.move(0, 0);
+  await shoot(page, "browse.png");
 
   // The graph also contains the other projects in the isolated browser fixture.
   await page.setViewportSize({ width: 1440, height: 960 });

@@ -303,6 +303,20 @@ The [picker journey](../frontend/tests/e2e/human-session-pickers.spec.ts) exerci
 capture, global/project selection, off/on/reload, palette picks, source filtering and exact evidence.
 See the [verification plan](superpowers/plans/2026-10-03-human-only-session-pickers.md).
 
+## Desktop event navigation
+
+Above 880px, the Activity header indexes the events already loaded into Stream or shown in
+Browse. Each mark corresponds to an event in reading order. Spacing is ordinal. Color and
+height distinguish kinds. Hover to preview and click to focus the event. From the keyboard,
+focus the strip, move with Left, Right, Home or End, and press Enter to jump. Escape closes
+the preview. In Stream, a jump opens the containing fold. In Browse, changing the search or
+memory toggle updates the strip. Cards retain their per-project controls.
+
+The strip uses the existing fetches. Its count can differ from the total match count in Stream
+and the session's recorded count in Browse. The packaged `desktop-activity.spec.ts` test
+checks jumps through interleaved runs, folded tools and hidden memory events. It also checks
+how many whole rows fit at 1280 × 800.
+
 ## Stream controls and empty states
 
 Views and Options are mutually exclusive disclosures. Escape closes the active panel and returns

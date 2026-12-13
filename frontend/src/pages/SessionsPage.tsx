@@ -1,3 +1,5 @@
+import ActivityGlyph, { sourceGlyph } from "../components/ActivityGlyph";
+import EventIndex from "../components/EventIndex";
 import EmptyState from "../components/EmptyState";
 import { useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import {
@@ -53,6 +55,7 @@ import { LiveStoreContext } from "../lib/sse";
 import { sourceFilter } from "../lib/stores";
 
 type SessionsPageProps = {
+  indexMount?: HTMLElement;
   selectedSessionId?: string;
   targetEventId?: string;
   project?: ProjectSummary | null;
@@ -527,6 +530,10 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
       return "Full transcript service could not be reached; showing recorded events.";
     }
 
+    if (!data.available && data.reason === "not-recorded") {
+      return "Showing recorded events. No source transcript was recorded for this session.";
+    }
+
     if (!data.available) {
       return `Source transcript unavailable; showing recorded events${reason}.`;
     }
@@ -845,6 +852,20 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
 
   return (
     <>
+      <Show
+        when={props.indexMount && selectedSession() && !transcriptLoading() && !compactReader()}
+      >
+        <EventIndex
+          mount={props.indexMount}
+          events={displayedPromptTurns().flatMap((turn) => turn.events)}
+          onJump={(id) => {
+            const row = document.getElementById(`event-${id}`);
+
+            row?.focus({ preventScroll: true });
+            row?.scrollIntoView({ block: "center" });
+          }}
+        />
+      </Show>
       <section class="sessions-page" ref={pageElement} onKeyDown={handleDisclosureEscape}>
         <div class="session-mobile-controls" hidden={!compactReader()}>
           <button
@@ -875,7 +896,10 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
           hidden={!chooserVisible()}
         >
           <div class="pane-head">
-            <span class="eyebrow">sessions</span>
+            <span class="eyebrow">
+              <ActivityGlyph name="sessions" />
+              Sessions
+            </span>
             <span>
               {filteredSessions().length.toLocaleString()} / {sessions().length.toLocaleString()}
             </span>
@@ -893,7 +917,8 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                 }}
                 value={sessionFilter()}
                 onInput={(event) => setSessionFilter(event.currentTarget.value)}
-                placeholder="source:codex project:sba-agentic prompt text"
+                placeholder="Find by prompt, source or project"
+                title="Try source:codex project:example or a phrase"
                 autocomplete="off"
               />
               <button
@@ -936,9 +961,13 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                           "session-row": true,
                           "session-row--active": session.id === selectedId(),
                         }}
+                        aria-current={session.id === selectedId() ? "true" : undefined}
                         onClick={() => selectSession(session.id)}
                       >
-                        <SourceDot source={session.source} />
+                        <SourceDot
+                          source={session.source}
+                          glyph={<ActivityGlyph name={sourceGlyph(session.source)} />}
+                        />
                         <span class="session-row-main">
                           <strong>
                             {leadLine(session.firstHumanTurn) ||
@@ -959,8 +988,14 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                             <span class="session-linked-badge">Linked</span>
                           </Show>
                           <small>
-                            {session.eventCount.toLocaleString()} · {truncatePath(session.cwd)} ·{" "}
-                            {timeAgo(session.lastSeenAt)}
+                            <span class="session-event-total">
+                              {session.eventCount.toLocaleString()}{" "}
+                              {session.eventCount === 1 ? "event" : "events"}
+                            </span>
+                            <span class="session-row-cwd" title={session.cwd ?? undefined}>
+                              {truncatePath(session.cwd)}
+                            </span>
+                            <time datetime={session.lastSeenAt}>{timeAgo(session.lastSeenAt)}</time>
                           </small>
                         </span>
                       </button>
@@ -1046,10 +1081,17 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
           >
             {(session) => (
               <>
-                <header class="detail-header">
+                <header
+                  class="detail-header"
+                  style={{ "--reader-source": sourceColor(session().source) }}
+                >
                   <div class="detail-title-block">
                     <div class="detail-kicker">
-                      <SourceDot source={session().source} label />
+                      <SourceDot
+                        source={session().source}
+                        label
+                        glyph={<ActivityGlyph name={sourceGlyph(session().source)} />}
+                      />
                       <span>{session().eventCount.toLocaleString()} recorded</span>
                       <span>{timeAgo(session().lastSeenAt)}</span>
                     </div>
@@ -1066,7 +1108,14 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                       hidden={compactReader() && !detailsOpen()}
                     >
                       <p>{truncatePath(session().cwd)}</p>
-                      <Show when={session().firstHumanTurn?.trim()}>
+                      <Show
+                        when={
+                          (compactReader() ||
+                            (session().firstHumanTurn?.length ?? 0) > 64 ||
+                            session().firstHumanTurn?.trim() !== session().title?.trim()) &&
+                          session().firstHumanTurn?.trim()
+                        }
+                      >
                         {(turn) => <FirstTurnLead text={turn()} />}
                       </Show>
                     </div>
@@ -1077,7 +1126,9 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                       class="session-summary-content"
                       hidden={compactReader() && !detailsOpen()}
                     >
-                      <span class="eyebrow">summary</span>
+                      <Show when={session().summary}>
+                        <span class="eyebrow">summary</span>
+                      </Show>
                       <p>{session().summary || "No summary captured yet."}</p>
                       <small>
                         {formatDate(session().startedAt)} → {formatDate(session().lastSeenAt)}
@@ -1137,7 +1188,11 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                   <output for="session-transcript-search" aria-live="polite">
                     <Show
                       when={transcriptQuery().trim()}
-                      fallback="Search user and agent messages plus tool activity"
+                      fallback={
+                        <span class="session-search-shortcuts">
+                          <kbd>Enter</kbd> Next <kbd>Shift ↵</kbd> Previous
+                        </span>
+                      }
                     >
                       <Show when={!transcriptLoading()} fallback="Searching…">
                         <Show when={matchingPromptTurns().length} fallback="No matching turns">
@@ -1237,12 +1292,31 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                           <Show
                             when={transcriptQuery().trim()}
                             fallback={
-                              <EmptyState
-                                art="activity"
-                                title="No readable transcript events were captured."
+                              <Show
+                                when={!showMemoryEvents() && memoryEventCount() > 0}
+                                fallback={
+                                  <EmptyState
+                                    art="activity"
+                                    title="No readable transcript events were captured."
+                                  >
+                                    <p>Choose another session to read its recorded turns.</p>
+                                  </EmptyState>
+                                }
                               >
-                                <p>Choose another session to read its recorded turns.</p>
-                              </EmptyState>
+                                <EmptyState art="activity" title="Memory events are hidden">
+                                  <p>There are no messages or tool calls in this view.</p>
+                                  <button
+                                    type="button"
+                                    class="secondary-action"
+                                    onClick={() => {
+                                      setShowMemoryEvents(true);
+                                      readerHeading?.focus();
+                                    }}
+                                  >
+                                    Show memory events
+                                  </button>
+                                </EmptyState>
+                              </Show>
                             }
                           >
                             <EmptyState art="lens" title="No transcript turns match this search.">
@@ -1272,7 +1346,7 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                                 {(event) => (
                                   <div
                                     id={`event-${event.id}`}
-                                    tabIndex={props.targetEventId === event.id ? -1 : undefined}
+                                    tabIndex={-1}
                                     classList={{
                                       "event-flow-row": true,
                                       "event-flow-row--target": props.targetEventId === event.id,
@@ -1502,11 +1576,15 @@ function ConversationMessage(props: {
             when={props.role === "assistant"}
             fallback={
               <span class="conversation-message-you" aria-hidden="true">
-                Y
+                <ActivityGlyph name="user" />
+                <span>Y</span>
               </span>
             }
           >
-            <SourceDot source={props.event.source} />
+            <SourceDot
+              source={props.event.source}
+              glyph={<ActivityGlyph name={sourceGlyph(props.event.source)} />}
+            />
           </Show>
           <strong>{author()}</strong>
           <small>{props.role === "user" ? "prompt" : "agent response"}</small>

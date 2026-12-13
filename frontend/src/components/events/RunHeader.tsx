@@ -1,7 +1,8 @@
 import { A } from "@solidjs/router";
 import { type JSX } from "solid-js";
-import { durationLabel, timeAgo, truncatePath } from "../../lib/format";
+import { durationLabel, sourceColor, timeAgo, truncatePath } from "../../lib/format";
 import type { RunSegment } from "../../lib/streamGroups";
+import ActivityGlyph, { sourceGlyph } from "../ActivityGlyph";
 import SourceDot from "../SourceDot";
 
 type RunHeaderProps = {
@@ -23,13 +24,18 @@ export default function RunHeader(props: RunHeaderProps) {
   return (
     <article
       aria-label={`Session ${title()}`}
+      style={{ "--run-source": sourceColor(run().source) }}
       classList={{
         "stream-run-head": true,
         "stream-run-head--sticky": props.sticky,
         "stream-run-head--compact": !props.sticky,
       }}
     >
-      <SourceDot source={run().source} label />
+      <SourceDot
+        source={run().source}
+        label
+        glyph={<ActivityGlyph name={sourceGlyph(run().source)} />}
+      />
       <span class="stream-run-title" title={title()}>
         {title()}
       </span>
