@@ -133,7 +133,7 @@ step "Converting cast to GIF"
 # Holds come from SBA_DEMO_PACE inside the real run; the idle limit only trims the
 # JVM startup wait, so it must stay above the longest scripted hold.
 IDLE_LIMIT="$(awk -v p="$PACE" 'BEGIN { v = 5 * p + 1; printf "%.1f", (v < 2 ? 2 : v) }')"
-agg --idle-time-limit "$IDLE_LIMIT" --last-frame-duration 6 --theme monokai --font-size 16 \
+agg --idle-time-limit "$IDLE_LIMIT" --last-frame-duration 6 --theme github-dark --font-size 16 \
     "$CAST_FILE" "$GIF_FILE"
 ok "Wrote ${GIF_FILE#"${PROJECT_DIR}"/}"
 warn "Eyeball the GIF before committing."

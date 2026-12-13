@@ -53,8 +53,8 @@ const TIME_WINDOWS = [
   { label: "24h", value: 24 },
   { label: "1w", value: 168 },
   { label: "30d", value: 720 },
-  { label: "Three months · 90d", value: 2160 },
-  { label: "Six months · 180d", value: 4320 },
+  { label: "90d", description: "Three months · 90d", value: 2160 },
+  { label: "180d", description: "Six months · 180d", value: 4320 },
   { label: "1y", value: 8760 },
 ];
 
@@ -393,14 +393,11 @@ export default function RecallPage() {
   return (
     <section class="page recall-page">
       <header class="recall-hero">
-        <div>
-          <p class="eyebrow">structured recall</p>
-          <h1>Pick up where you left off</h1>
-          <p>Choose a project, ask what you half remember, and follow the recorded evidence.</p>
-        </div>
+        <h1>Pick up where you left off</h1>
+        <p>Search decisions and handoffs, then follow each result back to its source.</p>
       </header>
       <form
-        class="recall-form recall-form--continuity"
+        class="recall-form"
         onSubmit={(event) => {
           event.preventDefault();
           void runRecall();
@@ -516,6 +513,7 @@ export default function RecallPage() {
                   <input
                     type="radio"
                     name="withinHours"
+                    aria-label={option.description}
                     checked={withinHours() === option.value}
                     onChange={() => changeFilter(() => setWithinHours(option.value))}
                   />
@@ -609,12 +607,9 @@ export default function RecallPage() {
           when={result()}
           fallback={
             <div class="recall-empty">
-              <p class="eyebrow">ready</p>
+              <img src="/favicon.svg" alt="" width="52" height="52" />
               <h2>Run a recall query</h2>
-              <p>
-                Choose a project and leave the question blank to resume from its latest recorded
-                context.
-              </p>
+              <p>Leave the question blank to see the latest records for the selected project.</p>
             </div>
           }
         >
@@ -671,8 +666,8 @@ export default function RecallPage() {
                     </button>
                   </div>
                   <p class="recall-hint">
-                    A bounded view of retrieved evidence. Recency does not establish current truth;
-                    recorded questions may already be resolved.
+                    These records may be out of date. Check the sources before acting on open
+                    questions.
                   </p>
                   <Show when={latestHandoff()}>
                     {(item) => (
@@ -699,21 +694,23 @@ export default function RecallPage() {
                   </Show>
                   <p role="status">{copyStatus()}</p>
                 </section>
-                <For each={groupedItems()}>
-                  {(group) => (
-                    <section class="recall-group">
-                      <h2>
-                        <KindBadge kind={titleKind(group.kind)} />
-                        <span>{group.items.length.toLocaleString()}</span>
-                      </h2>
-                      <div class="recall-card-stack">
-                        <For each={group.items}>
-                          {(item) => <RecallCard item={item} onReplace={replaceDecision} />}
-                        </For>
-                      </div>
-                    </section>
-                  )}
-                </For>
+                <div class="recall-records">
+                  <For each={groupedItems()}>
+                    {(group) => (
+                      <section class="recall-group">
+                        <h2>
+                          <KindBadge kind={titleKind(group.kind)} />
+                          <span>{group.items.length.toLocaleString()}</span>
+                        </h2>
+                        <div class="recall-card-stack">
+                          <For each={group.items}>
+                            {(item) => <RecallCard item={item} onReplace={replaceDecision} />}
+                          </For>
+                        </div>
+                      </section>
+                    )}
+                  </For>
+                </div>
               </Show>
             </>
           )}
@@ -813,12 +810,11 @@ function RecallCard(props: {
         href={recalledItemHref(props.item)}
         aria-label={`Open ${props.item.headline || titleKind(props.item.kind)} in Browse`}
       >
-        <SourceDot source={props.item.source} />
-        <KindBadge kind={titleKind(props.item.kind)} />
         <strong>{props.item.headline || titleKind(props.item.kind)}</strong>
         <span title={props.item.observedAt || undefined}>{timeAgo(props.item.observedAt)}</span>
       </A>
       <div class="recall-card-meta">
+        <SourceDot source={props.item.source} label />
         <span>{truncatePath(props.item.repo)}</span>
         {props.item.clientSessionId ? <span>{props.item.clientSessionId}</span> : null}
         {props.item.toAgent ? <span>to {props.item.toAgent}</span> : null}

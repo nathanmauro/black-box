@@ -9,6 +9,7 @@ for (const width of [320, 390, 768, 1440]) {
     const header = page.getByRole("banner", { name: "Black Box utility bar" });
 
     await expect(header.getByRole("button", { name: "My turns", exact: true })).toBeVisible();
+    await expect(header.locator("a[aria-current=page]")).toHaveAccessibleName("Recall");
     const geometry = await header.evaluate((element) => {
       const controls = Array.from(element.querySelectorAll("a, button"))
         .filter((node) => {
@@ -69,6 +70,8 @@ for (const width of [320, 390, 768, 1440]) {
     }
 
     await page.keyboard.press("Tab");
+    await expect(header.getByRole("link", { name: /^Broadcasts/ })).toBeFocused();
+    await page.keyboard.press("Tab");
     const sources = header.getByRole("button", { name: "Filter sources" });
 
     await expect(sources).toBeFocused();
@@ -101,5 +104,9 @@ for (const width of [320, 390, 768, 1440]) {
     await header.getByRole("link", { name: "Recall", exact: true }).focus();
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/recall$/);
+    await header.getByRole("link", { name: "Browse", exact: true }).click();
+    await expect(header.locator("a[aria-current=page]")).toHaveAccessibleName("Browse");
+    await header.getByRole("link", { name: "Stream", exact: true }).click();
+    await expect(header.locator("a[aria-current=page]")).toHaveAccessibleName("Stream");
   });
 }

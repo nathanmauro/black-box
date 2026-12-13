@@ -1,22 +1,22 @@
 # Showcase assets
 
-The README media in `docs/assets/` is generated from the real product, not mocked up. Each image
-is a screenshot of the unmodified UI served by a packaged jar. Each image reads a synthetic story
-that was recorded through the public capture API into a throwaway database. The terminal GIF is a
-recording of `scripts/demo.sh` running the decision → handoff → recall loop end to end.
+The [README](../README.md) opens with an illustration. Its three product screenshots come from
+the packaged app, seeded through the public capture API with a synthetic story. The terminal GIF
+records `scripts/demo.sh` running the decision → handoff → recall loop end to end.
 
-| Asset | Shows | Produced by |
-| --- | --- | --- |
-| `demo.gif` | A Codex session commits a decision and handoff; a fresh Claude session recalls them, open loop included | `scripts/record-demo.sh` |
-| `recall.png` | Recall with a project picked, the separate question `revoke-on-logout`, the briefing, and typed Handoff/Decision results | `frontend/tests/e2e/showcase.spec.ts` |
-| `hero.png` | Activity scoped to the project: sessions with Decision, Handoff, and Observation landmarks and folded tool rows | `frontend/tests/e2e/showcase.spec.ts` |
-| `trajectory.png` | The project trajectory across four epochs, with the head node selected and its evidence in the detail rail | `frontend/tests/e2e/showcase.spec.ts` |
+| Asset            | Shows                                                                                                                    | Produced by                                             |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| `cover.png`      | The illustrated Black Box and its layers of recorded context                                                             | `frontend/art/cover.html` and `frontend/art/render.mjs` |
+| `demo.gif`       | A Codex session commits a decision and handoff; a fresh Claude session recalls them, open loop included                  | `scripts/record-demo.sh`                                |
+| `recall.png`     | Recall with a project picked, the separate question `revoke-on-logout`, the briefing, and typed Handoff/Decision results | `frontend/tests/e2e/showcase.spec.ts`                   |
+| `hero.png`       | Activity scoped to the project: sessions with Decision, Handoff, and Observation landmarks and tool calls                | `frontend/tests/e2e/showcase.spec.ts`                   |
+| `trajectory.png` | The project trajectory across four epochs, with the head node selected and its evidence in the detail rail               | `frontend/tests/e2e/showcase.spec.ts`                   |
 
 ## The synthetic story
 
-Both generators use the fictional project `/tmp/acme-auth`, with records written only to an
+The screenshots and the recording use the fictional project `/tmp/acme-auth`, with records written only to an
 isolated database that is deleted afterwards. The terminal demo simulates two agent sessions
-through API requests; it does not launch an agent or model. The screenshots extend that example
+through API requests without launching an agent or model. The screenshots extend that example
 with earlier history, a completed logout observation, and projected futures:
 
 - Sixteen days ago, a Codex session decides to terminate auth at the API gateway.
@@ -34,10 +34,19 @@ images are relative to the day they were generated.
 
 ## Regenerate
 
-Prerequisites: Java 21, Maven, Node with the frontend dependencies installed, a Playwright
-Chromium, and (for the GIF) `asciinema` and `agg`.
+Use a clean checkout with Java 21, Maven, Node, the frontend dependencies and Playwright
+Chromium installed. The GIF also needs `asciinema` and `agg`. Use a checkout whose JAR is
+not serving a running instance.
+
+The artwork renderer reads the cover, local font and [vector mark](../frontend/public/favicon.svg)
+from disk. It writes the cover to `docs/assets/` and the install and touch icons to
+`frontend/public/`. Rebuild the app after updating the icons.
 
 ```bash
+# From the repository root, render the cover and icons without starting a server.
+npm --prefix frontend run art
+npm --prefix frontend run build
+
 # Screenshots: builds the jar, starts it on the isolated fixture port 8799 with a temporary
 # SQLite database and HOME, seeds the story, drives Recall, Activity, and Trajectory.
 cd frontend
@@ -49,6 +58,7 @@ cd ..
 ./scripts/record-demo.sh
 ```
 
+Run the screenshot spec on its own so the catalog shows only the base fixture and the example.
 Without `SBA_SHOWCASE_OUT`, the showcase spec is skipped, so `npm run e2e` never rewrites these
 files. `record-demo.sh` refuses a busy port instead of touching another listener. It also refuses
 to convert a recording that lacks the recall proof or contains the recording user's home path.
@@ -77,7 +87,7 @@ To check the GIF pacing, read the frame delays from the file. `ffmpeg -i docs/as
 frames/f%02d.png` extracts the frames for review. Look at the frames before committing new
 media.
 
-The assets contain only synthetic data, loopback URLs, and run-specific `/tmp` paths. They contain
+The examples contain only synthetic data, loopback URLs, and temporary paths. They contain
 no real history or workstation paths, and no provider or model call is made while generating them.
 The recorder preserves its temporary directory and exits with an error if it cannot confirm that
 its process stopped; it never kills a different listener to complete cleanup.

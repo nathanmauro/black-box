@@ -14,7 +14,7 @@ const DAY = 24 * 60 * 60 * 1000;
 const HANDOFF = "Auth token strategy chosen and scaffolded; login and refresh endpoints stubbed";
 
 test.skip(!OUT, "Set SBA_SHOWCASE_OUT to regenerate the README showcase screenshots.");
-test.use({ viewport: { width: 1400, height: 880 }, deviceScaleFactor: 2, colorScheme: "dark" });
+test.use({ viewport: { width: 1400, height: 956 }, deviceScaleFactor: 2, colorScheme: "dark" });
 
 type StoryEvent = {
   daysAgo: number;
@@ -245,7 +245,7 @@ test("showcase: capture, recall, activity, and trajectory from one synthetic sto
 
   // Recall: pick the project, ask a separate question, read the recorded results.
   // Each capture uses the viewport that fits its story without clipping.
-  await page.setViewportSize({ width: 1400, height: 1240 });
+  await page.setViewportSize({ width: 1400, height: 1140 });
   await page.goto("/recall");
   await page.getByRole("button", { name: /^Project / }).click();
   await page.getByLabel("Search projects").fill("acme-auth");
@@ -273,13 +273,14 @@ test("showcase: capture, recall, activity, and trajectory from one synthetic sto
   );
   await expect(page.locator(`#event-${handoff.eventId}`)).toHaveClass(/event-flow-row--target/);
 
-  // Activity: the project's stream with typed landmarks and folded tool rows.
-  await page.setViewportSize({ width: 1400, height: 880 });
+  // Activity: the project's stream with typed landmarks and tool calls.
+  await page.setViewportSize({ width: 1400, height: 956 });
   await page.goto(`/?project=${encodeURIComponent(project.projectKey)}`);
   await expect(page.getByRole("heading", { name: "Activity" })).toBeVisible();
   await expect(
     page.getByText("Logout now revokes the whole refresh-token family").first(),
   ).toBeVisible();
+  await expect(page.locator(".stream-result-count")).toBeVisible();
   await shoot(page, "hero.png");
 
   // Trajectory: select the newest burst and read its evidence in the context rail.
@@ -291,10 +292,13 @@ test("showcase: capture, recall, activity, and trajectory from one synthetic sto
   await expect(
     page.locator('.project-trajectory [data-node-kind="future-ghost"]').first(),
   ).toBeVisible();
-  await head.click();
+  await head.focus();
+  await page.keyboard.press("Enter");
+  await expect(head).toHaveAttribute("aria-pressed", "true");
   const detail = page.getByRole("region", { name: "Trajectory detail" });
 
   await expect(detail).toBeVisible();
   await expect(detail.getByRole("link", { name: /View in Stream/ })).toBeVisible();
+  await head.blur();
   await shoot(page, "trajectory.png");
 });

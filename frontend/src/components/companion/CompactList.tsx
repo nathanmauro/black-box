@@ -47,6 +47,7 @@ export default function CompactList(props: CompactListProps) {
   return (
     <div class="companion-panel">
       <header class="companion-header">
+        <img src="/favicon.svg" width="24" height="24" alt="" />
         <span class="companion-title">Projects</span>
         <button
           type="button"

@@ -103,7 +103,8 @@ export type TrajectoryGraph = {
 export type TrajectoryLayoutNode = TrajectoryGraphNode & {
   x: number;
   y: number;
-  labelHalfWidth: number;
+  displayLabel: string;
+  labelOffset: number;
   labelLeft: number;
   labelRight: number;
 };
@@ -415,9 +416,15 @@ export function layoutTrajectory(graph: TrajectoryGraph): TrajectoryLayout {
   const positionedNodes = graph.nodes
     .map((node) => positions.get(node.id))
     .filter(Boolean) as PositionedNode[];
-  const minLabelLeft = Math.min(...positionedNodes.map((node) => node.x - labelHalfWidth(node)));
+  const measured = positionedNodes.map(withLabelExtents);
+  const minLabelLeft = Math.min(...measured.map((node) => node.labelLeft));
   const xOffset = Math.max(0, Math.ceil(-minLabelLeft));
-  const nodes = positionedNodes.map((node) => withLabelExtents(node, xOffset));
+  const nodes = measured.map((node) => ({
+    ...node,
+    x: node.x + xOffset,
+    labelLeft: node.labelLeft + xOffset,
+    labelRight: node.labelRight + xOffset,
+  }));
   const nodesById = new Map(nodes.map((node) => [node.id, node]));
   const edges = graph.edges.flatMap((edge): TrajectoryLayoutEdge[] => {
     const from = nodesById.get(edge.from);
@@ -813,24 +820,26 @@ function tokens(value: string): Set<string> {
   );
 }
 
-function withLabelExtents(node: PositionedNode, xOffset: number): TrajectoryLayoutNode {
-  const halfWidth = labelHalfWidth(node);
-  const x = node.x + xOffset;
+// Labels beside the fan stay clear of incoming curves. Reserve the same space in the
+// scroll bounds that the SVG uses for its visible text, including the rightmost branch.
+function withLabelExtents(node: PositionedNode): TrajectoryLayoutNode {
+  const displayLabel = renderedLabel(node);
+  const labelWidth = textPixelWidth(displayLabel, 12);
+  const eyebrowWidth = textPixelWidth(node.eyebrow ?? "", 10);
+  const width = Math.max(labelWidth, eyebrowWidth) + 8;
+  const radius = shapeHalfWidth(node.kind);
+  const beside =
+    node.kind === "future-next" || node.kind === "future-loop" || node.kind === "future-ghost";
+  const labelOffset = beside ? radius + 10 : 0;
+  const halfWidth = Math.max(width / 2, radius);
 
   return {
     ...node,
-    x,
-    labelHalfWidth: halfWidth,
-    labelLeft: x - halfWidth,
-    labelRight: x + halfWidth,
+    displayLabel,
+    labelOffset,
+    labelLeft: node.x - (beside ? radius : halfWidth),
+    labelRight: node.x + (beside ? labelOffset + width : halfWidth),
   };
-}
-
-function labelHalfWidth(node: TrajectoryGraphNode): number {
-  const labelWidth = textPixelWidth(renderedLabel(node), node.kind === "head" ? 11 : 10);
-  const eyebrowWidth = textPixelWidth(node.eyebrow ?? "", 8);
-
-  return Math.ceil(Math.max(labelWidth, eyebrowWidth) / 2 + shapeHalfWidth(node.kind) + 4);
 }
 
 function textPixelWidth(value: string, fontSize: number): number {
@@ -875,7 +884,7 @@ function renderedLabel(node: TrajectoryGraphNode): string {
   }
 
   if (node.kind.startsWith("future-") && node.kind !== "future-more") {
-    return clampText(node.label, 24);
+    return clampText(node.label, 34);
   }
 
   if (node.kind === "head") {

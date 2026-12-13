@@ -290,15 +290,11 @@ function ProjectCatalog() {
     <section class="projects-page" aria-labelledby="projects-title">
       <aside class="project-catalog-pane">
         <header class="project-catalog-head">
-          <div>
-            <p class="eyebrow">flight recorder</p>
-            <h1 id="projects-title">Projects</h1>
-          </div>
+          <h1 id="projects-title">Projects</h1>
           <span>{projectList().length.toLocaleString()}</span>
         </header>
         <p class="project-catalog-intro">
-          Group recorded working directories into durable project identities without rewriting
-          history.
+          Group related directories and follow their shared history.
         </p>
         <ProjectPicker
           projects={projectList()}
@@ -367,8 +363,8 @@ function ProjectCatalog() {
                         <small>{truncatePath(primaryProjectScope(project).canonicalKey)}</small>
                       </span>
                       <span class="project-catalog-row-meta">
-                        <span>{project.sessionCount.toLocaleString()} sessions</span>
-                        <span>{projectScopes(project).length.toLocaleString()} scopes</span>
+                        <Metric label="session" value={project.sessionCount} />
+                        <Metric label="scope" value={projectScopes(project).length} />
                       </span>
                     </button>
                   )}
@@ -408,7 +404,10 @@ function ProjectCatalog() {
                     <section class="project-storyline" aria-labelledby="project-storyline-title">
                       <div class="pane-head project-storyline-head">
                         <div class="project-storyline-title">
-                          <span id="project-storyline-title" class="eyebrow">
+                          <span
+                            id="project-storyline-title"
+                            class={storyView() === "trajectory" ? "visually-hidden" : "eyebrow"}
+                          >
                             {storyView() === "trajectory" ? "Trajectory" : "Hybrid storyline"}
                           </span>
                           <div
@@ -565,7 +564,6 @@ function ProjectHeader(props: { project: ProjectSummary }) {
   return (
     <header class="project-detail-header">
       <div class="project-detail-identity">
-        <p class="eyebrow">grouped project identity</p>
         <h2>{projectShortName(props.project)}</h2>
         <p title={primary().canonicalKey}>{truncatePath(primary().canonicalKey)}</p>
       </div>
@@ -577,7 +575,7 @@ function ProjectHeader(props: { project: ProjectSummary }) {
         <Metric label="session" value={props.project.sessionCount} />
         <Metric label="event" value={props.project.eventCount} />
         <Metric label="meld" value={props.project.savedMeldCount} />
-        <span>{projectScopes(props.project).length.toLocaleString()} scopes</span>
+        <Metric label="scope" value={projectScopes(props.project).length} />
         <span>seen {timeAgo(props.project.lastSeenAt)}</span>
       </div>
     </header>

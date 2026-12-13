@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Black Box cover</title>
+    <style>
+      @font-face {
+        font-family: Plex;
+        src: url("../public/fonts/ibm-plex-sans-latin-wght-normal.woff2") format("woff2");
+        font-weight: 100 700;
+      }
+      body {
+        margin: 0;
+        background: #0e141c;
+        font-family: Plex, sans-serif;
+      }
+      svg {
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="384" viewBox="0 0 1280 384">
+      <title>Black Box. Shared memory for coding agents.</title>
+      <defs>
+        <radialGradient id="ground" cx=".75" cy=".49" r=".62">
+          <stop stop-color="#253a4c" />
+          <stop offset=".55" stop-color="#12202f" />
+          <stop offset="1" stop-color="#0e141c" />
+        </radialGradient>
+        <linearGradient id="metal" x2=".7" y2=".95">
+          <stop stop-color="#4b5f70" />
+          <stop offset=".45" stop-color="#233143" />
+          <stop offset="1" stop-color="#111e2d" />
+        </linearGradient>
+        <linearGradient id="edge">
+          <stop stop-color="#ffc06e" />
+          <stop offset=".45" stop-color="#8a7760" />
+          <stop offset=".57" stop-color="#416b78" />
+          <stop offset="1" stop-color="#83f1fb" />
+        </linearGradient>
+        <linearGradient id="side">
+          <stop stop-color="#344154" />
+          <stop offset=".03" stop-color="#1a2330" />
+          <stop offset=".41" stop-color="#2e3842" />
+          <stop offset=".49" stop-color="#3d4852" />
+          <stop offset=".52" stop-color="#1e2d3b" />
+          <stop offset=".56" stop-color="#0a131e" />
+          <stop offset=".96" stop-color="#152637" />
+          <stop offset="1" stop-color="#324e62" />
+        </linearGradient>
+        <linearGradient id="incoming" x1="0" x2="1">
+          <stop stop-color="#ffa752" stop-opacity="0" />
+          <stop offset=".48" stop-color="#ffac54" />
+          <stop offset="1" stop-color="#ffdf9c" />
+        </linearGradient>
+        <linearGradient id="outgoing">
+          <stop stop-color="#9ffff7" />
+          <stop offset="1" stop-color="#42b3d3" />
+        </linearGradient>
+        <pattern id="grid" width="64" height="32" patternUnits="userSpaceOnUse">
+          <path d="M0 16 32 0 64 16 32 32Z" fill="none" stroke="#98c9e1" stroke-opacity=".1" />
+          <circle cx="32" cy="16" r="1" fill="#98c9e1" opacity=".25" />
+        </pattern>
+        <linearGradient id="fade">
+          <stop offset=".34" stop-color="black" />
+          <stop offset=".72" stop-color="white" />
+        </linearGradient>
+        <mask id="field"><rect width="1280" height="384" fill="url(#fade)" /></mask>
+        <filter id="glow" x="-50%" y="-100%" width="200%" height="300%">
+          <feGaussianBlur stdDeviation="5" />
+        </filter>
+        <path
+          id="plate"
+          d="M-164-7-13-84Q0-91 13-84L164-7Q177 0 164 7L13 84Q0 91-13 84L-164 7Q-177 0-164-7Z"
+        />
+        <path id="lip" d="M-170.5 0Q-170.5 4-164 7L-13 84Q0 91 13 84L164 7Q170.5 4 170.5 0" />
+        <g id="case">
+          <use href="#plate" y="24" fill="#070c13" stroke="#050a11" stroke-width="5" />
+          <path
+            fill="url(#side)"
+            d="M-170.5 0V21Q-170.5 25-164 28L-13 105Q0 112 13 105L164 28Q170.5 25 170.5 21V0Z"
+          />
+          <use href="#lip" y="18" fill="none" stroke="#050b13" stroke-width="2" />
+          <use href="#lip" y="21" fill="none" stroke="url(#edge)" opacity=".56" />
+          <use href="#plate" fill="url(#metal)" stroke="#a5b7c4" stroke-width="1.5" />
+          <use href="#plate" fill="none" stroke="#0b1420" stroke-width="2" transform="scale(.94)" />
+          <use href="#plate" fill="#101b29" stroke="#62798c" transform="scale(.91)" />
+          <g transform="translate(22 86) skewY(-27)" stroke="#6f8595" stroke-width="2">
+            <path d="M0 0v9m6-9v9m6-9v9m6-9v9m6-9v9m6-9v9m6-9v9m6-9v9m6-9v9m6-9v9m6-9v9" />
+          </g>
+          <g transform="translate(-147 25) skewY(27)">
+            <rect width="72" height="10" fill="#070d15" rx="3" />
+            <rect x="4" y="3" width="41" height="4" fill="#ffba5f" rx="2" />
+            <path d="M51 5h4m3 0h4m3 0h4" stroke="#66798b" stroke-width="4" />
+          </g>
+          <g transform="translate(119 40) skewY(-27)" fill="#89f5ee">
+            <circle r="3" />
+            <circle cx="11" r="3" />
+            <circle cx="22" r="3" opacity=".3" />
+          </g>
+        </g>
+        <g id="sheet">
+          <use href="#plate" y="6" fill="#132636" stroke="currentColor" stroke-opacity=".65" />
+          <use
+            href="#plate"
+            fill="#11212e"
+            fill-opacity=".95"
+            stroke="currentColor"
+            stroke-width="2"
+          />
+          <use href="#plate" fill="currentColor" fill-opacity=".18" transform="scale(.96)" />
+          <use
+            href="#plate"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            transform="scale(.83)"
+          />
+          <g fill="currentColor">
+            <path d="M-126 12l47 24 7-4-47-24Zm69 35 40 20 7-4-40-20Z" />
+            <path d="M55 45l61-31 6 3-61 31Z" />
+          </g>
+          <use href="#lip" fill="none" stroke="currentColor" stroke-width="6" filter="url(#glow)" />
+          <use href="#lip" fill="none" stroke="currentColor" stroke-width="2" />
+        </g>
+        <g id="bolt" stroke-width="1">
+          <ellipse rx="5" ry="2.8" fill="#101820" stroke="#8395a4" />
+          <path d="M-2.5 1l5-2" stroke="#acbcc6" />
+        </g>
+        <path id="input" d="M434 411C684 335 617 102 801 195" fill="none" stroke="url(#incoming)" />
+        <path
+          id="output"
+          d="M1040 199C1160 140 1136 48 1330 8"
+          fill="none"
+          stroke="url(#outgoing)"
+        />
+        <g id="ribbon" fill="none">
+          <use href="#input" />
+          <use href="#output" />
+        </g>
+        <g id="strands" stroke-width="1.25">
+          <use href="#ribbon" y="-12" />
+          <use href="#ribbon" y="-6" />
+          <use href="#ribbon" />
+          <use href="#ribbon" y="6" />
+          <use href="#ribbon" y="12" />
+        </g>
+        <g id="record">
+          <circle r="9" fill="#0e141c" stroke="currentColor" stroke-width="2" />
+          <circle r="3.5" fill="currentColor" />
+        </g>
+      </defs>
+      <rect width="1280" height="384" fill="url(#ground)" />
+      <rect width="1280" height="384" mask="url(#field)" fill="url(#grid)" />
+      <g opacity=".35">
+        <use href="#strands" y="-69" />
+        <use href="#strands" y="-39" />
+        <use href="#strands" y="34" />
+        <use href="#strands" y="64" />
+        <use href="#strands" y="94" />
+      </g>
+      <use href="#strands" />
+      <use href="#ribbon" y="-39" stroke-width="3" />
+      <use href="#ribbon" y="64" stroke-width="3" />
+      <use href="#record" x="706" y="138" color="#ffc06e" />
+      <use href="#record" x="639" y="308.5" color="#ffc06e" />
+      <use href="#record" x="1185" y="134" color="#79dce5" />
+      <use href="#record" x="1136" y="81" color="#79dce5" />
+      <g transform="translate(932 112)">
+        <use href="#plate" y="163" fill="#060b13" opacity=".75" filter="url(#glow)" />
+        <use href="#case" y="132" />
+        <use href="#sheet" y="111" color="#7eeded" />
+        <use href="#sheet" y="80" color="#b9a6ff" />
+        <use href="#sheet" y="49" color="#ffc06e" />
+        <use href="#case" />
+        <use href="#bolt" x="-136" />
+        <use href="#bolt" x="136" />
+        <use href="#bolt" y="-69" />
+        <use href="#bolt" y="69" />
+        <use
+          href="#plate"
+          fill="url(#metal)"
+          stroke="#4b6173"
+          stroke-width="2"
+          transform="scale(.62)"
+        />
+        <use
+          href="#plate"
+          fill="#0e141c"
+          stroke="#090c12"
+          stroke-width="3"
+          transform="scale(.57)"
+        />
+        <image
+          href="../public/favicon.svg"
+          width="94"
+          height="94"
+          transform="matrix(1 .51 -1 .51 0 -48)"
+        />
+      </g>
+      <text x="77" y="196" fill="#f2f7fb" font-size="106" font-weight="660" letter-spacing="-4.5">
+        Black Box
+      </text>
+      <text x="83" y="249" fill="#c2d3e3" font-size="30" letter-spacing="-.4">
+        Shared memory for coding agents.
+      </text>
+    </svg>
+  </body>
+</html>

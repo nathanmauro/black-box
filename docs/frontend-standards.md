@@ -26,15 +26,15 @@ Formatting is idempotent: a second `npm run format` after the first reports no c
 
 ## Tools and versions
 
-| Tool | Version | Role |
-| --- | --- | --- |
-| eslint | 10.11.0 | rule engine, flat config (`frontend/eslint.config.js`) |
-| @eslint/js | 10.0.1 | `js.configs.recommended` |
-| typescript-eslint | 8.70.1 | TypeScript parser and `recommended` rules (syntax-only, no type information) |
-| eslint-plugin-solid | 0.18.0 | SolidJS correctness rules via `configs.typescript` (flat preset) |
-| eslint-config-prettier | 10.1.8 | turns off every stylistic rule that would fight Prettier |
-| prettier | 3.9.9 | formatter for TS/TSX/JS/CSS/JSON/HTML |
-| globals | 17.12.0 | browser, Node, and Vitest global names |
+| Tool                   | Version | Role                                                                         |
+| ---------------------- | ------- | ---------------------------------------------------------------------------- |
+| eslint                 | 10.11.0 | rule engine, flat config (`frontend/eslint.config.js`)                       |
+| @eslint/js             | 10.0.1  | `js.configs.recommended`                                                     |
+| typescript-eslint      | 8.70.1  | TypeScript parser and `recommended` rules (syntax-only, no type information) |
+| eslint-plugin-solid    | 0.18.0  | SolidJS correctness rules via `configs.typescript` (flat preset)             |
+| eslint-config-prettier | 10.1.8  | turns off every stylistic rule that would fight Prettier                     |
+| prettier               | 3.9.9   | formatter for TS/TSX/JS/CSS/JSON/HTML                                        |
+| globals                | 17.12.0 | browser, Node, and Vitest global names                                       |
 
 Versions are pinned exactly in `frontend/package.json`. typescript-eslint 8.70 declares support for
 TypeScript `>=4.8.4 <6.1.0`, which covers the project's TypeScript 6.0; eslint-plugin-solid 0.18
@@ -161,15 +161,32 @@ temporary databases, environment files or the checkout. Workflow token permissio
 An Ubuntu Actions run of the full suite is required before accepting a change to this gate;
 local macOS success alone does not establish Linux compatibility.
 
+## Visual assets and layout
+
+The app serves IBM Plex Sans and IBM Plex Mono from `frontend/public/fonts/`. The Latin variable
+Sans file comes from `@fontsource-variable/ibm-plex-sans@5.3.1` with its [SIL Open Font License](../frontend/public/fonts/OFL.txt).
+Use the source colors in `src/theme.css` for both dots and graphs. Session headers name the
+source, and event badges name the record kind so color is a secondary cue.
+
+The [artwork and screenshot guide](showcase.md) describes how to regenerate the install icons,
+cover and README examples. The renderer runs separately from the app build.
+
 ## Responsive utility header
 
-At widths up to 700px, the utility header places navigation and display controls on separate rows.
+Navigation shows destination names above 368px. At narrower widths the icons retain their
+accessible names. Stream and Browse share a route, so the current tab also depends on the
+selected view. At widths up to 700px, the utility header places navigation and display controls on separate rows.
 Browse at compact landscape sizes uses the single-row exception described below.
 All destinations, source filters, My turns, connection status, and the command palette remain
 available; navigation must not shrink underneath adjacent controls. Keep the header height variable
 in sync so sticky panels and viewport-sized pages clear both rows. The source panel stays inside
 the viewport. `tests/e2e/mobile-header.spec.ts` verifies non-overlapping controls, viewport bounds,
 keyboard navigation, source-menu access, My turns, and command access at 320, 390, 768, and 1440px.
+
+At the same widths, `tests/e2e/workspace-layout.spec.ts` opens the project picker in Activity,
+Projects, and Recall. It checks the visible search field and matching option inside each pane
+and verifies focus restoration on Escape. Recall places its briefing beside the source records
+on wide screens and stacks them on small screens.
 
 ## Browse payload disclosure
 
@@ -210,7 +227,6 @@ an explicit Show all/Show less control linked to the text. One-line session and 
 at most 160 characters plus an ellipsis. Filtering and title deduplication still use the full
 original turn, and opening the header restores that original exactly. CSS may tighten a bounded
 header preview visually, but must not leave the entire original behind the collapsed control.
-
 
 ## Replacement session scope
 

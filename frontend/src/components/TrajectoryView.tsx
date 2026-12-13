@@ -42,7 +42,7 @@ export default function TrajectoryView(props: TrajectoryViewProps) {
           viewBox={`0 0 ${layout().width} ${layout().height}`}
           width={layout().width}
           height={layout().height}
-          role="img"
+          role="group"
           aria-label="Project trajectory graph"
         >
           <g class="traj-edges" aria-hidden="true">
@@ -85,6 +85,7 @@ function TrajectoryNodeView(props: {
       data-node-kind={props.node.kind}
       aria-label={tooltipFor(props.node)}
       role="button"
+      aria-pressed={props.selected}
       tabindex={0}
       onClick={select}
       onKeyDown={(event) => {
@@ -138,7 +139,7 @@ function TrajectoryNodeLabel(props: { node: TrajectoryLayoutNode }) {
     return (
       <>
         <text class="traj-label traj-label--inside" x="0" y="4" text-anchor="middle">
-          {clamp(props.node.label, 16)}
+          {props.node.displayLabel}
         </text>
         <text class="traj-eyebrow" x="0" y="30" text-anchor="middle">
           {props.node.eyebrow}
@@ -150,10 +151,10 @@ function TrajectoryNodeLabel(props: { node: TrajectoryLayoutNode }) {
   if (props.node.kind.startsWith("future-")) {
     return (
       <>
-        <text class="traj-label" x="0" y="30" text-anchor="middle">
-          {clamp(props.node.label, 24)}
+        <text class="traj-label" x={props.node.labelOffset} y="-2">
+          {props.node.displayLabel}
         </text>
-        <text class="traj-eyebrow" x="0" y="44" text-anchor="middle">
+        <text class="traj-eyebrow" x={props.node.labelOffset} y="13">
           {props.node.eyebrow}
         </text>
       </>
@@ -167,7 +168,7 @@ function TrajectoryNodeLabel(props: { node: TrajectoryLayoutNode }) {
           {props.node.eyebrow}
         </text>
         <text class="traj-label traj-label--head" x="0" y="38" text-anchor="middle">
-          {clamp(props.node.label, 28)}
+          {props.node.displayLabel}
         </text>
       </>
     );
@@ -250,7 +251,7 @@ function nodeColor(node: TrajectoryLayoutNode): string {
   }
 
   if (node.kind === "future-ghost") {
-    return "var(--accent)";
+    return "var(--blue)";
   }
 
   if (node.kind === "future-task") {
@@ -328,8 +329,4 @@ function tooltipFor(node: TrajectoryLayoutNode): string {
 
 function titleCase(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1);
-}
-
-function clamp(value: string, max: number): string {
-  return value.length <= max ? value : `${value.slice(0, max - 3)}...`;
 }

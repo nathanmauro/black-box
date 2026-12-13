@@ -31,11 +31,11 @@ import StreamPage from "./StreamPage";
 
 type ActivityMode = "stream" | "browse" | "ask";
 
-const MODES: Array<{ id: ActivityMode; label: string; hint: string }> = [
-  { id: "stream", label: "Stream", hint: "global event firehose" },
-  { id: "browse", label: "Browse", hint: "session rail and conversation reader" },
-  { id: "ask", label: "Ask", hint: "synthesized answer with citations" },
-];
+const MODES = [
+  { id: "stream", label: "Stream" },
+  { id: "browse", label: "Browse" },
+  { id: "ask", label: "Ask" },
+] as const;
 
 export type ActivityPageProps = {
   // Set by the /stream route (spec §6.6): the page renders only this mode regardless of ?view=,
@@ -280,8 +280,7 @@ export default function ActivityPage(props: ActivityPageProps = {}) {
                 }}
                 onClick={() => selectMode(item.id)}
               >
-                <span>{item.label}</span>
-                <small>{item.hint}</small>
+                {item.label}
               </button>
             )}
           </For>

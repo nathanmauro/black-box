@@ -1,52 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <defs>
-    <linearGradient id="plateGrad" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#1c1f27" />
-      <stop offset="100%" stop-color="#0e1014" />
-    </linearGradient>
-  </defs>
-  <rect width="512" height="512" rx="112" fill="url(#plateGrad)" />
-  <rect
-    x="0.75"
-    y="0.75"
-    width="510.5"
-    height="510.5"
-    rx="111.25"
-    fill="none"
-    stroke="#ffffff"
-    stroke-opacity="0.10"
-    stroke-width="1.5"
-  />
-
-  <rect
-    x="78"
-    y="118"
-    width="356"
-    height="276"
-    rx="40"
-    fill="#13151b"
-    stroke="#e8a33d"
-    stroke-width="16"
-  />
-  <rect x="106" y="146" width="300" height="220" rx="22" fill="#0a0b0f" />
-  <line
-    x1="122"
-    y1="256"
-    x2="390"
-    y2="256"
-    stroke="#e8a33d"
-    stroke-opacity="0.24"
-    stroke-width="6"
-    stroke-linecap="round"
-  />
-  <path
-    d="M 122 256 H 176 L 208 176 L 252 336 L 294 204 L 322 256 H 390"
-    fill="none"
-    stroke="#ffb84d"
-    stroke-width="20"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-  />
-  <circle cx="366" cy="182" r="20" fill="#f2787e" fill-opacity="0.26" />
-  <circle cx="366" cy="182" r="10" fill="#f2787e" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="512" height="512">
+  <title>Black Box</title>
+  <rect width="64" height="64" rx="13" fill="#0e141c"/>
+  <path fill="#ffdb9d" fill-rule="evenodd" d="M32 4 56 17 32 30 8 17ZM21 20l15-8 6 3-15 8Z"/>
+  <path fill="#ffc06e" fill-rule="evenodd"
+    d="M7 20 27 31Q30 33 30 36V42L27 44Q30 47 30 50V59L7 46Z
+       M14 30V35L23 40V35ZM14 40V45L23 50V45Z"/>
+  <path fill="#79dce5" fill-rule="evenodd"
+    d="M57 20 37 31Q34 33 34 36V42L37 44Q34 47 34 50V59L57 46Z
+       M50 30V35L41 40V35ZM50 40V45L41 50V45Z"/>
 </svg>

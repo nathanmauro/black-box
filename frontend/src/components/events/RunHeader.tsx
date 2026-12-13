@@ -29,7 +29,7 @@ export default function RunHeader(props: RunHeaderProps) {
         "stream-run-head--compact": !props.sticky,
       }}
     >
-      <SourceDot source={run().source} />
+      <SourceDot source={run().source} label />
       <span class="stream-run-title" title={title()}>
         {title()}
       </span>

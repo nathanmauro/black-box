@@ -22,7 +22,7 @@ class StaticUiContractTest {
         String html = Files.readString(STATIC.resolve("index.html"));
 
         assertThat(html)
-                .contains("<title>BLACKBOX</title>")
+                .contains("<title>Black Box</title>")
                 .contains("id=\"root\"")
                 .containsPattern("<script[^>]+type=\"module\"[^>]+src=\"/assets/index-[\\w-]+\\.js\"")
                 .containsPattern("<link[^>]+href=\"/assets/index-[\\w-]+\\.css\"");
@@ -41,10 +41,7 @@ class StaticUiContractTest {
         }
 
         assertThat(STATIC.resolve("fonts"))
-                .isDirectoryContaining("glob:**/inter-latin-400-normal.woff2")
-                .isDirectoryContaining("glob:**/inter-latin-500-normal.woff2")
-                .isDirectoryContaining("glob:**/inter-latin-600-normal.woff2")
-                .isDirectoryContaining("glob:**/inter-latin-700-normal.woff2")
+                .isDirectoryContaining("glob:**/ibm-plex-sans-latin-wght-normal.woff2")
                 .isDirectoryContaining("glob:**/ibm-plex-mono-latin-400-normal.woff2")
                 .isDirectoryContaining("glob:**/ibm-plex-mono-latin-500-normal.woff2")
                 .isDirectoryContaining("glob:**/ibm-plex-mono-latin-600-normal.woff2");

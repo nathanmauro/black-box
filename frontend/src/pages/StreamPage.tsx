@@ -1206,6 +1206,18 @@ export default function StreamPage(props: StreamPageProps = {}) {
       <form class="stream-filter-bar" onSubmit={submit} autocomplete="off">
         <div class="stream-input-line">
           <div ref={inputWrapRef} class="search-input-wrap">
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              aria-hidden="true"
+            >
+              <circle cx="8.5" cy="8.5" r="5.75" />
+              <path d="m13 13 4.5 4.5" stroke-linecap="round" />
+            </svg>
             <input
               ref={inputRef}
               class="search-input"
@@ -1465,10 +1477,19 @@ export default function StreamPage(props: StreamPageProps = {}) {
                   aria-label={`Pinned project ${projectShortName(project())} — clear project scope`}
                   onClick={() => props.onClearProject?.()}
                 >
-                  <span class="facet-chip-pin" aria-hidden="true">
-                    📌
-                  </span>{" "}
-                  Project: {projectShortName(project())} ✕
+                  <svg
+                    width="13"
+                    height="13"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="m8 2 6 6-2 1-3 2-1 3-6-6 3-1 2-3zM5 11l-4 4" />
+                  </svg>
+                  <span>Project: {projectShortName(project())}</span>
+                  <span aria-hidden="true">×</span>
                 </button>
               )}
             </Show>

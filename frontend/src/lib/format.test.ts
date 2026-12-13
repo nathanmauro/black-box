@@ -19,8 +19,8 @@ describe("truncatePath", () => {
 
 describe("source helpers", () => {
   it("maps known sources and falls back to neutral", () => {
-    expect(sourceColor("codex")).toBe("#26c054");
-    expect(sourceColor("???")).toBe("#6b7280");
+    expect(sourceColor("Codex")).toBe("var(--source-codex)");
+    expect(sourceColor("???")).toBe("var(--source-unknown)");
   });
 
   it("labels known sources", () => {

@@ -1,14 +1,3 @@
-// Source colors mapped onto Grok's accent ramps — keep in sync with
-// the --source-* tokens in theme.css.
-const SOURCE_COLORS: Record<string, string> = {
-  claude: "#8077e6",
-  codex: "#26c054",
-  cursor: "#6581e6",
-  raycast: "#ec9369",
-  cli: "#858585",
-  manual: "#636363",
-};
-
 export const SOURCES = ["claude", "codex", "cursor", "raycast", "cli", "manual"] as const;
 
 export type SourceName = (typeof SOURCES)[number];
@@ -86,8 +75,9 @@ export function truncatePath(cwd: string | null | undefined): string {
 
 export function sourceColor(source: string | null | undefined): string {
   const key = String(source || "").toLowerCase();
+  const name = SOURCES.find((source) => source === key) ?? "unknown";
 
-  return SOURCE_COLORS[key] || "#6b7280";
+  return `var(--source-${name})`;
 }
 
 export function sourceLabel(source: string | null | undefined): string {
