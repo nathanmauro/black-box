@@ -54,7 +54,7 @@ its scratch directory when you are done.
 For a persistent installation, downloads, Windows guidance, and service setup, follow the
 [installation guide](docs/installation.md).
 
-**Source vs. tagged release:** this README describes `main` (`0.3.0`, [release notes](docs/releases/v0.3.0.md)).
+**Source vs. tagged release:** this README describes `main` (`0.4.0`, [release notes](docs/releases/v0.4.0.md)).
 The earlier [v0.2.0](https://github.com/nathanmauro/black-box/releases/tag/v0.2.0) JAR predates the
 decision-ledger narrowing and still includes the retired task board; see its
 [release boundaries](docs/releases/v0.2.0.md) and [board retirement notes](docs/board-retirement.md)

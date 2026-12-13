@@ -13,7 +13,7 @@
 
     <groupId>dev.nathan</groupId>
     <artifactId>black-box</artifactId>
-    <version>0.3.0</version>
+    <version>0.4.0</version>
     <name>Black Box</name>
     <description>Local-first memory bus for coding agents (MCP, REST, SQLite, SolidJS UI).</description>
 

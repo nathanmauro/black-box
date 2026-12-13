@@ -4,11 +4,71 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-13
+
+- Stream filter counts and feed pages can no longer hold every pooled SQLite connection and stall
+  event capture. SQLite keeps scanning after a browser cancels a request, and sqlite-jdbc's
+  `setQueryTimeout` only sets `busy_timeout`, so abandoned Stream reads used to starve capture
+  until hook requests timed out. Project-scoped counts now resolve the project's session IDs
+  before counting; on SQLite at most one filter count and two feed reads run at once, so capture
+  always keeps a connection; and a SQLite progress-handler deadline interrupts long reads. A count
+  past `SBA_STREAM_COUNT_DEADLINE` (`sba.stream.count-deadline`, default `5s`) returns
+  `reason: "timeout"` with null `total` and `fields`, and an overlapping count returns
+  `reason: "busy"`; the UI omits unavailable counts and keeps showing the feed. A feed page past
+  `SBA_STREAM_FEED_DEADLINE` (`sba.stream.feed-deadline`, default `20s`), or one that cannot get a
+  read slot within two seconds, returns HTTP 503 `read_timeout` with `Retry-After: 5`. A
+  connection-pool timeout no longer marks the FTS index unavailable. PostgreSQL keeps its
+  server-side statement bounds and is not gated.
+- The web app has a new visual identity: one vector mark across the workspace, browser tab and
+  install icons, IBM Plex Sans and Mono in place of Inter, a rendered README cover
+  (`npm --prefix frontend run art`), and regenerated product screenshots from the packaged app
+  with synthetic data.
+- Stream and Browse are reworked for reading. Above 880px an event index strip in the Activity
+  header marks every loaded event in reading order: hover to preview, click to jump, or focus it
+  and use Left, Right, Home, End and Enter. Jumps open the containing fold in Stream. Tool groups
+  stay together, an empty session surfaces its hidden memory events, session headers name their
+  source, event badges name their kind, and a confidence meter appears only when a score is
+  recorded. More whole rows fit at laptop width.
+- Graph is rebuilt for readability: up to 30 days of recalled decisions, handoffs and observations
+  grouped by repository or agent source, one row per record, kind filters, and exact links to the
+  session and event in Browse. At 1,040px or below it becomes a vertical tree.
+- Narrow screens are supported across the app. Stream gives the query and Filter a full row with
+  icon-only run actions up to 610px, navigation keeps accessible icon names below 368px, the
+  utility header splits rows up to 700px, Recall stacks its briefing above the source records,
+  and the phone Trajectory leads with the current state. Trajectory labels and captions are
+  clickable and select their node.
+- Recall places its briefing beside the source records on wide screens, project search stays
+  visible even in a one-project catalog, and empty views share illustrated next-step states that
+  keep loading, errors, filtered results and empty history distinct.
 - Broadcasts are visible in the web UI: a `/broadcasts` page (every project, grouped, with kind,
   stale-only, and include-cleared filters) behind a utility-bar icon whose badge counts warnings,
   blockers, and stale tentacles; a Broadcasts panel at the top of each project's rail; and the
   recall digest on the Recall page. Set and clear now emit a transient `broadcast.changed` stream
   event after commit, so every surface refreshes live.
+- SQLite adds an event-type and normalized-time index for typed recall and a partial session index
+  for project graph milestones, including older captures identified by their metadata. The first
+  startup after upgrading scans event history and computes planner statistics for both, which can
+  take minutes on a large database; later startups reuse them. Milestone indexes stay usable
+  whatever SQLite's `case_sensitive_like` setting is.
+- Each SQLite pool connection uses a 16 MiB page-cache target and memory-backed temporary tables,
+  and the pool defaults to `synchronous=FULL`. `SBA_SQLITE_SYNCHRONOUS=NORMAL` reduces syncs in WAL
+  mode at the cost of possibly losing recent acknowledged writes on power loss or an OS crash.
+- Project alias graphs are cached as an immutable snapshot. A database revision
+  (`project_alias_state`) serializes alias changes across the server and CLI, readers reload at
+  least every 30 seconds of active reads, and ingest retries filesystem discovery for an unmapped
+  working directory after 30 seconds.
+- The capture hooks store a `PostToolUse` result once, in `toolOutput`; the event `text` holds only
+  a separate prompt or status message. Hook-supplied `duration_ms`, `prompt_id` and `tool_use_id`
+  travel in metadata. Antigravity `result` and `error` fields (explicit nulls included) are kept
+  in the output object, normalized Antigravity source and tool names are recognized, and session
+  transcripts recover historical Antigravity output, timing and IDs with stored numeric precision
+  and blank output intact. SQLite feed search covers the first 6,000 characters of structured tool
+  output.
+- Recall telemetry accepts `sidebar` as a client, and redaction tests cover the canonical hook
+  result and residual metadata.
+- The agent integration guide links a worked handoff example and the session tools. Docs, UI test
+  data and fixtures use generic example names, and leftovers of the retired judge feature are
+  removed.
 
 ## [0.3.0] - 2026-11-21
 

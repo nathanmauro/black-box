@@ -16,7 +16,7 @@ spring:
     mcp:
       server:
         name: black-box
-        version: 0.3.0
+        version: 0.4.0
         # Stateless: every POST /mcp stands alone, so a restart never strands a client holding a
         # session id the new process does not know, and GET /mcp answers 405 instead of opening a
         # listening stream. Black Box never pushes server-initiated MCP messages.
