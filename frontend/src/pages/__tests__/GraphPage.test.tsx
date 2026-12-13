@@ -52,6 +52,7 @@ describe("buildConstellation", () => {
     const sbaCluster = graph.nodes.find(
       (node) => node.type === "cluster" && node.label === "sba-agentic",
     );
+
     expect(sbaCluster).toBeDefined();
     expect(graph.edges).toContainEqual({
       id: `edge:origin:${sbaCluster!.id}`,
@@ -62,6 +63,7 @@ describe("buildConstellation", () => {
     const decision = graph.nodes.find(
       (node) => node.type === "leaf" && node.label === "Use SolidJS + Vite for the UI rewrite",
     );
+
     expect(decision).toBeDefined();
     expect(graph.edges).toContainEqual({
       id: `edge:${sbaCluster!.id}:${decision!.id}`,

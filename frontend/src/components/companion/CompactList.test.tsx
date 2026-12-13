@@ -42,6 +42,7 @@ const model: CompanionModel = {
 describe("CompactList", () => {
   it("lists projects with live count, unseen badge and latest headline", () => {
     const onOpenProject = vi.fn();
+
     render(() => (
       <CompactList
         model={model}
@@ -53,6 +54,7 @@ describe("CompactList", () => {
     const row = screen.getByRole("button", {
       name: /a: 2 live, 1 unseen, latest Decision: Pick A/,
     });
+
     expect(row).toHaveTextContent("2 live");
     expect(row).toHaveTextContent("Pick A");
     fireEvent.click(row);
@@ -62,6 +64,7 @@ describe("CompactList", () => {
 
   it("matches the accessible name to the visible 'quiet' text for a project with no live session", () => {
     const quiet = { ...model.projects[0], liveSessions: 0 };
+
     render(() => (
       <CompactList
         model={{ ...model, projects: [quiet] }}
@@ -76,6 +79,7 @@ describe("CompactList", () => {
 
   it("keeps the row element when a card updates in place", () => {
     const [current, setCurrent] = createSignal(model);
+
     render(() => (
       <CompactList
         model={current()}
@@ -85,6 +89,7 @@ describe("CompactList", () => {
       />
     ));
     const row = screen.getByRole("button", { name: /a: 2 live, 1 unseen/ });
+
     setCurrent({ ...model, projects: [{ ...model.projects[0], liveSessions: 3 }] });
     expect(screen.getByRole("button", { name: /a: 3 live, 1 unseen/ })).toBe(row);
   });
@@ -92,6 +97,7 @@ describe("CompactList", () => {
   it("shows the quiet empty state and the river and collapse controls", () => {
     const onOpenRiver = vi.fn();
     const onCollapse = vi.fn();
+
     render(() => (
       <CompactList
         model={{ ...model, projects: [], river: [], unseenTotal: 0, pulse: "idle" }}
@@ -109,6 +115,7 @@ describe("CompactList", () => {
 
   it("keeps rows mounted through a refresh that already has projects, instead of flashing Loading…", () => {
     const [loading, setLoading] = createSignal(false);
+
     render(() => (
       <CompactList
         model={model}
@@ -119,6 +126,7 @@ describe("CompactList", () => {
       />
     ));
     const row = screen.getByRole("button", { name: /a: 2 live, 1 unseen/ });
+
     row.focus();
     // A refresh (reconnect live->down->live, or the 30s error-retry tick) sets loading back to true
     // while the previous model (still with projects) is showing.

@@ -154,10 +154,12 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
       const focused = document.activeElement as HTMLElement | null;
       const compact = compactMedia?.matches ?? false;
       const selected = selectedId();
+
       // A dismissed mobile chooser filter must not remove the current reader on desktop.
       if (!compact && selected && !filteredSessions().some((session) => session.id === selected)) {
         setSessionFilter("");
       }
+
       setCompactReader(compact);
       setChooserOpen(false);
       setDetailsOpen(false);
@@ -169,6 +171,7 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
         }
       });
     };
+
     compactMedia?.addEventListener("change", update);
     onCleanup(() => compactMedia?.removeEventListener("change", update));
   });
@@ -194,14 +197,21 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
   const scopedProjectSessions = createMemo(() => {
     const projectKey = props.project?.projectKey;
     const result = projectSessions();
-    if (!projectKey || result?.projectKey !== projectKey) return [];
+
+    if (!projectKey || result?.projectKey !== projectKey) {
+      return [];
+    }
+
     return sourceFilter.matches(result.sessions);
   });
   const requestedSessionId = createMemo(() => props.selectedSessionId || params.sessionId || "");
   const [requestedSession, { refetch: refetchRequestedSession }] = createResource(
     requestedSessionId,
     async (id) => {
-      if (!id) return null;
+      if (!id) {
+        return null;
+      }
+
       try {
         return await getSession(id);
       } catch {
@@ -216,18 +226,33 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
       (session) => !humanOnly() || Boolean(session.firstHumanTurn?.trim()),
     );
     const requested = requestedSession();
+
     if (revealLinkedSession() && requested?.id === requestedSessionId()) {
       return [requested, ...listed.filter((session) => session.id !== requested.id)];
     }
-    if (humanOnly() && !props.targetEventId && !requested?.firstHumanTurn?.trim()) return listed;
-    if (!requested || listed.some((session) => session.id === requested.id)) return listed;
-    if (props.project && !projectMatchesSession(props.project, requested)) return listed;
-    if (!sourceFilter.matches([requested]).length) return listed;
+
+    if (humanOnly() && !props.targetEventId && !requested?.firstHumanTurn?.trim()) {
+      return listed;
+    }
+
+    if (!requested || listed.some((session) => session.id === requested.id)) {
+      return listed;
+    }
+
+    if (props.project && !projectMatchesSession(props.project, requested)) {
+      return listed;
+    }
+
+    if (!sourceFilter.matches([requested]).length) {
+      return listed;
+    }
+
     return [requested, ...listed];
   });
   const filteredSessions = createMemo(() => filterSessions(sessions(), sessionFilter()));
   const requestedExcludedByHumanMode = createMemo(() => {
     const requested = requestedSession();
+
     return (
       humanOnly() &&
       !revealLinkedSession() &&
@@ -242,10 +267,19 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
     // Searching the mobile chooser must not switch the reader before a session is chosen.
     const scopedSessions = compactReader() ? sessions() : filteredSessions();
     const requestedId = requestedSessionId();
-    if (revealLinkedSession()) return requestedSession()?.id === requestedId ? requestedId : "";
-    if (requestedId && scopedSessions.some((session) => session.id === requestedId))
+
+    if (revealLinkedSession()) {
+      return requestedSession()?.id === requestedId ? requestedId : "";
+    }
+
+    if (requestedId && scopedSessions.some((session) => session.id === requestedId)) {
       return requestedId;
-    if (requestedId && requestedSession.loading) return "";
+    }
+
+    if (requestedId && requestedSession.loading) {
+      return "";
+    }
+
     return props.defaultToFirst || requestedExcludedByHumanMode()
       ? (scopedSessions[0]?.id ?? "")
       : "";
@@ -255,17 +289,23 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
       (session) => session.id === selectedId(),
     ),
   );
+
   createEffect(() => {
-    if (!requestedExcludedByHumanMode() || allSessions.loading || projectSessions.loading) return;
+    if (!requestedExcludedByHumanMode() || allSessions.loading || projectSessions.loading) {
+      return;
+    }
+
     const requested = requestedSession();
     const selected = selectedId();
+
     if (
       requested?.id === requestedSessionId() &&
       !requested.firstHumanTurn?.trim() &&
       selected &&
       selected !== requested.id
-    )
+    ) {
       selectSession(selected);
+    }
   });
 
   const chooserVisible = () =>
@@ -273,13 +313,21 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
 
   function toggleChooser() {
     const open = !chooserVisible();
+
     setChooserOpen(open);
-    if (open) setDetailsOpen(false);
+
+    if (open) {
+      setDetailsOpen(false);
+    }
+
     queueMicrotask(() => (open ? sessionSearch : chooserButton)?.focus({ preventScroll: true }));
   }
 
   function handleDisclosureEscape(event: KeyboardEvent) {
-    if (event.key !== "Escape" || event.defaultPrevented || !compactReader()) return;
+    if (event.key !== "Escape" || event.defaultPrevented || !compactReader()) {
+      return;
+    }
+
     if (chooserOpen() && (selectedSession() || revealLinkedSession())) {
       event.preventDefault();
       setChooserOpen(false);
@@ -296,10 +344,18 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
     async (sessionId) => ({ sessionId, dag: await getSessionDag(sessionId) }),
   );
   const lineageDagData = createMemo(() => {
-    if (lineageDag.error) return null;
+    if (lineageDag.error) {
+      return null;
+    }
+
     const result = lineageDag();
-    if (!result || result.sessionId !== selectedId()) return null;
+
+    if (!result || result.sessionId !== selectedId()) {
+      return null;
+    }
+
     const dag = result.dag;
+
     return dag && dag.nodes.filter((node) => node.type === "session").length > 1 ? dag : null;
   });
   const railSessionIds = createMemo(() => sessions().map((session) => session.id));
@@ -318,17 +374,25 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
     new Set<string>(),
   );
   const isExpanded = (id: string) => expandedParents().has(id);
+
   const toggleExpanded = (id: string) => {
     setExpandedParents((current) => {
       const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+
       return next;
     });
   };
+
   const [transcript, { refetch: refetchEvents, mutate: mutateTranscript }] = createResource(
     (): SessionTranscriptRequest | undefined => {
       const sessionId = selectedId();
+
       return sessionId
         ? {
             sessionId,
@@ -355,6 +419,7 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
             ? await mergeExactTarget(response.events, sessionId, targetEventId)
             : response.events
         ).map((event) => withHumanText(event, human));
+
         return {
           ...response,
           count: listed.length,
@@ -372,6 +437,7 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
             ? await mergeExactTarget(recorded, sessionId, targetEventId)
             : recorded
         ).map((event) => withHumanText(event, human));
+
         return {
           sessionId,
           available: false,
@@ -401,8 +467,13 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
   const transcriptLoading = createMemo(() => transcript.loading || searchPending());
   const newestEvents = createMemo(() => {
     const data = transcriptData();
-    if (!data.query) return data.events;
+
+    if (!data.query) {
+      return data.events;
+    }
+
     const baseline = baselineEvents();
+
     return mergeSessionEvents(
       baseline.sessionId === data.sessionId ? baseline.events : [],
       data.events,
@@ -423,11 +494,17 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
   );
   const promptTurns = createMemo(() => {
     const turns = groupedPromptTurns();
-    if (!transcriptData().query) return turns;
+
+    if (!transcriptData().query) {
+      return turns;
+    }
+
     if (transcriptData().legacyFallback) {
       return filterSessionTranscriptTurns(turns, transcriptData().query);
     }
+
     const matchingIds = searchResultIds();
+
     return turns.filter(
       (turn) =>
         turn.events.some((event) => matchingIds.has(event.id)) ||
@@ -438,13 +515,25 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
   const displayedPromptTurns = createMemo(() => promptTurns());
   const memoryEventCount = createMemo(() => timelineEvents().filter(isMemoryEvent).length);
   const transcriptStatusNote = createMemo(() => {
-    if (transcript.error) return "Session events could not be loaded.";
+    if (transcript.error) {
+      return "Session events could not be loaded.";
+    }
+
     const data = transcriptData();
     const reason = data.reason?.trim() ? ` (${data.reason.trim()})` : "";
-    if (data.legacyFallback)
+
+    if (data.legacyFallback) {
       return "Full transcript service could not be reached; showing recorded events.";
-    if (!data.available) return `Source transcript unavailable; showing recorded events${reason}.`;
-    if (!data.complete) return `Source transcript may be incomplete${reason}.`;
+    }
+
+    if (!data.available) {
+      return `Source transcript unavailable; showing recorded events${reason}.`;
+    }
+
+    if (!data.complete) {
+      return `Source transcript may be incomplete${reason}.`;
+    }
+
     return "";
   });
   const activeSearchPosition = createMemo(() =>
@@ -470,11 +559,13 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
       () => setDebouncedTranscriptQuery(query),
       TRANSCRIPT_SEARCH_DEBOUNCE_MS,
     );
+
     onCleanup(() => window.clearTimeout(timer));
   });
 
   createEffect(() => {
     const data = transcriptData();
+
     if (
       !transcript.loading &&
       !transcript.error &&
@@ -486,14 +577,17 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
   });
 
   let searchSessionId = "";
+
   createEffect(() => {
     const nextSessionId = selectedId();
+
     if (searchSessionId && nextSessionId !== searchSessionId) {
       setTranscriptQuery("");
       setDebouncedTranscriptQuery("");
       setActiveSearchTurnId("");
       setOlderEventsError("");
     }
+
     searchSessionId = nextSessionId;
   });
 
@@ -516,10 +610,17 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
   }
 
   createEffect(() => {
-    if (!live) return;
+    if (!live) {
+      return;
+    }
+
     let refetchTimer: number | undefined;
+
     const schedule = () => {
-      if (refetchTimer !== undefined) return;
+      if (refetchTimer !== undefined) {
+        return;
+      }
+
       refetchTimer = window.setTimeout(() => {
         refetchTimer = undefined;
         void refetchEvents();
@@ -527,15 +628,20 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
         void refetchLineageDag();
       }, 180);
     };
+
     const stopSessions = live.onSessionUpdated((update) =>
       untrack(() => {
-        if (update.sessionId === selectedId()) schedule();
+        if (update.sessionId === selectedId()) {
+          schedule();
+        }
       }),
     );
     // Replay contains event.appended frames; it need not repeat transient session.updated frames.
     const stopEvents = live.onEventAppended((event) =>
       untrack(() => {
-        if (event.sessionId === selectedId()) schedule();
+        if (event.sessionId === selectedId()) {
+          schedule();
+        }
       }),
     );
     const stopReset = live.onReset?.(() => {
@@ -549,6 +655,7 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
         refreshReader();
       });
     });
+
     onCleanup(() => {
       window.clearTimeout(refetchTimer);
       stopSessions();
@@ -560,7 +667,9 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
     on(
       () => live?.status(),
       (status, previous) => {
-        if (status === "live" && previous === "down") refreshReader();
+        if (status === "live" && previous === "down") {
+          refreshReader();
+        }
       },
       { defer: true },
     ),
@@ -568,25 +677,48 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
 
   createEffect(() => {
     const targetId = props.targetEventId;
-    if (!targetId) focusedExactTarget = "";
-    if (!targetId || transcript.loading || (compactReader() && (chooserVisible() || detailsOpen())))
+
+    if (!targetId) {
+      focusedExactTarget = "";
+    }
+
+    if (
+      !targetId ||
+      transcript.loading ||
+      (compactReader() && (chooserVisible() || detailsOpen()))
+    ) {
       return;
+    }
+
     const exists = timelineEvents().some((event) => event.id === targetId);
-    if (!exists) return;
+
+    if (!exists) {
+      return;
+    }
+
     queueMicrotask(() => {
       const element = document.getElementById(`event-${targetId}`);
+
       if (compactReader() && element) {
         // Scroll the reader itself; scrolling every ancestor can hide the mobile app controls.
         const pane = element.closest<HTMLElement>(".timeline-pane");
+
         if (pane) {
           const target = element.getBoundingClientRect();
           const bounds = pane.getBoundingClientRect();
+
           pane.scrollTop +=
             target.top - bounds.top - Math.max(0, (pane.clientHeight - target.height) / 2);
         }
-        if (focusedExactTarget !== targetId) element.focus({ preventScroll: true });
+
+        if (focusedExactTarget !== targetId) {
+          element.focus({ preventScroll: true });
+        }
+
         focusedExactTarget = targetId;
-      } else element?.scrollIntoView?.({ block: "center" });
+      } else {
+        element?.scrollIntoView?.({ block: "center" });
+      }
     });
   });
 
@@ -596,10 +728,13 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
       setDetailsOpen(false);
       queueMicrotask(() => readerHeading?.focus({ preventScroll: true }));
     }
+
     if (props.onSelectSession) {
       props.onSelectSession(id);
+
       return;
     }
+
     navigate(`/sessions/${encodeURIComponent(id)}`);
   }
 
@@ -611,7 +746,11 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
 
   function moveTranscriptSearch(direction: -1 | 1) {
     const turns = matchingPromptTurns();
-    if (transcriptLoading() || !transcriptQuery().trim() || !turns.length) return;
+
+    if (transcriptLoading() || !transcriptQuery().trim() || !turns.length) {
+      return;
+    }
+
     const current = activeSearchPosition();
     const next =
       current < 0
@@ -620,6 +759,7 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
           : turns.length - 1
         : (current + direction + turns.length) % turns.length;
     const turn = turns[next];
+
     setActiveSearchTurnId(turn.id);
     queueMicrotask(() => {
       document.getElementById(turn.id)?.scrollIntoView?.({
@@ -632,14 +772,19 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
   async function loadOlderTranscriptEvents() {
     const current = transcriptData();
     const before = current.nextBefore;
-    if (!before || olderEventsLoading() || transcriptLoading()) return;
+
+    if (!before || olderEventsLoading() || transcriptLoading()) {
+      return;
+    }
 
     const generation = ++transcriptGeneration;
     const sessionId = current.sessionId;
     const query = current.query;
     const human = current.humanOnly;
+
     setOlderEventsLoading(true);
     setOlderEventsError("");
+
     try {
       const response = await getSessionTranscript(sessionId, {
         limit: TRANSCRIPT_PAGE_LIMIT,
@@ -647,22 +792,29 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
         q: query || undefined,
         humanOnly: human || undefined,
       });
+
       if (
         generation !== transcriptGeneration ||
         selectedId() !== sessionId ||
         debouncedTranscriptQuery() !== query
-      )
+      ) {
         return;
+      }
+
       const olderEvents = response.events.map((event) => withHumanText(event, human));
+
       mutateTranscript((latest) => {
         if (
           latest.sessionId !== sessionId ||
           latest.query !== query ||
           latest.humanOnly !== human ||
           latest.nextBefore !== before
-        )
+        ) {
           return latest;
+        }
+
         const merged = mergeSessionEvents(latest.events, olderEvents);
+
         return {
           ...latest,
           available: latest.available && response.available,
@@ -684,7 +836,9 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
         setOlderEventsError("Older transcript events could not be loaded. Try again.");
       }
     } finally {
-      if (generation === transcriptGeneration) setOlderEventsLoading(false);
+      if (generation === transcriptGeneration) {
+        setOlderEventsLoading(false);
+      }
     }
   }
 
@@ -732,7 +886,9 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
                 id="session-filter"
                 ref={sessionSearch}
                 onFocus={() => {
-                  if (compactReader()) setChooserOpen(true);
+                  if (compactReader()) {
+                    setChooserOpen(true);
+                  }
                 }}
                 value={sessionFilter()}
                 onInput={(event) => setSessionFilter(event.currentTarget.value)}
@@ -1127,9 +1283,13 @@ async function mergeExactTarget(
   sessionId: string,
   targetEventId: string,
 ): Promise<AgentEvent[]> {
-  if (events.some((event) => event.id === targetEventId)) return events;
+  if (events.some((event) => event.id === targetEventId)) {
+    return events;
+  }
+
   try {
     const target = await getEvent(targetEventId);
+
     return target.sessionId === sessionId ? mergeSessionEvents([target], events) : events;
   } catch {
     return events;
@@ -1187,6 +1347,7 @@ function FirstTurnLead(props: { text: string }) {
   const [expanded, setExpanded] = createSignal(false);
   const textId = createUniqueId();
   const preview = createMemo(() => readerTextPreview(props.text, { chars: 280, nonemptyLines: 4 }));
+
   return (
     <blockquote class="detail-first-turn">
       <span class="detail-first-turn-label">First turn</span>
@@ -1239,12 +1400,27 @@ function filterSessions<
   return sessions.filter((session) => {
     const source = normalizeSessionText(session.source);
     const cwd = normalizeSessionText(session.cwd);
-    if (sourceFacets.length && !sourceFacets.some((facet) => source.includes(facet))) return false;
-    if (excludedSourceFacets.some((facet) => source.includes(facet))) return false;
-    if (projectFacets.length && !projectFacets.some((facet) => cwd.includes(facet))) return false;
-    if (excludedProjectFacets.some((facet) => cwd.includes(facet))) return false;
 
-    if (!textTerms.length) return true;
+    if (sourceFacets.length && !sourceFacets.some((facet) => source.includes(facet))) {
+      return false;
+    }
+
+    if (excludedSourceFacets.some((facet) => source.includes(facet))) {
+      return false;
+    }
+
+    if (projectFacets.length && !projectFacets.some((facet) => cwd.includes(facet))) {
+      return false;
+    }
+
+    if (excludedProjectFacets.some((facet) => cwd.includes(facet))) {
+      return false;
+    }
+
+    if (!textTerms.length) {
+      return true;
+    }
+
     const haystack = [
       session.title,
       session.firstHumanTurn,
@@ -1254,6 +1430,7 @@ function filterSessions<
     ]
       .map(normalizeSessionText)
       .join(" ");
+
     return textTerms.every((term) => haystack.includes(term));
   });
 }
@@ -1313,39 +1490,55 @@ function ConversationMessage(props: {
 
 function groupPromptTurns(events: AgentEvent[]): PromptTurn[] {
   const turns: PromptTurn[] = [];
+
   for (const event of events) {
     if (conversationRole(event) === "user") {
       const current = turns[turns.length - 1];
-      if (current && isDuplicatePrompt(current, event)) continue;
+
+      if (current && isDuplicatePrompt(current, event)) {
+        continue;
+      }
+
       turns.push({ id: `prompt-${event.id}`, prompt: event, events: [event] });
       continue;
     }
 
     const current = turns[turns.length - 1];
+
     if (current) {
       appendUniqueEvent(current, event);
     } else {
       turns.push({ id: `prompt-preamble-${event.id}`, prompt: null, events: [event] });
     }
   }
+
   return turns;
 }
 
 function isDuplicatePrompt(turn: PromptTurn, event: AgentEvent): boolean {
   const prompt = turn.prompt;
-  if (!prompt || turn.events.some((candidate) => conversationRole(candidate) === "assistant"))
+
+  if (!prompt || turn.events.some((candidate) => conversationRole(candidate) === "assistant")) {
     return false;
+  }
 
   const promptText = normalizedConversationText(prompt.text);
   const eventText = normalizedConversationText(event.text);
-  if (!promptText || promptText !== eventText) return false;
+
+  if (!promptText || promptText !== eventText) {
+    return false;
+  }
 
   const promptTurnId = prompt.turnId?.trim();
   const eventTurnId = event.turnId?.trim();
-  if (promptTurnId && eventTurnId && promptTurnId === eventTurnId) return true;
+
+  if (promptTurnId && eventTurnId && promptTurnId === eventTurnId) {
+    return true;
+  }
 
   const promptTime = Date.parse(prompt.observedAt);
   const eventTime = Date.parse(event.observedAt);
+
   return (
     Number.isFinite(promptTime) &&
     Number.isFinite(eventTime) &&
@@ -1354,7 +1547,10 @@ function isDuplicatePrompt(turn: PromptTurn, event: AgentEvent): boolean {
 }
 
 function appendUniqueEvent(turn: PromptTurn, event: AgentEvent) {
-  if (turn.events.some((candidate) => candidate.id === event.id)) return;
+  if (turn.events.some((candidate) => candidate.id === event.id)) {
+    return;
+  }
+
   turn.events.push(event);
 }
 
@@ -1366,9 +1562,16 @@ function normalizedConversationText(value: string | null | undefined): string {
 }
 
 function formatDate(iso: string | null | undefined): string {
-  if (!iso) return "Unknown time";
+  if (!iso) {
+    return "Unknown time";
+  }
+
   const date = new Date(iso);
-  if (Number.isNaN(date.valueOf())) return "Unknown time";
+
+  if (Number.isNaN(date.valueOf())) {
+    return "Unknown time";
+  }
+
   return new Intl.DateTimeFormat(undefined, {
     month: "short",
     day: "numeric",

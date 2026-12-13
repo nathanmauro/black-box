@@ -42,6 +42,7 @@ export default function IdeasPage() {
   const filtered = createMemo(() => statuses().length > 0 || origin() !== null || !!query());
 
   const [draft, setDraft] = createSignal(query());
+
   createEffect(on(query, (next) => setDraft(next)));
 
   const [projects] = createResource(getProjects, { initialValue: [] });
@@ -53,8 +54,10 @@ export default function IdeasPage() {
 
   async function load() {
     const token = ++requestToken;
+
     setLoading(true);
     setError(null);
+
     try {
       const response = await getIdeas({
         status: statuses(),
@@ -63,7 +66,10 @@ export default function IdeasPage() {
         q: query() || undefined,
         limit: IDEAS_LIMIT,
       });
-      if (token === requestToken) setItems(response.items ?? []);
+
+      if (token === requestToken) {
+        setItems(response.items ?? []);
+      }
     } catch (err) {
       if (token === requestToken) {
         // Drop any earlier rows so a failure shows only the error, never rows from another query.
@@ -71,7 +77,9 @@ export default function IdeasPage() {
         setError(err instanceof Error ? err.message : String(err));
       }
     } finally {
-      if (token === requestToken) setLoading(false);
+      if (token === requestToken) {
+        setLoading(false);
+      }
     }
   }
 
@@ -95,21 +103,27 @@ export default function IdeasPage() {
   // The global source filter can hide every idea the server returned.
   const hiddenBySource = createMemo(() => (items()?.length ?? 0) > visible().length);
   const emptyState = createMemo(() => {
-    if (filtered())
+    if (filtered()) {
       return {
         title: "No ideas match these filters",
         hint: "Clear a filter or search for different words.",
       };
-    if (project())
+    }
+
+    if (project()) {
       return {
         title: "No ideas in this project",
         hint: "Pick All projects to see ideas from every project.",
       };
-    if (hiddenBySource())
+    }
+
+    if (hiddenBySource()) {
       return {
         title: "No ideas from the selected sources",
         hint: "Change the source filter to see ideas from other agents.",
       };
+    }
+
     return {
       title: "No ideas captured yet",
       hint: "Agents capture ideas with captureIdea; they appear here once recorded.",
@@ -121,6 +135,7 @@ export default function IdeasPage() {
     const next = current.includes(status)
       ? current.filter((value) => value !== status)
       : IDEA_STATUSES.filter((value) => value === status || current.includes(value));
+
     setParams({ status: next.length ? next.join(",") : undefined });
   }
 

@@ -146,11 +146,13 @@ export function buildConstellation(items: RecalledItem[]): ConstellationGraph {
       source: cluster.source,
       count: cluster.items.length,
     };
+
     nodes.push(clusterNode);
     edges.push({ id: `edge:origin:${cluster.id}`, from: "origin", to: cluster.id });
 
     const spread = memberSpread(cluster.items.length);
     const base = angle - spread / 2;
+
     cluster.items.forEach((item, memberIndex) => {
       const memberAngle =
         cluster.items.length === 1
@@ -171,6 +173,7 @@ export function buildConstellation(items: RecalledItem[]): ConstellationGraph {
         kind: normalizeKind(item.kind),
         item,
       };
+
       nodes.push(leafNode);
       edges.push({ id: `edge:${cluster.id}:${id}`, from: cluster.id, to: id });
     });
@@ -193,6 +196,7 @@ function Constellation(props: { graph: ConstellationGraph }) {
             {(edge) => {
               const from = () => props.graph.nodes.find((node) => node.id === edge.from);
               const to = () => props.graph.nodes.find((node) => node.id === edge.to);
+
               return (
                 <Show when={from() && to()}>
                   <line x1={from()!.x} y1={from()!.y} x2={to()!.x} y2={to()!.y} />
@@ -211,6 +215,7 @@ function Constellation(props: { graph: ConstellationGraph }) {
 
 function ConstellationNodeView(props: { node: ConstellationNode }) {
   const node = () => props.node;
+
   return (
     <g
       class={`graph-node graph-node--${node().type}${node().kind ? ` graph-node--${node().kind}` : ""}`}
@@ -314,9 +319,11 @@ function GraphSkeleton() {
 
 function buildClusters(items: RecalledItem[]): Cluster[] {
   const clusters = new Map<string, Cluster>();
+
   for (const item of items) {
     const target = clusterTarget(item);
     const existing = clusters.get(target.key);
+
     if (existing) {
       existing.items.push(item);
       existing.source = dominantSource(existing.items);
@@ -339,16 +346,20 @@ function buildClusters(items: RecalledItem[]): Cluster[] {
 
 function clusterTarget(item: RecalledItem): { key: string; label: string; tooltip: string } {
   const repo = humanText(item.repo);
+
   if (repo) {
     const label = projectLabel(repo);
+
     return {
       key: `project:${repo}`,
       label,
       tooltip: `${label} - ${truncatePath(repo)}`,
     };
   }
+
   const source = humanText(item.source) || "unknown";
   const label = sourceLabel(source);
+
   return {
     key: `source:${source.toLowerCase()}`,
     label,
@@ -358,7 +369,11 @@ function clusterTarget(item: RecalledItem): { key: string; label: string; toolti
 
 function labelForItem(item: RecalledItem): string {
   const headline = humanText(item.headline);
-  if (headline) return clamp(headline, 46);
+
+  if (headline) {
+    return clamp(headline, 46);
+  }
+
   return `${titleKind(item.kind)} from ${item.source || "unknown"}`;
 }
 
@@ -376,21 +391,26 @@ function tooltipForItem(item: RecalledItem, clusterLabel: string): string {
     humanText(item.nextAction) ||
     item.clientSessionId ||
     "";
+
   return `${details.join(" - ")}${body ? `\n${clamp(body, 120)}` : ""}`;
 }
 
 function projectLabel(repo: string): string {
   const trimmed = repo.replace(/\/+$/, "");
   const segment = trimmed.split("/").filter(Boolean).at(-1);
+
   return segment || truncatePath(repo);
 }
 
 function summarizeKinds(items: RecalledItem[]) {
   const counts = new Map<string, number>();
+
   for (const item of items) {
     const kind = normalizeKind(item.kind);
+
     counts.set(kind, (counts.get(kind) || 0) + 1);
   }
+
   return [...counts.entries()]
     .map(([kind, count]) => ({ kind, count }))
     .sort((a, b) => b.count - a.count || a.kind.localeCompare(b.kind));
@@ -398,10 +418,13 @@ function summarizeKinds(items: RecalledItem[]) {
 
 function summarizeSources(items: RecalledItem[]) {
   const counts = new Map<string, number>();
+
   for (const item of items) {
     const source = item.source || "unknown";
+
     counts.set(source, (counts.get(source) || 0) + 1);
   }
+
   return [...counts.entries()]
     .map(([source, count]) => ({ source, count }))
     .sort((a, b) => b.count - a.count || a.source.localeCompare(b.source));
@@ -420,17 +443,37 @@ function sortItems(a: RecalledItem, b: RecalledItem): number {
 
 function normalizeKind(kind: string | null | undefined): string {
   const normalized = String(kind || "intent").toLowerCase();
-  if (normalized === "decisions") return "decision";
-  if (normalized === "handoffs") return "handoff";
-  if (normalized === "observations") return "observation";
+
+  if (normalized === "decisions") {
+    return "decision";
+  }
+
+  if (normalized === "handoffs") {
+    return "handoff";
+  }
+
+  if (normalized === "observations") {
+    return "observation";
+  }
+
   return normalized || "intent";
 }
 
 function titleKind(kind: string | null | undefined): string {
   const normalized = normalizeKind(kind);
-  if (normalized === "decision") return "Decision";
-  if (normalized === "handoff") return "Handoff";
-  if (normalized === "observation") return "Observation";
+
+  if (normalized === "decision") {
+    return "Decision";
+  }
+
+  if (normalized === "handoff") {
+    return "Handoff";
+  }
+
+  if (normalized === "observation") {
+    return "Observation";
+  }
+
   return normalized.charAt(0).toUpperCase() + normalized.slice(1);
 }
 
@@ -438,7 +481,11 @@ function humanText(value: string | null | undefined): string {
   const trimmed = String(value || "")
     .trim()
     .replace(/\s+/g, " ");
-  if (!trimmed || looksLikeJson(trimmed)) return "";
+
+  if (!trimmed || looksLikeJson(trimmed)) {
+    return "";
+  }
+
   return trimmed;
 }
 
@@ -461,7 +508,10 @@ function stableId(value: string): string {
 }
 
 function memberSpread(count: number): number {
-  if (count <= 1) return 0;
+  if (count <= 1) {
+    return 0;
+  }
+
   return Math.min(Math.PI * 1.35, Math.max(Math.PI / 3, (count - 1) * 0.26));
 }
 
@@ -471,7 +521,11 @@ function clusterSize(count: number): number {
 
 function leafSize(item: RecalledItem): number {
   const confidence = Number(item.confidence);
-  if (!Number.isFinite(confidence)) return 15;
+
+  if (!Number.isFinite(confidence)) {
+    return 15;
+  }
+
   return Math.max(12, Math.min(22, 12 + confidence * 10));
 }
 
@@ -480,11 +534,18 @@ function labelPosition(node: ConstellationNode): {
   y: number;
   anchor: "start" | "middle" | "end";
 } {
-  if (node.type === "origin") return { x: 0, y: -28, anchor: "middle" };
+  if (node.type === "origin") {
+    return { x: 0, y: -28, anchor: "middle" };
+  }
+
   const dx = Math.cos(node.angle);
   const dy = Math.sin(node.angle);
   const offset = node.size + 12;
-  if (Math.abs(dx) < 0.28) return { x: 0, y: dy < 0 ? -offset : offset + 10, anchor: "middle" };
+
+  if (Math.abs(dx) < 0.28) {
+    return { x: 0, y: dy < 0 ? -offset : offset + 10, anchor: "middle" };
+  }
+
   return { x: dx > 0 ? offset : -offset, y: 5, anchor: dx > 0 ? "start" : "end" };
 }
 
@@ -493,13 +554,16 @@ function boundsFor(nodes: ConstellationNode[]): GraphBounds {
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
+
   for (const node of nodes) {
     const pad = node.type === "origin" ? 90 : node.type === "cluster" ? 130 : 170;
+
     minX = Math.min(minX, node.x - pad);
     minY = Math.min(minY, node.y - pad);
     maxX = Math.max(maxX, node.x + pad);
     maxY = Math.max(maxY, node.y + pad);
   }
+
   return { minX, minY, maxX, maxY };
 }
 
@@ -507,6 +571,7 @@ function viewBoxFor(bounds: GraphBounds): string {
   const pad = 24;
   const width = Math.max(420, bounds.maxX - bounds.minX + pad * 2);
   const height = Math.max(360, bounds.maxY - bounds.minY + pad * 2);
+
   return `${round(bounds.minX - pad)} ${round(bounds.minY - pad)} ${round(width)} ${round(height)}`;
 }
 

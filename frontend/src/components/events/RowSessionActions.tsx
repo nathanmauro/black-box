@@ -19,8 +19,12 @@ export default function RowSessionActions(props: RowSessionActionsProps) {
 
   async function copyLink(event: MouseEvent) {
     event.stopPropagation();
+
     try {
-      if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
+      if (!navigator.clipboard?.writeText) {
+        throw new Error("Clipboard unavailable");
+      }
+
       await navigator.clipboard.writeText(props.streamLink);
       setMessage("Link copied.");
     } catch {

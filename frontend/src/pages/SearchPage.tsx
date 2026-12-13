@@ -84,16 +84,20 @@ export default function SearchPage(props: SearchPageProps = {}) {
       ? appendProjectGroupScope(visibleSubmitted(), primaryProjectScope(props.project).canonicalKey)
       : submitted(),
   );
+
   createEffect(() => setDraft(visibleSubmitted()));
   createEffect(() => {
     const visible = visibleSubmitted();
+
     if (props.project && visible !== submitted()) {
       // Replace, never push: Back would land on the unnormalized URL and come straight forward.
       setParams({ q: visible || undefined }, { replace: true });
     }
   });
   createEffect(() => {
-    if (props.mode) setInternalMode(props.mode);
+    if (props.mode) {
+      setInternalMode(props.mode);
+    }
   });
   const mode = () => props.mode ?? internalMode();
   const setMode = (next: SearchMode) => setInternalMode(next);
@@ -120,6 +124,7 @@ export default function SearchPage(props: SearchPageProps = {}) {
   const [askReady] = createResource(async () => {
     try {
       const status = await askStatus();
+
       return Boolean(status.chat?.available || status.elasticsearch?.available);
     } catch {
       return false;
@@ -131,10 +136,12 @@ export default function SearchPage(props: SearchPageProps = {}) {
   function run(next: string) {
     setParams({ q: next.trim() || undefined });
   }
+
   function submit(event: SubmitEvent) {
     event.preventDefault();
     run(draft().trim());
   }
+
   function applyFacet(
     key: FacetField["key"],
     value: string | null,
@@ -142,6 +149,7 @@ export default function SearchPage(props: SearchPageProps = {}) {
   ) {
     run(setFacet(visibleSubmitted(), key, value, mode));
   }
+
   function removeFacetChip(key: FacetKey, value: string, mode: FacetMode = "include") {
     run(removeFacetValue(visibleSubmitted(), key, value, mode));
   }
@@ -151,6 +159,7 @@ export default function SearchPage(props: SearchPageProps = {}) {
   const local = () => (response.error ? [] : (response()?.local ?? []));
   const filtered = createMemo(() => {
     const hasKindFacet = Boolean(parsed().facets.kind?.length);
+
     return local().filter(
       (event) => !(meaningfulOnly() && !hasKindFacet && event.eventType === "PostToolUse"),
     );
@@ -164,12 +173,20 @@ export default function SearchPage(props: SearchPageProps = {}) {
     const tokens = draft().split(/\s+/);
     const last = tokens[tokens.length - 1] ?? "";
     const sep = last.indexOf(":");
-    if (sep <= 0) return null;
+
+    if (sep <= 0) {
+      return null;
+    }
+
     const raw = last.slice(0, sep).toLowerCase();
     const field = FACET_FIELDS.find(
       (f) => f.key === raw || (raw === "agent" && f.key === "source"),
     );
-    if (!field) return null;
+
+    if (!field) {
+      return null;
+    }
+
     return { key: field.key, prefix: last.slice(sep + 1) };
   });
   const [suggestions] = createResource(editing, async (edit) =>
@@ -190,8 +207,13 @@ export default function SearchPage(props: SearchPageProps = {}) {
 
   function pickSuggestion(value: string) {
     const edit = editing();
-    if (!edit) return;
+
+    if (!edit) {
+      return;
+    }
+
     const tokens = draft().split(/\s+/);
+
     tokens[tokens.length - 1] = `${edit.key}:${/\s/.test(value) ? `"${value}"` : value}`;
     setDraft(tokens.join(" ") + " ");
     dismissSuggestions();
@@ -458,7 +480,10 @@ function ResultRow(props: {
   onSelectSession?: (id: string, eventId?: string) => void;
 }) {
   function select(event: MouseEvent) {
-    if (!props.onSelectSession) return;
+    if (!props.onSelectSession) {
+      return;
+    }
+
     event.preventDefault();
     props.onSelectSession(props.event.sessionId, props.event.id);
   }
@@ -490,6 +515,7 @@ function AskPanel(props: { project?: ProjectSummary | null } = {}) {
   const [question, setQuestion] = createSignal(params.q ?? "");
   const [asked, setAsked] = createSignal("");
   const [answer] = createResource(asked, async (q) => (q.trim() ? ask(q) : null));
+
   return (
     <form
       class="ask-form"

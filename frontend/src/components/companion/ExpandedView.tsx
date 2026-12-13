@@ -25,6 +25,7 @@ function ago(iso: string | null): string {
 export default function ExpandedView(props: ExpandedViewProps) {
   const card = createMemo(() => {
     const view = props.view;
+
     return view.kind === "project"
       ? (props.model.projects.find((project) => project.key === view.projectKey) ?? null)
       : null;
@@ -41,24 +42,37 @@ export default function ExpandedView(props: ExpandedViewProps) {
   const canRecall = () => question().trim().length >= RECALL_MIN_QUERY;
   const recallLabel = () =>
     props.recallProject ? `Recall in ${title()}` : "Recall across projects";
+
   // Recall opens in the browser (the macOS shell hands new windows to the default browser), so the
   // embedded panel itself never leaves /companion. RecallPage owns retrieval once it loads.
   function submitRecall(event: SubmitEvent) {
     event.preventDefault();
-    if (!canRecall()) return;
+
+    if (!canRecall()) {
+      return;
+    }
+
     window.open(
       recallHref(question(), props.recallProject ?? null),
       "_blank",
       "noopener,noreferrer",
     );
   }
+
   // Escape while editing belongs to the field: clear the text, or leave the field for the Back
   // button once it is empty. preventDefault tells CompanionPage not to also step down a level.
   function fieldKeyDown(event: KeyboardEvent) {
-    if (event.key !== "Escape") return;
+    if (event.key !== "Escape") {
+      return;
+    }
+
     event.preventDefault();
-    if (question()) setQuestion("");
-    else backButton?.focus();
+
+    if (question()) {
+      setQuestion("");
+    } else {
+      backButton?.focus();
+    }
   }
 
   return (
