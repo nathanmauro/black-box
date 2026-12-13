@@ -1,3 +1,4 @@
+import EmptyState from "../components/EmptyState";
 import { ReaderText } from "../components/events/EventRow";
 import HandoffContext from "../components/events/HandoffContext";
 import { A, useSearchParams } from "@solidjs/router";
@@ -53,10 +54,11 @@ const TIME_WINDOWS = [
   { label: "24h", value: 24 },
   { label: "1w", value: 168 },
   { label: "30d", value: 720 },
-  { label: "Three months · 90d", value: 2160 },
-  { label: "Six months · 180d", value: 4320 },
+  { label: "90d", description: "Three months · 90d", value: 2160 },
+  { label: "180d", description: "Six months · 180d", value: 4320 },
   { label: "1y", value: 8760 },
 ];
+
 type RecallParams = {
   scope?: string;
   project?: string;
@@ -100,10 +102,14 @@ export default function RecallPage() {
   // server rejects the no-project scope and "/" (an all-slash path canonicalizes to "" here), so
   // the panel is not offered for them.
   const continuationProject = createMemo(() => {
-    if (legacy() || !project()) return "";
+    if (legacy() || !project()) {
+      return "";
+    }
+
     const known = findProjectByIdentifier(projects.error ? [] : projects() || [], project());
     const target = known ? primaryProjectScope(known).canonicalKey : project();
     const canonical = canonicalizeProjectPath(target);
+
     return !canonical || canonical === "/" || canonical === NO_PROJECT_SCOPE ? "" : target;
   });
   const recordedQuestions = createMemo(() =>
@@ -125,12 +131,14 @@ export default function RecallPage() {
     setSelectedEvidence(null);
     setActiveSuggestion(-1);
   }
+
   function changeFilter(action: () => void) {
     // An edited filter abandons the displayed result; Back must not bring it back as current.
     forgetRecall();
     invalidate();
     action();
   }
+
   function recallSnapshot() {
     return {
       legacy: legacy(),
@@ -141,11 +149,14 @@ export default function RecallPage() {
       history: includeSuperseded(),
     };
   }
+
   function fetchRecall(snapshot: ReturnType<typeof recallSnapshot>) {
-    if (snapshot.legacy)
+    if (snapshot.legacy) {
       return snapshot.history
         ? getRecall(snapshot.query, snapshot.withinHours, snapshot.kinds, true)
         : getRecall(snapshot.query, snapshot.withinHours, snapshot.kinds);
+    }
+
     return getRecall(
       {
         project: snapshot.project || undefined,
@@ -156,6 +167,7 @@ export default function RecallPage() {
       snapshot.kinds,
     );
   }
+
   createEffect(() => {
     const next = {
       legacy: params.scope != null,
@@ -166,6 +178,7 @@ export default function RecallPage() {
       history: params.history === "1",
     };
     const shouldRun = params.run === "1";
+
     untrack(() => {
       if (JSON.stringify(next) !== JSON.stringify(recallSnapshot())) {
         invalidate();
@@ -176,11 +189,14 @@ export default function RecallPage() {
         setKinds(next.kinds);
         setIncludeSuperseded(next.history);
       }
+
       // Consume launcher intent once. Editing controls never launches a full recall request.
-      if (shouldRun) void runRecall(true);
-      else if (!result() && !loading()) {
+      if (shouldRun) {
+        void runRecall(true);
+      } else if (!result() && !loading()) {
         // Returning to the exact snapshot of the last completed run shows it without a request.
         const remembered = recallFor(JSON.stringify(recallSnapshot()));
+
         if (remembered) {
           setResult(remembered.result);
           setRestoredAt(remembered.completedAt);
@@ -191,18 +207,28 @@ export default function RecallPage() {
   createEffect(() => {
     const snapshot = recallSnapshot();
     const open = suggestionsOpen();
+
     sourceFilter.key();
     const token = ++suggestionToken;
+
     setSuggestions([]);
     setActiveSuggestion(-1);
     setSuggestionStatus("");
-    if (!open || snapshot.query.length < 2 || !snapshot.kinds.length) return;
+
+    if (!open || snapshot.query.length < 2 || !snapshot.kinds.length) {
+      return;
+    }
+
     setSuggestionStatus("Looking for recorded captures…");
     const timer = setTimeout(() => {
       void fetchRecall(snapshot)
         .then((response) => {
-          if (token !== suggestionToken) return;
+          if (token !== suggestionToken) {
+            return;
+          }
+
           const items = sourceFilter.matches(response.items).slice(0, 5);
+
           setSuggestions(items);
           setSuggestionStatus(
             items.length
@@ -211,10 +237,12 @@ export default function RecallPage() {
           );
         })
         .catch(() => {
-          if (token === suggestionToken)
+          if (token === suggestionToken) {
             setSuggestionStatus("Suggestions unavailable. Run recall to try again.");
+          }
         });
     }, 300);
+
     onCleanup(() => clearTimeout(timer));
   });
   onCleanup(() => {
@@ -225,13 +253,19 @@ export default function RecallPage() {
 
   async function runRecall(fromLink = false) {
     const snapshot = recallSnapshot();
-    if (!snapshot.kinds.length) return;
+
+    if (!snapshot.kinds.length) {
+      return;
+    }
+
     // The router removes empty values; normalize before syncing the URL so it cannot cancel this request.
     if (snapshot.legacy && !snapshot.query) {
       snapshot.legacy = false;
       setLegacy(false);
     }
+
     const token = ++requestToken;
+
     // A new run supersedes the remembered result until it completes, even if it fails. Keep the
     // restored note until then so a failed refresh never presents the older result as current.
     forgetRecall();
@@ -253,28 +287,38 @@ export default function RecallPage() {
       },
       { replace: fromLink },
     );
+
     try {
       const response = await fetchRecall(snapshot);
+
       if (token === requestToken) {
         setResult(response);
         setRestoredAt(null);
         rememberRecall(JSON.stringify(snapshot), response);
       }
     } catch (err) {
-      if (token === requestToken) setError(err instanceof Error ? err.message : String(err));
+      if (token === requestToken) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
     } finally {
-      if (token === requestToken) setLoading(false);
+      if (token === requestToken) {
+        setLoading(false);
+      }
     }
   }
+
   function chooseSuggestion(item: RecalledItem) {
     setSelectedEvidence(item);
     setSuggestionsOpen(false);
   }
+
   function suggestionKeys(event: KeyboardEvent) {
     if (event.key === "Escape") {
       setSuggestionsOpen(false);
+
       return;
     }
+
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       setSuggestionsOpen(true);
@@ -286,12 +330,14 @@ export default function RecallPage() {
       );
     } else if (event.key === "Enter" && suggestionsOpen() && activeSuggestion() >= 0) {
       const item = suggestions()[activeSuggestion()];
+
       if (item) {
         event.preventDefault();
         chooseSuggestion(item);
       }
     }
   }
+
   async function copyBriefing() {
     try {
       await navigator.clipboard.writeText(
@@ -307,14 +353,17 @@ export default function RecallPage() {
       setCopyStatus("Clipboard unavailable. Allow clipboard access and try again.");
     }
   }
+
   async function replaceDecision(item: RecalledItem, decision: string, rationale: string) {
     const before = JSON.stringify(recallSnapshot());
     const repo = item.repo!;
     let clientSessionId = replacementSessions.get(repo);
+
     if (!clientSessionId) {
       clientSessionId = `blackbox-recall-${crypto.randomUUID()}`;
       replacementSessions.set(repo, clientSessionId);
     }
+
     await captureDecision({
       source: "manual",
       clientSessionId,
@@ -325,27 +374,31 @@ export default function RecallPage() {
     });
     // The remembered result still lists the replaced decision as current.
     forgetRecall();
+
     // A page the reader already left must not refresh or rewrite the URL.
-    if (disposed) return;
+    if (disposed) {
+      return;
+    }
+
     if (before === JSON.stringify(recallSnapshot())) {
       // A successful write invalidates the old decision immediately, even if the refresh fails.
       invalidate();
       await runRecall();
-      if (error()) setError(`Replacement saved, but refresh failed: ${error()}`);
+
+      if (error()) {
+        setError(`Replacement saved, but refresh failed: ${error()}`);
+      }
     }
   }
 
   return (
     <section class="page recall-page">
       <header class="recall-hero">
-        <div>
-          <p class="eyebrow">structured recall</p>
-          <h1>Pick up where you left off</h1>
-          <p>Choose a project, ask what you half remember, and follow the recorded evidence.</p>
-        </div>
+        <h1>Pick up where you left off</h1>
+        <p>Search decisions and handoffs, then follow each result back to its source.</p>
       </header>
       <form
-        class="recall-form recall-form--continuity"
+        class="recall-form"
         onSubmit={(event) => {
           event.preventDefault();
           void runRecall();
@@ -361,6 +414,7 @@ export default function RecallPage() {
             onSelect={(key) =>
               changeFilter(() => {
                 const selected = findProjectByIdentifier(projects(), key);
+
                 setProject(selected ? primaryProjectScope(selected).canonicalKey : key || "");
                 setLegacy(false);
               })
@@ -460,6 +514,7 @@ export default function RecallPage() {
                   <input
                     type="radio"
                     name="withinHours"
+                    aria-label={option.description}
                     checked={withinHours() === option.value}
                     onChange={() => changeFilter(() => setWithinHours(option.value))}
                   />
@@ -552,14 +607,12 @@ export default function RecallPage() {
         <Show
           when={result()}
           fallback={
-            <div class="recall-empty">
-              <p class="eyebrow">ready</p>
-              <h2>Run a recall query</h2>
-              <p>
-                Choose a project and leave the question blank to resume from its latest recorded
-                context.
-              </p>
-            </div>
+            <EmptyState art="lens" title="Run a recall query">
+              <p>Leave the question blank to see the latest records for the selected project.</p>
+              <a class="secondary-action" href="/graph">
+                Explore all projects on the graph <span aria-hidden="true">↗</span>
+              </a>
+            </EmptyState>
           }
         >
           {(resolved) => (
@@ -598,9 +651,23 @@ export default function RecallPage() {
               <Show
                 when={filteredItems().length}
                 fallback={
-                  <p class="empty-state">
-                    No recall items match this project, question, and source filter.
-                  </p>
+                  <EmptyState
+                    art="lens"
+                    title="No recall items match this project, question, and source filter."
+                  >
+                    <Show
+                      when={resolved().items.length}
+                      fallback={<p>Try fewer words or choose a longer time range.</p>}
+                    >
+                      <button
+                        type="button"
+                        class="secondary-action"
+                        onClick={() => sourceFilter.clear()}
+                      >
+                        Show all sources
+                      </button>
+                    </Show>
+                  </EmptyState>
                 }
               >
                 <section class="recall-briefing" aria-labelledby="recall-briefing-title">
@@ -615,8 +682,8 @@ export default function RecallPage() {
                     </button>
                   </div>
                   <p class="recall-hint">
-                    A bounded view of retrieved evidence. Recency does not establish current truth;
-                    recorded questions may already be resolved.
+                    These records may be out of date. Check the sources before acting on open
+                    questions.
                   </p>
                   <Show when={latestHandoff()}>
                     {(item) => (
@@ -643,21 +710,23 @@ export default function RecallPage() {
                   </Show>
                   <p role="status">{copyStatus()}</p>
                 </section>
-                <For each={groupedItems()}>
-                  {(group) => (
-                    <section class="recall-group">
-                      <h2>
-                        <KindBadge kind={titleKind(group.kind)} />
-                        <span>{group.items.length.toLocaleString()}</span>
-                      </h2>
-                      <div class="recall-card-stack">
-                        <For each={group.items}>
-                          {(item) => <RecallCard item={item} onReplace={replaceDecision} />}
-                        </For>
-                      </div>
-                    </section>
-                  )}
-                </For>
+                <div class="recall-records">
+                  <For each={groupedItems()}>
+                    {(group) => (
+                      <section class="recall-group">
+                        <h2>
+                          <KindBadge kind={titleKind(group.kind)} />
+                          <span>{group.items.length.toLocaleString()}</span>
+                        </h2>
+                        <div class="recall-card-stack">
+                          <For each={group.items}>
+                            {(item) => <RecallCard item={item} onReplace={replaceDecision} />}
+                          </For>
+                        </div>
+                      </section>
+                    )}
+                  </For>
+                </div>
               </Show>
             </>
           )}
@@ -670,6 +739,7 @@ export default function RecallPage() {
 function routeWindow(value?: string) {
   return TIME_WINDOWS.some((option) => option.value === Number(value)) ? Number(value) : 168;
 }
+
 function routeKinds(value?: string): string[] {
   return value == null
     ? ["decision", "handoff"]
@@ -680,11 +750,15 @@ function routeKinds(value?: string): string[] {
 
 function RecallHelp(props: { label: string; children: JSX.Element }) {
   let trigger!: HTMLElement;
+
   return (
     <details
       class="recall-help"
       onKeyDown={(event) => {
-        if (event.key !== "Escape") return;
+        if (event.key !== "Escape") {
+          return;
+        }
+
         event.currentTarget.open = false;
         trigger.focus();
         event.preventDefault();
@@ -708,6 +782,7 @@ function RecallCard(props: {
   const [busy, setBusy] = createSignal(false);
   const [failure, setFailure] = createSignal("");
   const [adrStatus, setAdrStatus] = createSignal("");
+
   async function copyAdr() {
     try {
       await navigator.clipboard.writeText(buildDecisionAdr(props.item, window.location.origin));
@@ -716,11 +791,17 @@ function RecallCard(props: {
       setAdrStatus("Clipboard unavailable.");
     }
   }
+
   async function submitReplacement(event: SubmitEvent) {
     event.preventDefault();
-    if (busy() || !decision().trim() || !rationale().trim() || !props.item.repo) return;
+
+    if (busy() || !decision().trim() || !rationale().trim() || !props.item.repo) {
+      return;
+    }
+
     setBusy(true);
     setFailure("");
+
     try {
       await props.onReplace(props.item, decision().trim(), rationale().trim());
       setReplacing(false);
@@ -730,6 +811,7 @@ function RecallCard(props: {
       setBusy(false);
     }
   }
+
   const confidence = () => clampConfidence(props.item.confidence);
   const alternatives = () => props.item.alternatives || [];
   const openLoops = () => props.item.openLoops || [];
@@ -744,12 +826,11 @@ function RecallCard(props: {
         href={recalledItemHref(props.item)}
         aria-label={`Open ${props.item.headline || titleKind(props.item.kind)} in Browse`}
       >
-        <SourceDot source={props.item.source} />
-        <KindBadge kind={titleKind(props.item.kind)} />
         <strong>{props.item.headline || titleKind(props.item.kind)}</strong>
         <span title={props.item.observedAt || undefined}>{timeAgo(props.item.observedAt)}</span>
       </A>
       <div class="recall-card-meta">
+        <SourceDot source={props.item.source} label />
         <span>{truncatePath(props.item.repo)}</span>
         {props.item.clientSessionId ? <span>{props.item.clientSessionId}</span> : null}
         {props.item.toAgent ? <span>to {props.item.toAgent}</span> : null}
@@ -920,29 +1001,49 @@ function RecallList(props: { title: string; items: string[] }) {
 
 function groupByKind(items: RecalledItem[]) {
   const groups = new Map<string, RecalledItem[]>();
+
   for (const item of items) {
     const kind = item.kind || "event";
+
     groups.set(kind, [...(groups.get(kind) || []), item]);
   }
+
   return [...groups.entries()].map(([kind, groupItems]) => ({ kind, items: groupItems }));
 }
 
 function titleKind(kind: string): string {
   const normalized = kind.toLowerCase();
-  if (normalized === "decision") return "Decision";
-  if (normalized === "handoff") return "Handoff";
-  if (normalized === "observation") return "Observation";
-  if (normalized === "idea") return "Idea";
+
+  if (normalized === "decision") {
+    return "Decision";
+  }
+
+  if (normalized === "handoff") {
+    return "Handoff";
+  }
+
+  if (normalized === "observation") {
+    return "Observation";
+  }
+
+  if (normalized === "idea") {
+    return "Idea";
+  }
+
   return kind.charAt(0).toUpperCase() + kind.slice(1);
 }
 
 function clampConfidence(value: number | null | undefined): number {
-  if (!Number.isFinite(value)) return 0;
+  if (!Number.isFinite(value)) {
+    return 0;
+  }
+
   return Math.max(0, Math.min(1, Number(value)));
 }
 
 function RelatedDecisionLink(props: { eventId: string; label: string }) {
   const [event] = createResource(() => props.eventId, getEvent);
+
   return (
     <Show
       when={event.error ? undefined : event()}

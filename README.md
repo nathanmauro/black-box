@@ -1,40 +1,38 @@
-<div align="center">
-  <img src="frontend/public/favicon.svg" width="72" alt="Black Box logo">
-  <h1>Black Box</h1>
-  <p><strong>Shared memory for coding agents.</strong></p>
-  <p>Keep the decision, the reason, and the next step.<br>Recall them when another session picks up the work.</p>
-  <p>
-    <a href="docs/installation.md">Get started</a> ·
-    <a href="docs/agent-integration.md">Connect an agent</a> ·
-    <a href="docs/README.md">Documentation</a>
-  </p>
-  <p>
-    <a href="https://openjdk.org/projects/jdk/21/"><img src="https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&amp;logoColor=white" alt="Java 21"></a>
-    <a href="docs/agent-integration.md"><img src="https://img.shields.io/badge/MCP-Streamable_HTTP-7C6CF2" alt="MCP Streamable HTTP"></a>
-    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2EA44F.svg" alt="MIT License"></a>
-  </p>
-</div>
+<h1 align="center">
+  <img src="docs/assets/cover.png" width="100%" alt="Black Box. Shared memory for coding agents.">
+</h1>
 
-Work can outlast an agent session. Black Box gives Codex, Claude Code, and other MCP clients a
-place to record decisions and handoffs, then retrieve that context before continuing. You can
-inspect the same records in a local web app, follow them back to their sources, and see how a
-project's direction changed.
+<p align="center">
+  <a href="#run-a-disposable-demo">Try the demo</a> ·
+  <a href="docs/installation.md">Install</a> ·
+  <a href="docs/agent-integration.md">Connect an agent</a> ·
+  <a href="docs/README.md">Documentation</a> ·
+  <a href="https://github.com/nathanmauro/agent-field-manual">Agent Field Manual</a>
+</p>
 
-It runs locally with SQLite by default. Models and external search services are optional for the
-core capture-and-recall loop.
+**Why did we choose token rotation? What still needs to happen at logout?**
 
-![The Activity workspace, showing captured decisions and handoffs from a synthetic project.](docs/assets/hero.png)
+Black Box lets one coding agent save a decision and another pick up the work in a fresh session.
+In this example, Codex records the tradeoffs and the unfinished logout step. Claude Code can
+retrieve both through MCP. You can open the same records in the browser and follow each one
+back to the event that produced it.
+
+Black Box runs locally with SQLite by default. Capture and recall work without a model or an
+external search service.
+
+![Recall shows the logout handoff beside the open questions, with the original token decision below.](docs/assets/recall.png)
 
 ## Try the loop
 
-1. **Capture a decision:** what changed, why, and which alternatives were rejected.
-2. **Leave a handoff:** the verified state, unfinished work, and one useful next action.
-3. **Recall the context:** a later session asks `recallContext` for the project or topic and receives
-   a bounded set of records with their sources.
+1. **Record a decision** with the reason and alternatives you considered.
+2. **Leave a handoff** with the verified state, open questions, and one useful next action.
+3. **Start a fresh session** and call `recallContext` with the project or topic to retrieve the
+   records and their sources.
 
-![A real API demonstration capturing a decision and handoff, then recalling the saved context.](docs/assets/demo.gif)
+![The demo saves a decision and a handoff, then retrieves the unfinished logout step.](docs/assets/demo.gif)
 
-The demo uses synthetic records and the actual API. [Read or reproduce the demonstration](docs/showcase.md).
+The [recorded demo](docs/showcase.md) uses the real API with synthetic sessions. It runs without
+launching a coding agent.
 
 ### Run a disposable demo
 
@@ -85,11 +83,15 @@ registered against a running server, agents can call `recallContext` at the star
 **Recall** separates the project from the question. Read decisions and handoffs, copy a briefing,
 follow supporting evidence, and explicitly record when a decision has been replaced.
 
-![Recall with a selected project, a question, and source-backed results from the synthetic example.](docs/assets/recall.png)
-
-**Activity and Browse** let you search recorded events, filter by source or kind, inspect sessions,
+**Activity and [Browse](docs/assets/browse.png)** let you search recorded events, filter by source or kind, inspect sessions,
 and follow parent/child agent relationships. Saved views and projectless braids help collect
-related work without moving the underlying records.
+related work without moving the underlying records. On desktop, hover over the event strip to
+preview a record and click to jump to it. With the strip focused, use the arrow keys and Enter.
+
+![Activity shows the handoff from Codex and the subsequent Claude session that finished logout.](docs/assets/hero.png)
+
+**[Graph](docs/assets/graph.png)** groups the last 30 days of recalled decisions, handoffs and
+observations by repository or agent source. Filter by kind and open any record in Browse.
 
 **Trajectories** put recorded history beside proposed next steps. Selecting a node reveals its
 source. Projections are possibilities written by an agent; their declared confidence is not a

@@ -78,6 +78,7 @@ const HUMAN_IDEA = idea({
 
 vi.mock("../../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../lib/api")>();
+
   return {
     ...actual,
     getProjects: vi.fn(async () => []),
@@ -99,11 +100,13 @@ describe("IdeasPage", () => {
     render(() => <IdeasPage />);
 
     const pinned = await screen.findByRole("region", { name: "Nobody answered these" });
+
     expect(within(pinned).getByText("Tangent router")).toBeInTheDocument();
     expect(within(pinned).queryByText("Evidence kind")).not.toBeInTheDocument();
     expect(within(pinned).getByText("1")).toHaveClass("ideas-section-count");
 
     const rest = screen.getByRole("region", { name: "Everything else" });
+
     expect(within(rest).getByText("Evidence kind")).toBeInTheDocument();
     expect(getIdeas).toHaveBeenCalledWith({
       status: [],
@@ -118,6 +121,7 @@ describe("IdeasPage", () => {
     render(() => <IdeasPage />);
 
     const row = await screen.findByRole("article", { name: "Tangent router" });
+
     expect(
       within(row).getByText("Detect human asides and file them as ideas."),
     ).toBeInTheDocument();
@@ -125,6 +129,7 @@ describe("IdeasPage", () => {
     expect(within(row).getByText("untouched")).toHaveClass("idea-status--untouched");
     expect(within(row).getByRole("meter", { name: "legs 8/10" })).toHaveAttribute("value", "8");
     const quote = row.querySelector(".idea-quote");
+
     expect(quote?.textContent).toBe("what if the stream led\nwith what I actually said");
     expect(within(row).getByText("human-turn-first")).toBeInTheDocument();
     expect(within(row).getByText("BB-12")).toBeInTheDocument();
@@ -135,6 +140,7 @@ describe("IdeasPage", () => {
       "Migrated from observation obs-9",
     );
     const link = within(row).getByRole("link", { name: "https://example.com/issue/BB-12" });
+
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
     expect(within(row).getByRole("link", { name: /Capturing session/ })).toHaveAttribute(
@@ -143,6 +149,7 @@ describe("IdeasPage", () => {
     );
 
     const human = screen.getByRole("article", { name: "Evidence kind" });
+
     expect(within(human).queryByText(/revisions/)).not.toBeInTheDocument();
     expect(within(human).queryByRole("link", { name: /javascript/ })).not.toBeInTheDocument();
     expect(within(human).getByText("javascript:alert(1)")).toHaveClass("idea-link--plain");
@@ -224,6 +231,7 @@ describe("IdeasPage", () => {
     );
 
     const clear = screen.getByRole("button", { name: "Clear filters" });
+
     // Clear filters is a form-level action, not one of the Origin options.
     expect(
       within(screen.getByRole("group", { name: "Origin" })).queryByRole("button", {
@@ -256,9 +264,9 @@ describe("IdeasPage", () => {
 
     expect(await screen.findByRole("heading", { name: "No ideas in this project" })).toBeVisible();
     expect(screen.getByText("Pick All projects to see ideas from every project.")).toBeVisible();
-    expect(
-      screen.queryByRole("heading", { name: "No ideas captured yet" }),
-    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show all projects" }));
+    expect(params.project).toBeUndefined();
+    expect(await screen.findByRole("heading", { name: "No ideas captured yet" })).toBeVisible();
   });
 
   it("says the global source filter, not missing capture, hid every idea", async () => {
@@ -278,6 +286,7 @@ describe("IdeasPage", () => {
     await screen.findByText("Tangent router");
 
     let resolvePending!: (value: { items: IdeaView[]; count: number }) => void;
+
     vi.mocked(getIdeas).mockReturnValueOnce(
       new Promise((resolve) => {
         resolvePending = resolve;
@@ -294,6 +303,7 @@ describe("IdeasPage", () => {
     expect(screen.queryByRole("region", { name: "Matching ideas" })).not.toBeInTheDocument();
     resolvePending({ items: [HUMAN_IDEA], count: 1 });
     const matching = await screen.findByRole("region", { name: "Matching ideas" });
+
     expect(within(matching).getByText("Evidence kind")).toBeInTheDocument();
     expect(within(matching).queryByText("Tangent router")).not.toBeInTheDocument();
 

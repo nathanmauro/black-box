@@ -6,6 +6,28 @@ import DecisionCard from "./DecisionCard";
 import EventRow, { EventRenderer, eventHeadline } from "./EventRow";
 
 describe("DecisionCard", () => {
+  const decision: AgentEvent = {
+    id: "decision",
+    sessionId: "review",
+    source: "codex",
+    clientSessionId: "fixture",
+    eventType: "Decision",
+    observedAt: "2026-06-16T20:00:00Z",
+  };
+
+  it.each([undefined, null, "", " ", "unknown", false])(
+    "does not report %s confidence as zero",
+    (confidence) => {
+      render(() => <DecisionCard event={{ ...decision, metadata: { confidence } }} />);
+      expect(screen.queryByRole("meter")).not.toBeInTheDocument();
+    },
+  );
+
+  it("preserves a recorded confidence of zero", () => {
+    render(() => <DecisionCard event={{ ...decision, metadata: { confidence: 0 } }} />);
+    expect(screen.getByRole("meter")).toHaveAttribute("value", "0");
+  });
+
   it("renders structured decision fields without using raw JSON as the headline", () => {
     const event: AgentEvent = {
       id: "evt-1",
@@ -64,6 +86,7 @@ describe("EventRow", () => {
     expect(screen.queryByText("42 tests passed")).toBeNull(); // lazy until opened
 
     const details = container.querySelector(".detail-block--output") as HTMLDetailsElement;
+
     details.open = true;
     fireEvent(details, new Event("toggle"));
     expect(screen.getByText("42 tests passed")).toBeInTheDocument();
@@ -154,6 +177,7 @@ describe("EventRow", () => {
 
     expect(container.querySelector(".reader-text")).toHaveClass("reader-text--collapsed");
     const toggle = screen.getByRole("button", { name: "Show full message" });
+
     expect(toggle).toBeInTheDocument();
 
     fireEvent.click(toggle);
@@ -215,6 +239,7 @@ describe("Idea events", () => {
     expect(screen.getByText("tracked")).toHaveClass("idea-status--tracked");
     expect(screen.queryByRole("meter")).not.toBeInTheDocument();
     const link = screen.getByRole("link");
+
     expect(link).toHaveAttribute("href", "obsidian://open?vault=obsidian&file=Ideas%2FEvidence");
     expect(link).not.toHaveAttribute("target");
   });

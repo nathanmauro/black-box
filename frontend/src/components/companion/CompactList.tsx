@@ -26,6 +26,7 @@ function projectRowLabel(card: {
 }): string {
   const live = card.liveSessions > 0 ? `${card.liveSessions} live` : "quiet";
   const latest = card.latest ? `, latest ${card.latest.eventType}: ${card.latest.headline}` : "";
+
   return `${card.name}: ${live}, ${card.unseen} unseen${latest}`;
 }
 
@@ -46,6 +47,7 @@ export default function CompactList(props: CompactListProps) {
   return (
     <div class="companion-panel">
       <header class="companion-header">
+        <img src="/favicon.svg" width="24" height="24" alt="" />
         <span class="companion-title">Projects</span>
         <button
           type="button"
@@ -73,7 +75,16 @@ export default function CompactList(props: CompactListProps) {
       >
         <Show
           when={props.model.projects.length > 0}
-          fallback={<p class="companion-empty">Quiet. No active projects in the last 24h.</p>}
+          fallback={
+            <Show when={props.model.pulse !== "disconnected" && props.model.pulse !== "connecting"}>
+              <p class="companion-empty">
+                <svg viewBox="0 0 480 300" aria-hidden="true">
+                  <use href="/instruments.svg#signal" />
+                </svg>
+                Quiet. No active projects in the last 24h.
+              </p>
+            </Show>
+          }
         >
           <ul class="companion-projects">
             <Index each={props.model.projects}>

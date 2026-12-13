@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show, type JSX } from "solid-js";
-import { A, useLocation, useSearchParams } from "@solidjs/router";
+import { useLocation, useSearchParams } from "@solidjs/router";
 import CommandPalette from "./components/CommandPalette";
 import SourceChips from "./components/SourceChips";
 import { CodeNavigationProvider } from "./lib/codeNavigation";
@@ -44,16 +44,26 @@ export default function App(props: AppProps) {
   // Escape returns focus to Sources; an outside pointer press closes without stealing focus.
   // Listeners exist only while this panel is open.
   createEffect(() => {
-    if (!sourcesOpen()) return;
+    if (!sourcesOpen()) {
+      return;
+    }
+
     const onPointerDown = (event: PointerEvent) => {
-      if (!sourcesMenuRef?.contains(event.target as Node)) setSourcesOpen(false);
+      if (!sourcesMenuRef?.contains(event.target as Node)) {
+        setSourcesOpen(false);
+      }
     };
+
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.key !== "Escape" || event.defaultPrevented) {
+        return;
+      }
+
       event.preventDefault();
       setSourcesOpen(false);
       sourcesTriggerRef?.focus();
     };
+
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
     onCleanup(() => {
@@ -67,8 +77,10 @@ export default function App(props: AppProps) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setPaletteOpen((open) => !open);
+
         return;
       }
+
       if (
         event.key.toLowerCase() === "h" &&
         !event.metaKey &&
@@ -82,6 +94,7 @@ export default function App(props: AppProps) {
         toggleHumanOnly();
       }
     };
+
     window.addEventListener("keydown", handler);
     onCleanup(() => window.removeEventListener("keydown", handler));
   });
@@ -93,50 +106,33 @@ export default function App(props: AppProps) {
           <Show when={!bare()}>
             <header class="app-utility-bar" aria-label="Black Box utility bar">
               <div class="utility-cluster">
-                <A href="/" class="brand utility-brand" aria-label="Black Box overview">
-                  <span class="brand-mark" aria-hidden="true">
-                    <svg viewBox="0 0 32 32">
-                      <rect
-                        x="5.5"
-                        y="8.5"
-                        width="21"
-                        height="15"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                      />
-                      <path
-                        d="M5.5 16 H10 L12.5 11 L16 21 L19 13.5 L21 16 H26.5"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="1.6"
-                        stroke-linejoin="round"
-                        stroke-linecap="round"
-                      />
-                    </svg>
-                  </span>
-                  <span class="brand-word">
-                    BLACK<span>BOX</span>
-                  </span>
-                </A>
+                <a href="/" class="brand" aria-label="Black Box overview">
+                  <img class="brand-mark" src="/favicon.svg" width="32" height="32" alt="" />
+                  <span class="brand-word">Black Box</span>
+                </a>
 
                 <nav class="utility-nav" aria-label="Utility">
                   <For each={UTILITY_LINKS}>
                     {(item) => (
-                      <A
+                      <a
                         href={item.href}
-                        activeClass=""
-                        class={utilityLinkClass(item, location.pathname, params.view)}
+                        class="utility-icon-link"
+                        aria-current={
+                          isCurrentLink(item.id, location.pathname, params.view)
+                            ? "page"
+                            : undefined
+                        }
                         aria-label={utilityLinkLabel(item, attentionCount())}
                         title={utilityLinkLabel(item, attentionCount())}
                       >
                         <UtilityIcon kind={item.icon} />
+                        <span class="utility-label">{item.label}</span>
                         <Show when={item.id === "broadcasts" && attentionCount() > 0}>
                           <span class="utility-badge" aria-hidden="true">
                             {attentionCount()}
                           </span>
                         </Show>
-                      </A>
+                      </a>
                     )}
                   </For>
                 </nav>
@@ -154,6 +150,7 @@ export default function App(props: AppProps) {
                       onClick={() => setSourcesOpen((open) => !open)}
                     >
                       <UtilityIcon kind="sources" />
+                      <span class="sources-label">Sources</span>
                     </button>
                     <div
                       id="source-filter-panel"
@@ -206,30 +203,40 @@ export default function App(props: AppProps) {
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+
   const tag = target.tagName;
+
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
 }
 
 function utilityLinkLabel(item: (typeof UTILITY_LINKS)[number], attention: number): string {
-  if (item.id !== "broadcasts" || attention === 0) return item.label;
+  if (item.id !== "broadcasts" || attention === 0) {
+    return item.label;
+  }
+
   return `${item.label}: ${attention} need attention`;
 }
 
-function utilityLinkClass(
-  item: (typeof UTILITY_LINKS)[number],
-  pathname: string,
-  view: string | undefined,
-): string {
-  const active =
-    item.id === "stream"
-      ? pathname === "/stream" || (pathname === "/" && (!view || view === "stream"))
-      : item.id === "browse"
-        ? pathname === "/" && view === "browse"
-        : item.id === "projects"
-          ? pathname === "/projects" || pathname.startsWith("/projects/")
-          : pathname === item.href;
-  return active ? "utility-icon-link active" : "utility-icon-link";
+// Stream and Browse share a pathname. Router pathname matching would announce both as current.
+function isCurrentLink(id: UtilityLinkId, path: string, view?: string): boolean {
+  if (id === "stream") {
+    return path === "/stream" || (path === "/" && (!view || view === "stream"));
+  }
+
+  if (id === "browse") {
+    return (
+      (path === "/" && view === "browse") || path === "/sessions" || path.startsWith("/sessions/")
+    );
+  }
+
+  if (id === "projects") {
+    return path === "/projects" || path.startsWith("/projects/") || path === "/graph";
+  }
+
+  return path === `/${id}`;
 }
 
 type UtilityIconKind =

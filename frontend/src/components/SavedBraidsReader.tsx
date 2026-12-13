@@ -1,3 +1,5 @@
+import { createMediaQuery } from "../lib/media";
+import EmptyState from "./EmptyState";
 import { A } from "@solidjs/router";
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import {
@@ -24,9 +26,8 @@ export default function SavedBraidsReader(props: { selectedId?: string }) {
   const [detailError, setDetailError] = createSignal<string | null>(null);
   const [retryDetail, setRetryDetail] = createSignal(0);
   const [chooserOpen, setChooserOpen] = createSignal(false);
-  const media =
-    typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 760px)") : null;
-  const [narrow, setNarrow] = createSignal(media?.matches ?? false);
+  const narrow = createMediaQuery("(max-width: 760px)");
+
   const showList = () => !narrow() || chooserOpen() || !props.selectedId;
   let listAbort: AbortController | undefined;
   let detailRegion: HTMLDivElement | undefined;
@@ -34,53 +35,75 @@ export default function SavedBraidsReader(props: { selectedId?: string }) {
 
   onMount(() => {
     void loadPage();
-    const resize = () => setNarrow(media?.matches ?? false);
-    media?.addEventListener("change", resize);
-    onCleanup(() => media?.removeEventListener("change", resize));
   });
   onCleanup(() => listAbort?.abort());
 
   async function loadPage() {
-    if (listLoading()) return;
+    if (listLoading()) {
+      return;
+    }
+
     const before = listLoaded() ? (nextBefore() ?? undefined) : undefined;
     const controller = new AbortController();
+
     listAbort = controller;
     setListLoading(true);
     setListError(null);
+
     try {
       const page = await getUnassignedBraids(before, controller.signal);
-      if (controller.signal.aborted) return;
+
+      if (controller.signal.aborted) {
+        return;
+      }
+
       setItems((existing) => {
         const known = new Set(existing.map((item) => item.id));
+
         return [...existing, ...page.items.filter((item) => !known.has(item.id))];
       });
       setNextBefore(page.nextBefore);
       setListLoaded(true);
     } catch (error) {
-      if (!controller.signal.aborted) setListError(message(error, "Unable to load saved braids."));
+      if (!controller.signal.aborted) {
+        setListError(message(error, "Unable to load saved braids."));
+      }
     } finally {
-      if (!controller.signal.aborted) setListLoading(false);
+      if (!controller.signal.aborted) {
+        setListLoading(false);
+      }
     }
   }
 
   createEffect(() => {
     const id = props.selectedId;
+
     retryDetail();
     setDetail(null);
     setDetailError(null);
     setDetailLoading(Boolean(id));
-    if (!id) return;
+
+    if (!id) {
+      return;
+    }
+
     setChooserOpen(false);
     // Move to the selected reader now, never after a delayed request could steal newer focus.
     focusDetail();
     const controller = new AbortController();
+
     onCleanup(() => controller.abort());
     void getSavedMeld(id, controller.signal)
       .then((value) => {
-        if (!controller.signal.aborted) setDetail(value);
+        if (!controller.signal.aborted) {
+          setDetail(value);
+        }
       })
       .catch((error) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted) {
+          return;
+        }
+
         setDetailError(
           error instanceof ApiError && error.status === 404
             ? "This saved artifact could not be loaded (not found)."
@@ -88,7 +111,10 @@ export default function SavedBraidsReader(props: { selectedId?: string }) {
         );
       })
       .finally(() => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted) {
+          return;
+        }
+
         setDetailLoading(false);
       });
   });
@@ -106,15 +132,20 @@ export default function SavedBraidsReader(props: { selectedId?: string }) {
       event.ctrlKey ||
       event.shiftKey ||
       event.altKey
-    )
+    ) {
       return;
+    }
+
     event.preventDefault();
     setChooserOpen(false);
     focusDetail();
   }
 
   function closeChooser(event: KeyboardEvent) {
-    if (event.key !== "Escape" || event.defaultPrevented || !narrow() || !chooserOpen()) return;
+    if (event.key !== "Escape" || event.defaultPrevented || !narrow() || !chooserOpen()) {
+      return;
+    }
+
     event.preventDefault();
     setChooserOpen(false);
     chooserButton?.focus();
@@ -124,9 +155,8 @@ export default function SavedBraidsReader(props: { selectedId?: string }) {
     <section class="saved-braids-page" aria-labelledby="saved-braids-title">
       <header class="saved-braids-header">
         <div>
-          <p class="eyebrow">Saved synthesis · unassigned</p>
           <h1 id="saved-braids-title">Saved braids</h1>
-          <p>Read saved connections across source sessions, without assigning an owning project.</p>
+          <p>Read connections drawn across sessions without an assigned project.</p>
         </div>
         <Show when={narrow() && props.selectedId}>
           <button
@@ -141,97 +171,112 @@ export default function SavedBraidsReader(props: { selectedId?: string }) {
           </button>
         </Show>
       </header>
-      <div class="saved-braids-workspace">
-        <Show when={showList()}>
-          <aside
-            id="saved-braids-list"
-            class="saved-braids-list"
-            aria-label="Saved braid list"
-            onKeyDown={closeChooser}
-          >
-            <p class="eyebrow">{items().length} loaded</p>
-            <Show when={listLoaded() && !items().length}>
-              <p>No saved unassigned braids yet.</p>
-            </Show>
-            <nav aria-label="Saved braids">
-              <For each={items()}>
-                {(item) => (
-                  <a
-                    href={savedBraidHref(item.id)}
-                    noScroll
-                    onClick={(event) => selectCurrentItem(event, item.id)}
-                    aria-current={props.selectedId === item.id ? "page" : undefined}
-                  >
-                    <strong>{item.title}</strong>
-                    <span>
-                      Saved <time dateTime={item.createdAt}>{item.createdAt}</time>
-                    </span>
-                    <small>{item.sessions.length} source sessions</small>
-                  </a>
-                )}
-              </For>
-            </nav>
-            <Show when={listLoading()}>
-              <p role="status">Loading saved braids…</p>
-            </Show>
-            <Show when={listError()}>
-              {(error) => (
-                <div role="alert">
-                  <p>{error()}</p>
-                  <button type="button" class="secondary-action" onClick={() => void loadPage()}>
-                    Retry saved braid list
-                  </button>
-                </div>
-              )}
-            </Show>
-            <Show when={nextBefore() && !listError()}>
-              <button
-                type="button"
-                class="secondary-action"
-                disabled={listLoading()}
-                onClick={() => void loadPage()}
-              >
-                Load more saved braids
-              </button>
-            </Show>
-          </aside>
-        </Show>
-        <div
-          ref={detailRegion}
-          class="saved-braid-detail"
-          tabIndex={-1}
-          aria-label="Saved artifact"
-          aria-busy={detailLoading()}
-        >
-          <Show
-            when={props.selectedId}
-            fallback={<p>Select a saved braid to read its synthesis and source sessions.</p>}
-          >
-            <Show when={!detailLoading()} fallback={<p role="status">Loading saved artifact…</p>}>
-              <Show
-                when={!detailError()}
-                fallback={
-                  <div role="alert">
-                    <h2>Saved artifact unavailable</h2>
-                    <p>{detailError()}</p>
-                    <button
-                      type="button"
-                      class="secondary-action"
-                      onClick={() => setRetryDetail((value) => value + 1)}
+      <Show
+        when={props.selectedId || !listLoaded() || listLoading() || listError() || items().length}
+        fallback={
+          <EmptyState art="braids" title="No saved unassigned braids yet.">
+            <p>
+              A braid connects findings from several sessions. Start by choosing the sessions you
+              want to compare.
+            </p>
+            <a class="secondary-action" href="/">
+              Find sessions in Activity <span aria-hidden="true">↗</span>
+            </a>
+          </EmptyState>
+        }
+      >
+        <div class="saved-braids-workspace">
+          <Show when={showList()}>
+            <aside
+              id="saved-braids-list"
+              class="saved-braids-list"
+              aria-label="Saved braid list"
+              onKeyDown={closeChooser}
+            >
+              <p class="eyebrow">{items().length} loaded</p>
+              <Show when={listLoaded() && !items().length}>
+                <p>No saved unassigned braids yet.</p>
+              </Show>
+              <nav aria-label="Saved braids">
+                <For each={items()}>
+                  {(item) => (
+                    <a
+                      href={savedBraidHref(item.id)}
+                      noScroll
+                      onClick={(event) => selectCurrentItem(event, item.id)}
+                      aria-current={props.selectedId === item.id ? "page" : undefined}
                     >
-                      Retry saved artifact
+                      <strong>{item.title}</strong>
+                      <span>
+                        Saved <time dateTime={item.createdAt}>{item.createdAt}</time>
+                      </span>
+                      <small>{item.sessions.length} source sessions</small>
+                    </a>
+                  )}
+                </For>
+              </nav>
+              <Show when={listLoading()}>
+                <p role="status">Loading saved braids…</p>
+              </Show>
+              <Show when={listError()}>
+                {(error) => (
+                  <div role="alert">
+                    <p>{error()}</p>
+                    <button type="button" class="secondary-action" onClick={() => void loadPage()}>
+                      Retry saved braid list
                     </button>
                   </div>
-                }
-              >
-                <Show when={detail()} keyed>
-                  {(artifact) => <SavedBraidDetail artifact={artifact} />}
+                )}
+              </Show>
+              <Show when={nextBefore() && !listError()}>
+                <button
+                  type="button"
+                  class="secondary-action"
+                  disabled={listLoading()}
+                  onClick={() => void loadPage()}
+                >
+                  Load more saved braids
+                </button>
+              </Show>
+            </aside>
+          </Show>
+          <div
+            ref={detailRegion}
+            class="saved-braid-detail"
+            tabIndex={-1}
+            aria-label="Saved artifact"
+            aria-busy={detailLoading()}
+          >
+            <Show
+              when={props.selectedId}
+              fallback={<p>Select a saved braid to read its synthesis and source sessions.</p>}
+            >
+              <Show when={!detailLoading()} fallback={<p role="status">Loading saved artifact…</p>}>
+                <Show
+                  when={!detailError()}
+                  fallback={
+                    <div role="alert">
+                      <h2>Saved artifact unavailable</h2>
+                      <p>{detailError()}</p>
+                      <button
+                        type="button"
+                        class="secondary-action"
+                        onClick={() => setRetryDetail((value) => value + 1)}
+                      >
+                        Retry saved artifact
+                      </button>
+                    </div>
+                  }
+                >
+                  <Show when={detail()} keyed>
+                    {(artifact) => <SavedBraidDetail artifact={artifact} />}
+                  </Show>
                 </Show>
               </Show>
             </Show>
-          </Show>
+          </div>
         </div>
-      </div>
+      </Show>
     </section>
   );
 }
@@ -239,6 +284,7 @@ export default function SavedBraidsReader(props: { selectedId?: string }) {
 function SavedBraidDetail(props: { artifact: ProjectSavedMeld }) {
   const unassigned = () =>
     props.artifact.projectKey === null && props.artifact.canonicalKey === null;
+
   return (
     <Show
       when={unassigned()}
@@ -324,41 +370,63 @@ function SavedBraidDetail(props: { artifact: ProjectSavedMeld }) {
 }
 
 const METADATA_LIMIT = 24_000;
+
 function MetadataPreview(props: { artifactId: string; metadata: Record<string, unknown> }) {
   const raw = createMemo(() => JSON.stringify(props.metadata, null, 2));
   const preview = createMemo(() => {
     const value = raw();
     let end = Math.min(value.length, METADATA_LIMIT);
-    if (end < value.length && /[\uD800-\uDBFF]/.test(value[end - 1])) end--;
+
+    if (end < value.length && /[\uD800-\uDBFF]/.test(value[end - 1])) {
+      end--;
+    }
+
     return value.slice(0, end);
   });
   const [downloading, setDownloading] = createSignal(false);
   const [downloadError, setDownloadError] = createSignal<string | null>(null);
   let downloadAbort: AbortController | undefined;
+
   onCleanup(() => downloadAbort?.abort());
+
   async function downloadArtifact() {
-    if (downloading()) return;
+    if (downloading()) {
+      return;
+    }
+
     const controller = new AbortController();
+
     downloadAbort = controller;
     setDownloading(true);
     setDownloadError(null);
+
     try {
       const text = await getSavedMeldJson(props.artifactId, controller.signal);
-      if (controller.signal.aborted) return;
+
+      if (controller.signal.aborted) {
+        return;
+      }
+
       const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
       const link = document.createElement("a");
+
       link.href = url;
       link.download = "saved-artifact.json";
       link.click();
       const revoke = URL.revokeObjectURL.bind(URL);
+
       setTimeout(() => revoke(url), 0);
     } catch (error) {
-      if (!controller.signal.aborted)
+      if (!controller.signal.aborted) {
         setDownloadError(message(error, "Unable to download saved artifact."));
+      }
     } finally {
-      if (!controller.signal.aborted) setDownloading(false);
+      if (!controller.signal.aborted) {
+        setDownloading(false);
+      }
     }
   }
+
   return (
     <div>
       <Show when={preview().length < raw().length}>

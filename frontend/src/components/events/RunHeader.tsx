@@ -1,7 +1,8 @@
 import { A } from "@solidjs/router";
 import { type JSX } from "solid-js";
-import { durationLabel, timeAgo, truncatePath } from "../../lib/format";
+import { durationLabel, sourceColor, timeAgo, truncatePath } from "../../lib/format";
 import type { RunSegment } from "../../lib/streamGroups";
+import ActivityGlyph, { sourceGlyph } from "../ActivityGlyph";
 import SourceDot from "../SourceDot";
 
 type RunHeaderProps = {
@@ -23,13 +24,18 @@ export default function RunHeader(props: RunHeaderProps) {
   return (
     <article
       aria-label={`Session ${title()}`}
+      style={{ "--run-source": sourceColor(run().source) }}
       classList={{
         "stream-run-head": true,
         "stream-run-head--sticky": props.sticky,
         "stream-run-head--compact": !props.sticky,
       }}
     >
-      <SourceDot source={run().source} />
+      <SourceDot
+        source={run().source}
+        label
+        glyph={<ActivityGlyph name={sourceGlyph(run().source)} />}
+      />
       <span class="stream-run-title" title={title()}>
         {title()}
       </span>
@@ -41,8 +47,8 @@ export default function RunHeader(props: RunHeaderProps) {
       </span>
       <span class="stream-run-span">{runSpan(run())}</span>
       {props.actions}
-      <A href={props.sessionHref} class="stream-session-link">
-        View session <span aria-hidden="true">→</span>
+      <A href={props.sessionHref} class="stream-session-link" title="View session">
+        <span>View session</span> <span aria-hidden="true">→</span>
       </A>
     </article>
   );
@@ -53,6 +59,10 @@ export default function RunHeader(props: RunHeaderProps) {
 function runSpan(run: RunSegment): string {
   const recency = timeAgo(run.newestAt);
   const spanMs = Date.parse(run.newestAt) - Date.parse(run.oldestAt);
-  if (!Number.isFinite(spanMs) || spanMs < 1000) return recency;
+
+  if (!Number.isFinite(spanMs) || spanMs < 1000) {
+    return recency;
+  }
+
   return `${recency} · over ${durationLabel(spanMs)}`;
 }

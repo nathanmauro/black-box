@@ -11,6 +11,7 @@ test("activity workspace is stream-first with browse one tab away", async ({ pag
   await expect(page.getByRole("heading", { name: "Activity" })).toBeVisible();
 
   const modes = page.getByRole("tablist", { name: "Activity mode" });
+
   await expect(modes.getByRole("tab", { name: "Stream" })).toHaveAttribute("aria-selected", "true");
   await expect(modes.getByRole("tab", { name: "Find" })).toHaveCount(0);
   await expect(modes.getByRole("tab", { name: "Ask" })).toBeVisible();
@@ -30,6 +31,7 @@ test("Activity project picker scopes the current session rail and reader", async
     .getByRole("listbox", { name: "Project results" })
     .getByRole("option")
     .filter({ hasText: "/tmp/black-box-e2e" });
+
   await expect(projectOption).toBeVisible();
   await projectOption.click();
 
@@ -73,6 +75,7 @@ test("stream facet suggestions close after selection and dismissal", async ({ pa
 
   await page.getByRole("button", { name: "Filter", exact: true }).click();
   const activeFacet = page.locator(".facet-chip--active");
+
   await expect(activeFacet).toContainText("Decision");
   await expect(page.getByRole("listbox")).toHaveCount(0);
 
@@ -96,6 +99,7 @@ test("session detail renders a structured decision card", async ({ page }) => {
     .locator(".stream-row")
     .filter({ hasText: "Use SolidJS + Vite for the UI rewrite" })
     .first();
+
   await row.click();
   await page
     .locator(".stream-row-expanded")
@@ -115,6 +119,7 @@ test("command palette jumps to a session", async ({ page }) => {
   await page.goto("/");
   await page.keyboard.press("Meta+k");
   const input = page.getByPlaceholder("Jump to session or filter Stream...");
+
   await expect(input).toBeVisible();
   await input.fill("Frontend build");
   await page.keyboard.press("Enter");
@@ -138,6 +143,7 @@ test("live feed receives a newly ingested event over SSE", async ({ page, reques
       metadata: { title: marker },
     },
   });
+
   expect(res.ok()).toBeTruthy();
   await expect(page.locator(".stream-row").filter({ hasText: marker })).toBeVisible({
     timeout: 10_000,
@@ -162,9 +168,11 @@ test("graph shows the seeded recall constellation", async ({ page, request }) =>
       },
     },
   });
+
   expect(seeded.ok()).toBeTruthy();
   await page.route("**/api/recall?**", async (route) => {
     const url = new URL(route.request().url());
+
     url.searchParams.set("scope", marker);
     await route.continue({ url: url.toString() });
   });
@@ -174,12 +182,19 @@ test("graph shows the seeded recall constellation", async ({ page, request }) =>
   await expect(page.locator(".graph-node--leaf").first()).toBeVisible();
   await expect(page.locator(".graph-label--leaf").filter({ hasText: marker })).toBeVisible();
   await page.screenshot({ path: `${SHOT_DIR}/graph.png`, fullPage: true });
+  const capture = await seeded.json();
+
+  await page.locator(".graph-label--leaf").filter({ hasText: marker }).click();
+  await expect(page.locator(`#event-${capture.eventId}`)).toHaveClass(/event-flow-row--target/);
 });
 
 test("projects opens the catalog-backed project workspace", async ({ page }) => {
   const browserErrors: string[] = [];
+
   page.on("console", (message) => {
-    if (message.type() === "error") browserErrors.push(message.text());
+    if (message.type() === "error") {
+      browserErrors.push(message.text());
+    }
   });
   page.on("pageerror", (error) => browserErrors.push(error.message));
   await page.goto("/projects");
@@ -188,10 +203,12 @@ test("projects opens the catalog-backed project workspace", async ({ page }) => 
   const fixtureProject = page
     .locator(".project-catalog-row")
     .filter({ hasText: "/tmp/black-box-e2e" });
+
   await expect(fixtureProject).toBeVisible();
   await fixtureProject.click();
   await expect(page.getByRole("heading", { name: "black-box-e2e", exact: true })).toBeVisible();
   const storylineToggle = page.getByRole("group", { name: "Project storyline view" });
+
   await expect(storylineToggle.getByRole("button", { name: "Trajectory" })).toHaveAttribute(
     "aria-pressed",
     "true",
@@ -237,6 +254,7 @@ test("recall query links the owning session and exact event", async ({ page, req
   const decisionCard = page
     .getByRole("article")
     .filter({ hasText: "Use SolidJS + Vite for the UI rewrite" });
+
   await expect(decisionCard).toBeVisible();
   await expect(
     decisionCard.getByText("Matches agent-observatory; stays self-contained in the jar at runtime"),
@@ -251,6 +269,7 @@ test("recall query links the owning session and exact event", async ({ page, req
       kinds: "decision,handoff",
     },
   });
+
   expect(recalled.ok()).toBeTruthy();
   const result = (await recalled.json()) as {
     items: Array<{ eventId: string; sessionId: string; headline?: string | null }>;
@@ -258,6 +277,7 @@ test("recall query links the owning session and exact event", async ({ page, req
   const decision = result.items.find(
     (item) => item.headline === "Use SolidJS + Vite for the UI rewrite",
   );
+
   expect(decision).toBeDefined();
 
   await decisionCard

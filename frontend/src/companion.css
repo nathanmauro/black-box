@@ -265,6 +265,15 @@ body:has(.companion--embedded) {
   padding: 16px 12px;
   color: var(--text-dim, #a0a0a0);
 }
+.companion-empty svg {
+  display: block;
+  width: min(100%, 184px);
+  margin: 0 auto 6px;
+}
+.companion-empty:has(svg) {
+  text-align: center;
+  overflow: auto;
+}
 .companion-footer {
   padding: 6px 10px;
   border-top: 1px solid var(--border, #2a2a2a);

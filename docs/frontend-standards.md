@@ -26,15 +26,15 @@ Formatting is idempotent: a second `npm run format` after the first reports no c
 
 ## Tools and versions
 
-| Tool | Version | Role |
-| --- | --- | --- |
-| eslint | 10.11.0 | rule engine, flat config (`frontend/eslint.config.js`) |
-| @eslint/js | 10.0.1 | `js.configs.recommended` |
-| typescript-eslint | 8.70.1 | TypeScript parser and `recommended` rules (syntax-only, no type information) |
-| eslint-plugin-solid | 0.18.0 | SolidJS correctness rules via `configs.typescript` (flat preset) |
-| eslint-config-prettier | 10.1.8 | turns off every stylistic rule that would fight Prettier |
-| prettier | 3.9.9 | formatter for TS/TSX/JS/CSS/JSON/HTML |
-| globals | 17.12.0 | browser, Node, and Vitest global names |
+| Tool                   | Version | Role                                                                         |
+| ---------------------- | ------- | ---------------------------------------------------------------------------- |
+| eslint                 | 10.11.0 | rule engine, flat config (`frontend/eslint.config.js`)                       |
+| @eslint/js             | 10.0.1  | `js.configs.recommended`                                                     |
+| typescript-eslint      | 8.70.1  | TypeScript parser and `recommended` rules (syntax-only, no type information) |
+| eslint-plugin-solid    | 0.18.0  | SolidJS correctness rules via `configs.typescript` (flat preset)             |
+| eslint-config-prettier | 10.1.8  | turns off every stylistic rule that would fight Prettier                     |
+| prettier               | 3.9.9   | formatter for TS/TSX/JS/CSS/JSON/HTML                                        |
+| globals                | 17.12.0 | browser, Node, and Vitest global names                                       |
 
 Versions are pinned exactly in `frontend/package.json`. typescript-eslint 8.70 declares support for
 TypeScript `>=4.8.4 <6.1.0`, which covers the project's TypeScript 6.0; eslint-plugin-solid 0.18
@@ -161,15 +161,51 @@ temporary databases, environment files or the checkout. Workflow token permissio
 An Ubuntu Actions run of the full suite is required before accepting a change to this gate;
 local macOS success alone does not establish Linux compatibility.
 
+## Visual assets and layout
+
+The app serves IBM Plex Sans and IBM Plex Mono from `frontend/public/fonts/`. The Latin variable
+Sans file comes from `@fontsource-variable/ibm-plex-sans@5.3.1` with its [SIL Open Font License](../frontend/public/fonts/OFL.txt).
+Use the source colors in `src/theme.css` for both dots and graphs. Session headers name the
+source, and event badges name the record kind so color is a secondary cue.
+
+The [artwork and screenshot guide](showcase.md) describes how to regenerate the install icons,
+cover and README examples. The renderer runs separately from the app build.
+
+The empty views share `EmptyState` and the six illustrations in `frontend/public/instruments.svg`.
+Each symbol uses the same recorder base. The art is decorative. The heading names the state and
+the text or control explains a useful next step. Keep loading, errors, filtered results and an
+empty history distinct. Only request the sprite when a view needs an illustration.
+
+## Project graphs
+
+Open Graph from Projects. It reads up to 30 days of decisions, handoffs and observations from
+Recall and respects the source filter. Unscoped records group by source. Matching last directory
+names do not merge repositories. Each record links to the exact session and event in Browse.
+Desktop reserves one row per record and balances whole projects between the two sides. At
+1,040px or below the same links form a vertical tree. The graph tests check geometry across the
+breakpoint, kind selection, empty results, retry and navigation to a captured event.
+
+The separate Trajectory view shows a single project's history, rejected alternatives and possible
+next steps. At 620px or below it starts with the current state and puts its branches underneath.
+Selecting a node moves focus to its detail panel. Resizing preserves the selected node. The full
+catalog remains available under Browse catalog up to 880px, alongside the project picker.
+
 ## Responsive utility header
 
-At widths up to 700px, the utility header places navigation and display controls on separate rows.
+Navigation shows destination names above 368px. At narrower widths the icons retain their
+accessible names. Stream and Browse share a route, so the current tab also depends on the
+selected view. At widths up to 700px, the utility header places navigation and display controls on separate rows.
 Browse at compact landscape sizes uses the single-row exception described below.
 All destinations, source filters, My turns, connection status, and the command palette remain
 available; navigation must not shrink underneath adjacent controls. Keep the header height variable
 in sync so sticky panels and viewport-sized pages clear both rows. The source panel stays inside
 the viewport. `tests/e2e/mobile-header.spec.ts` verifies non-overlapping controls, viewport bounds,
 keyboard navigation, source-menu access, My turns, and command access at 320, 390, 768, and 1440px.
+
+At the same widths, `tests/e2e/workspace-layout.spec.ts` opens the project picker in Activity,
+Projects, and Recall. It checks the visible search field and matching option inside each pane
+and verifies focus restoration on Escape. Recall places its briefing beside the source records
+on wide screens and stacks them on small screens.
 
 ## Browse payload disclosure
 
@@ -210,7 +246,6 @@ an explicit Show all/Show less control linked to the text. One-line session and 
 at most 160 characters plus an ellipsis. Filtering and title deduplication still use the full
 original turn, and opening the header restores that original exactly. CSS may tighten a bounded
 header preview visually, but must not leave the entire original behind the collapsed control.
-
 
 ## Replacement session scope
 
@@ -268,6 +303,20 @@ The [picker journey](../frontend/tests/e2e/human-session-pickers.spec.ts) exerci
 capture, global/project selection, off/on/reload, palette picks, source filtering and exact evidence.
 See the [verification plan](superpowers/plans/2026-10-03-human-only-session-pickers.md).
 
+## Desktop event navigation
+
+Above 880px, the Activity header indexes the events already loaded into Stream or shown in
+Browse. Each mark corresponds to an event in reading order. Spacing is ordinal. Color and
+height distinguish kinds. Hover to preview and click to focus the event. From the keyboard,
+focus the strip, move with Left, Right, Home or End, and press Enter to jump. Escape closes
+the preview. In Stream, a jump opens the containing fold. In Browse, changing the search or
+memory toggle updates the strip. Cards retain their per-project controls.
+
+The strip uses the existing fetches. Its count can differ from the total match count in Stream
+and the session's recorded count in Browse. The packaged `desktop-activity.spec.ts` test
+checks jumps through interleaved runs, folded tools and hidden memory events. It also checks
+how many whole rows fit at 1280 × 800.
+
 ## Stream controls and empty states
 
 Views and Options are mutually exclusive disclosures. Escape closes the active panel and returns
@@ -276,7 +325,10 @@ also closes on Escape or an outside press. Interacting inside a panel keeps it o
 suggestions are visible, the first Escape dismisses only those suggestions and keeps query focus;
 a subsequent Escape closes an open Views, Options or Sources panel.
 
-Narrow Stream layouts wrap the query controls and session actions so they remain reachable.
+Narrow Stream layouts give the query and Filter a full row, with Cards, Views and Options below.
+Within a run up to 610px wide, the filter, copy and session links use icons with accessible names.
+The event kind and time move above each decision, handoff and observation so the headline gets
+the full row. This layout also works in individual project cards on desktop.
 Command-palette event labels retain a bounded single-line excerpt; My turns continues to use the
 cleaned human text, and selection still opens the exact original event.
 

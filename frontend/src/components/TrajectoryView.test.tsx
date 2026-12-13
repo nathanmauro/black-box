@@ -23,6 +23,10 @@ describe("TrajectoryView", () => {
     expect(ghost).toHaveAttribute("data-node-kind", "future-ghost");
     expect(ghost).toHaveClass("traj-node--future-ghost");
     expect(ghost).toHaveClass("traj-node--selected");
+    expect(ghost).toHaveAttribute("aria-pressed", "true");
+    expect(head).toHaveAttribute("aria-pressed", "false");
+    expect(ghost.querySelector(".traj-label")).toHaveTextContent("Speculative branch");
+    expect(Number(ghost.querySelector(".traj-label")?.getAttribute("x"))).toBeGreaterThan(11);
 
     fireEvent.click(head);
     expect(onSelect).toHaveBeenLastCalledWith(

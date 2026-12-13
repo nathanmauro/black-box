@@ -1,3 +1,4 @@
+import EmptyState from "../components/EmptyState";
 import { A, useSearchParams } from "@solidjs/router";
 import { humanOnly } from "../lib/humanOnly";
 import {
@@ -84,20 +85,38 @@ export default function SearchPage(props: SearchPageProps = {}) {
       ? appendProjectGroupScope(visibleSubmitted(), primaryProjectScope(props.project).canonicalKey)
       : submitted(),
   );
+
   createEffect(() => setDraft(visibleSubmitted()));
   createEffect(() => {
     const visible = visibleSubmitted();
+
     if (props.project && visible !== submitted()) {
       // Replace, never push: Back would land on the unnormalized URL and come straight forward.
       setParams({ q: visible || undefined }, { replace: true });
     }
   });
   createEffect(() => {
-    if (props.mode) setInternalMode(props.mode);
+    if (props.mode) {
+      setInternalMode(props.mode);
+    }
   });
   const mode = () => props.mode ?? internalMode();
   const setMode = (next: SearchMode) => setInternalMode(next);
   const showModeTabs = () => props.showModeTabs !== false;
+
+  function recallHref() {
+    const query = new URLSearchParams();
+
+    if (props.project) {
+      query.set("project", props.project.projectKey);
+    }
+
+    if (draft().trim()) {
+      query.set("query", draft().trim());
+    }
+
+    return query.size ? "/recall?" + query : "/recall";
+  }
 
   const searchRequest = createMemo(() => ({
     submitted: visibleSubmitted(),
@@ -120,6 +139,7 @@ export default function SearchPage(props: SearchPageProps = {}) {
   const [askReady] = createResource(async () => {
     try {
       const status = await askStatus();
+
       return Boolean(status.chat?.available || status.elasticsearch?.available);
     } catch {
       return false;
@@ -131,10 +151,12 @@ export default function SearchPage(props: SearchPageProps = {}) {
   function run(next: string) {
     setParams({ q: next.trim() || undefined });
   }
+
   function submit(event: SubmitEvent) {
     event.preventDefault();
     run(draft().trim());
   }
+
   function applyFacet(
     key: FacetField["key"],
     value: string | null,
@@ -142,6 +164,7 @@ export default function SearchPage(props: SearchPageProps = {}) {
   ) {
     run(setFacet(visibleSubmitted(), key, value, mode));
   }
+
   function removeFacetChip(key: FacetKey, value: string, mode: FacetMode = "include") {
     run(removeFacetValue(visibleSubmitted(), key, value, mode));
   }
@@ -151,6 +174,7 @@ export default function SearchPage(props: SearchPageProps = {}) {
   const local = () => (response.error ? [] : (response()?.local ?? []));
   const filtered = createMemo(() => {
     const hasKindFacet = Boolean(parsed().facets.kind?.length);
+
     return local().filter(
       (event) => !(meaningfulOnly() && !hasKindFacet && event.eventType === "PostToolUse"),
     );
@@ -164,12 +188,20 @@ export default function SearchPage(props: SearchPageProps = {}) {
     const tokens = draft().split(/\s+/);
     const last = tokens[tokens.length - 1] ?? "";
     const sep = last.indexOf(":");
-    if (sep <= 0) return null;
+
+    if (sep <= 0) {
+      return null;
+    }
+
     const raw = last.slice(0, sep).toLowerCase();
     const field = FACET_FIELDS.find(
       (f) => f.key === raw || (raw === "agent" && f.key === "source"),
     );
-    if (!field) return null;
+
+    if (!field) {
+      return null;
+    }
+
     return { key: field.key, prefix: last.slice(sep + 1) };
   });
   const [suggestions] = createResource(editing, async (edit) =>
@@ -190,8 +222,13 @@ export default function SearchPage(props: SearchPageProps = {}) {
 
   function pickSuggestion(value: string) {
     const edit = editing();
-    if (!edit) return;
+
+    if (!edit) {
+      return;
+    }
+
     const tokens = draft().split(/\s+/);
+
     tokens[tokens.length - 1] = `${edit.key}:${/\s/.test(value) ? `"${value}"` : value}`;
     setDraft(tokens.join(" ") + " ");
     dismissSuggestions();
@@ -237,11 +274,21 @@ export default function SearchPage(props: SearchPageProps = {}) {
             <Show
               when={askReady()}
               fallback={
-                <p class="empty-state">
-                  {askReady.loading
-                    ? "Checking Ask dependencies..."
-                    : "Ask is unavailable on this server."}
-                </p>
+                <Show
+                  when={!askReady.loading}
+                  fallback={<p class="empty-state">Checking Ask dependencies...</p>}
+                >
+                  <EmptyState art="lens" title="Ask is unavailable on this server.">
+                    <p>
+                      You can still search decisions, handoffs and observations directly in Recall.
+                    </p>
+                    <Show when={!props.projectScopePending}>
+                      <a class="secondary-action" href={recallHref()}>
+                        Open Recall <span aria-hidden="true">↗</span>
+                      </a>
+                    </Show>
+                  </EmptyState>
+                </Show>
               }
             >
               <AskPanel project={props.project} />
@@ -357,10 +404,19 @@ export default function SearchPage(props: SearchPageProps = {}) {
           <Show
             when={visibleSubmitted().trim()}
             fallback={
-              <p class="empty-state">
-                Search the recorded memory — try <code>source:codex kind:Decision</code> or a
-                phrase.
-              </p>
+              <EmptyState art="lens" title="Search the recorded memory">
+                <p>Enter a phrase or narrow your search by source and kind.</p>
+                <button
+                  class="secondary-action"
+                  type="button"
+                  onClick={() => {
+                    setDraft("source:codex kind:Decision");
+                    inputRef?.focus();
+                  }}
+                >
+                  Try a sample query
+                </button>
+              </EmptyState>
             }
           >
             <Show when={!response.loading} fallback={<p class="empty-state">Searching…</p>}>
@@ -418,9 +474,16 @@ export default function SearchPage(props: SearchPageProps = {}) {
                 </Show>
 
                 <Show when={!filtered().length}>
-                  <p class="empty-state">
-                    No results. Remove a facet or turn off “meaningful events only”.
-                  </p>
+                  <EmptyState art="lens" title="No results">
+                    <p>Remove a facet or try a broader phrase.</p>
+                    <button
+                      class="secondary-action"
+                      type="button"
+                      onClick={() => inputRef?.select()}
+                    >
+                      Edit search
+                    </button>
+                  </EmptyState>
                 </Show>
               </Show>
             </Show>
@@ -458,7 +521,10 @@ function ResultRow(props: {
   onSelectSession?: (id: string, eventId?: string) => void;
 }) {
   function select(event: MouseEvent) {
-    if (!props.onSelectSession) return;
+    if (!props.onSelectSession) {
+      return;
+    }
+
     event.preventDefault();
     props.onSelectSession(props.event.sessionId, props.event.id);
   }
@@ -490,6 +556,7 @@ function AskPanel(props: { project?: ProjectSummary | null } = {}) {
   const [question, setQuestion] = createSignal(params.q ?? "");
   const [asked, setAsked] = createSignal("");
   const [answer] = createResource(asked, async (q) => (q.trim() ? ask(q) : null));
+
   return (
     <form
       class="ask-form"

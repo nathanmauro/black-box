@@ -1,13 +1,13 @@
 {
   "id": "/",
   "name": "Black Box",
-  "short_name": "BLACKBOX",
-  "description": "Black Box is a local flight recorder for AI coding agents.",
+  "short_name": "Black Box",
+  "description": "Record decisions and handoffs locally and recall them across coding sessions.",
   "start_url": "/?layout=cards",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#101113",
-  "theme_color": "#101113",
+  "background_color": "#0e141c",
+  "theme_color": "#0e141c",
   "icons": [
     {
       "src": "/favicon.svg",

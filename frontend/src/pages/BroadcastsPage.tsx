@@ -1,3 +1,4 @@
+import EmptyState from "../components/EmptyState";
 import { useSearchParams } from "@solidjs/router";
 import { createMemo, For, Show } from "solid-js";
 import BroadcastList from "../components/BroadcastList";
@@ -20,6 +21,7 @@ export default function BroadcastsPage() {
   const staleOnly = () => params.stale === "1";
   const includeCleared = () => params.cleared === "1";
 
+  const filtered = () => kind() || staleOnly() || includeCleared();
   const list = createLiveBroadcasts(() => ({
     kind: kind(),
     staleOnly: staleOnly(),
@@ -34,13 +36,8 @@ export default function BroadcastsPage() {
     <section class="page ideas-page broadcasts-page">
       <header class="ideas-hero">
         <div>
-          <p class="eyebrow">live project state</p>
           <h1>Broadcasts</h1>
-          <p>
-            What every session in a project should know right now: hazards, invariants, and
-            unfinished tentacles. Agents set these with setBroadcast and clear them when the
-            condition ends.
-          </p>
+          <p>Hazards, standing rules and unfinished work shared across sessions.</p>
         </div>
       </header>
 
@@ -59,6 +56,8 @@ export default function BroadcastsPage() {
               </button>
             )}
           </For>
+        </div>
+        <div class="ideas-chip-row" role="group" aria-label="Show">
           <span class="ideas-chip-label">show</span>
           <button
             type="button"
@@ -89,13 +88,37 @@ export default function BroadcastsPage() {
         when={groups().length}
         fallback={
           <Show when={!list.loading && !list.error}>
-            <div class="ideas-empty">
-              <h2>No broadcasts match</h2>
-              <p>
-                Nothing is live for these filters. Agents publish with setBroadcast; new ones appear
-                here as they are set.
-              </p>
-            </div>
+            <Show
+              when={filtered()}
+              fallback={
+                <EmptyState art="signal" title="No active broadcasts">
+                  <p>
+                    Use setBroadcast to flag something every agent on a project should know. Clear
+                    it when the condition ends.
+                  </p>
+                  <button
+                    type="button"
+                    class="secondary-action"
+                    onClick={() => setParams({ cleared: "1" })}
+                  >
+                    View cleared broadcasts
+                  </button>
+                </EmptyState>
+              }
+            >
+              <EmptyState art="signal" title="No broadcasts match">
+                <p>Try another kind or return to all active broadcasts.</p>
+                <button
+                  class="secondary-action"
+                  type="button"
+                  onClick={() =>
+                    setParams({ kind: undefined, stale: undefined, cleared: undefined })
+                  }
+                >
+                  Show active broadcasts
+                </button>
+              </EmptyState>
+            </Show>
           </Show>
         }
       >
