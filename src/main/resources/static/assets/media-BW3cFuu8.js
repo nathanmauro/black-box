@@ -1,1 +1,0 @@
-import{Et as e,Nt as t}from"./format-bqIXNTpi.js";function n(n){let r=window.matchMedia?.(n),[i,a]=e(r?.matches??!1),o=e=>a(e.matches);return r?.addEventListener(`change`,o),t(()=>r?.removeEventListener(`change`,o)),i}export{n as t};

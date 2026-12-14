@@ -2,6 +2,7 @@ package dev.nathan.sbaagentic.platform;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.nathan.sbaagentic.platform.internal.adapter.in.cli.ClientOnboardingPlanner;
+import dev.nathan.sbaagentic.recording.ToolOutputMaintenance;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Arrays;
@@ -37,6 +38,10 @@ public final class CliCommands {
                     "init",
                     "init [--dry-run | --apply] [--url=http://127.0.0.1:8766] [--home=<dir>] [--repo-root=<dir>]",
                     "Print MCP commands and preview hooks and the project skill. --apply writes available local targets."),
+            new Command(
+                    ToolOutputMaintenance.COMMAND,
+                    ToolOutputMaintenance.USAGE,
+                    "Offline maintenance over a verified snapshot copy, never the live database: a dry run by default; --apply builds a new database with old tool output trimmed to previews that reload from transcripts, then verifies it. --install-dirty-log and --cutover are the guarded steps that swap it in, each refusing to run without its explicit flags."),
             new Command(
                     "export-adr",
                     "export-adr [--project=<path>] [--output=<dir>] [--within-hours=8760] [--include-superseded] [--apply]",

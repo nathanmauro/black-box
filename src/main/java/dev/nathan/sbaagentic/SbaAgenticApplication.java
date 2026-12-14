@@ -1,6 +1,7 @@
 package dev.nathan.sbaagentic;
 
 import dev.nathan.sbaagentic.platform.CliCommands;
+import dev.nathan.sbaagentic.recording.ToolOutputMaintenance;
 import java.time.Clock;
 import java.util.Map;
 import org.springframework.boot.SpringApplication;
@@ -22,6 +23,15 @@ public class SbaAgenticApplication {
         String help = CliCommands.helpFor(args);
         if (help != null) {
             System.out.print(help);
+
+            return;
+        }
+        if (args.length > 0 && ToolOutputMaintenance.COMMAND.equals(args[0])) {
+            // Offline maintenance: never starts the application or opens the configured database.
+            int exit = ToolOutputMaintenance.run(args, System.out, System.err);
+            if (exit != 0) {
+                System.exit(exit);
+            }
 
             return;
         }

@@ -4,6 +4,27 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Old tool output can be trimmed to a preview that reloads from the agent's own transcript.
+  Strings over 2,048 characters in tool events older than 14 days keep their first 1,536 and
+  last 512 characters, but only when a transcript record for the same tool call proves them
+  (verbatim, or for a value the capture bridge already clipped, its kept start and end) and the
+  trimmed row restores to the original byte for byte; `rawHook` copies of the stored input and
+  output are dropped losslessly. Trim state lives in a new `event_payload_trims` table, and
+  intent events and prompts are never trimmed. On a 100,000-event slice of the recorder the
+  rebuild shrank the database from 2.58 GB to 1.37 GB and restored 1,000 of 1,000 sampled rows
+  exactly.
+  `GET /api/events/{id}/tool-output` (loopback only, `Cache-Control: no-store`) returns the
+  verified original, and the web app shows **Load full output** on trimmed events. Restored text
+  is not redacted. The going-forward job is off by default
+  (`sba.retention.tool-output.enabled`, `min-age` 14 days); see `docs/operations.md`. Enabling it
+  requires keeping the agent transcripts: Claude Code deletes them after `cleanupPeriodDays` (30
+  by default), after which trimmed output cannot be reloaded, and the recorder warns at startup
+  when that period is under 365 days. Words in a clipped middle no longer match full-text search.
+  Codex rollouts moved to `archived_sessions` still reload.
+- `java -jar … rebuild-trimmed` rebuilds a snapshot copy offline with the same trimming, a fresh
+  full-text index, `VACUUM INTO`, `ANALYZE` and a verification report against the snapshot. It
+  is a dry run unless `--apply`; `--install-dirty-log` and `--cutover` are the separate, guarded
+  steps that swap a rebuild in for the live database.
 - Stream text filters, search and `searchContext` no longer read every matching row to sort it.
   Free text walks the time index and probes the full-text match set, so a common term on a 20 GB
   ledger answers in 0.2 s instead of 12.7 s. Search on SQLite now uses the full-text index too,

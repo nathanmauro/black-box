@@ -1,0 +1,112 @@
+package dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+
+/** Plain JDBC helpers for the offline maintenance commands, which run without Spring. */
+final class SqliteFiles {
+
+    private SqliteFiles() {}
+
+    /** A snapshot opened with no locks at all: valid only for a file nothing writes to. */
+    static Connection openImmutable(Path file) throws SQLException {
+        return DriverManager.getConnection("jdbc:sqlite:file:" + file.toAbsolutePath() + "?mode=ro&immutable=1");
+    }
+
+    static Connection openWritable(Path file) throws SQLException {
+        Connection connection = DriverManager.getConnection("jdbc:sqlite:" + file.toAbsolutePath());
+        try (Statement setup = connection.createStatement()) {
+            setup.execute("PRAGMA busy_timeout = 5000");
+        }
+
+        return connection;
+    }
+
+    /** An APFS clone when the volume supports it ({@code cp -c}), else a byte copy. */
+    static void cloneFile(Path source, Path target) throws IOException {
+        Files.createDirectories(target.toAbsolutePath().getParent());
+        try {
+            Process clone = new ProcessBuilder("cp", "-c", source.toString(), target.toString())
+                    .redirectErrorStream(true)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .start();
+            if (clone.waitFor(10, TimeUnit.MINUTES) && clone.exitValue() == 0 && Files.exists(target)) {
+                return;
+            }
+            clone.destroy();
+        } catch (IOException noCp) {
+            // Fall through to a plain copy.
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted while cloning " + source, interrupted);
+        }
+        Files.deleteIfExists(target);
+        Files.copy(source, target);
+    }
+
+    static long longValue(Connection connection, String sql, Object... parameters) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            bind(statement, parameters);
+            try (ResultSet rows = statement.executeQuery()) {
+                return rows.next() ? rows.getLong(1) : 0;
+            }
+        }
+    }
+
+    static String stringValue(Connection connection, String sql, Object... parameters) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            bind(statement, parameters);
+            try (ResultSet rows = statement.executeQuery()) {
+                return rows.next() ? rows.getString(1) : null;
+            }
+        }
+    }
+
+    static List<String> strings(Connection connection, String sql, Object... parameters) throws SQLException {
+        List<String> values = new ArrayList<>();
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            bind(statement, parameters);
+            try (ResultSet rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    values.add(rows.getString(1));
+                }
+            }
+        }
+
+        return values;
+    }
+
+    static void execute(Connection connection, String sql) throws SQLException {
+        try (Statement statement = connection.createStatement()) {
+            statement.execute(sql);
+        }
+    }
+
+    static boolean tableExists(Connection connection, String schema, String table) throws SQLException {
+        return longValue(
+                        connection,
+                        "SELECT count(*) FROM " + schema + ".sqlite_master WHERE type = 'table' AND name = ?",
+                        table)
+                > 0;
+    }
+
+    static String quote(String identifier) {
+        return "\"" + identifier.replace("\"", "\"\"") + "\"";
+    }
+
+    private static void bind(PreparedStatement statement, Object... parameters) throws SQLException {
+        for (int index = 0; index < parameters.length; index++) {
+            statement.setObject(index + 1, parameters[index]);
+        }
+    }
+}

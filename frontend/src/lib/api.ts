@@ -679,6 +679,31 @@ export async function getCommandArchive(
   return response.blob();
 }
 
+/** A trimmed event's original columns, re-read from its transcript and verified by SHA-256. */
+export type ToolOutputResponse = {
+  eventId: string;
+  verified: boolean;
+  source?: "transcript" | "stored";
+  text?: string | null;
+  toolInputJson?: string | null;
+  toolOutputJson?: string | null;
+  metadataJson?: string | null;
+  reason?: string;
+};
+
+/** Throws ApiError: 404 not trimmed, 410 transcript gone or changed, 403 not loopback. */
+export async function getToolOutput(
+  eventId: string,
+  signal?: AbortSignal,
+): Promise<ToolOutputResponse> {
+  const response = await apiRequest(`/api/events/${encodeURIComponent(eventId)}/tool-output`, {
+    headers: { Accept: "application/json" },
+    signal,
+    cache: "no-store",
+  });
+  return readJson<ToolOutputResponse>(response);
+}
+
 /** What the agent did after a human turn, up to (not including) the next one. */
 export function getTurnFollowup(
   eventId: string,

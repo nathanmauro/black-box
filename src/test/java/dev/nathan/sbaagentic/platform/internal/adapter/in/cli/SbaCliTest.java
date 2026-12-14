@@ -120,6 +120,12 @@ class SbaCliTest {
                 cli.run(new DefaultApplicationArguments(command));
                 verify(mapper).writerWithDefaultPrettyPrinter();
             }
+            case "rebuild-trimmed" -> {
+                // Offline maintenance runs from main() before any application context exists, so the
+                // Spring runner never touches a port for it.
+                cli.run(new DefaultApplicationArguments(command, "--snapshot=/fixture.db"));
+                verifyNoInteractions(recorder, catalog, search, embeddings, summaries, model, doctor);
+            }
             default -> throw new AssertionError("Missing dispatch contract for " + command);
         }
     }

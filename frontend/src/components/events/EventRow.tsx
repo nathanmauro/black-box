@@ -1,10 +1,11 @@
 import { displayEventType } from "../../lib/eventType";
 import CopyCitation from "../CopyCitation";
-import { createMemo, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import type { AgentEvent } from "../../lib/api";
 import { timeAgo, truncatePath } from "../../lib/format";
 import { ideaFieldsFromEvent, ideaHeadline } from "../../lib/ideas";
 import { presentationOf } from "../../lib/presenters/registry";
+import { hasTrimmedOutput, withFullOutput } from "../../lib/toolOutput";
 import { ReaderText } from "./ReaderText";
 export { ReaderText } from "./ReaderText";
 import EvidenceCard from "./EvidenceCard";
@@ -15,6 +16,7 @@ import DecisionCard from "./DecisionCard";
 import HandoffCard from "./HandoffCard";
 import IdeaCard from "./IdeaCard";
 import InlineSpans from "./InlineSpans";
+import LoadFullOutput from "./LoadFullOutput";
 import ObservationCard from "./ObservationCard";
 import BlockView from "./blocks/BlockView";
 import { looksLikeJson, parseJsonObject, parseMetadata } from "./eventData";
@@ -45,7 +47,13 @@ const PRIMARY_KEYS = [
 ];
 
 export default function EventRow(props: EventRowProps) {
-  const event = () => props.event;
+  const [full, setFull] = createSignal<AgentEvent | null>(null);
+  const [loadStatus, setLoadStatus] = createSignal("");
+  // A trimmed event shows its stored preview until the full output is loaded and verified.
+  // A recycled row may receive another event; a loaded output only ever replaces its own event.
+  const loaded = () => (full()?.id === props.event.id ? full() : null);
+  const event = () => loaded() ?? props.event;
+  const trimmed = createMemo(() => !loaded() && hasTrimmedOutput(props.event));
   const headline = () => eventHeadline(event());
   const kind = () => displayEventType(event().eventType);
   const presentation = () => (event().toolName ? presentationOf(event()) : null);
@@ -108,6 +116,18 @@ export default function EventRow(props: EventRowProps) {
             {(block, index) => <BlockView block={block} eventId={event().id} index={index()} />}
           </For>
         )}
+      </Show>
+      <Show when={trimmed() || loadStatus()}>
+        <div class="command-actions tool-output-load">
+          <Show when={trimmed()}>
+            <LoadFullOutput
+              eventId={props.event.id}
+              onLoaded={(loaded) => setFull(withFullOutput(props.event, loaded))}
+              report={setLoadStatus}
+            />
+          </Show>
+          <span role="status">{loadStatus()}</span>
+        </div>
       </Show>
       <Show when={props.offerCitation}>
         <CopyCitation source={event()} headline={headline()} />

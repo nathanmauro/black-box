@@ -1,0 +1,398 @@
+package dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite;
+
+import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Clock;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/**
+ * Swaps a verified trimmed rebuild in for the live recorder database. It is never automatic: the
+ * command refuses to run without explicit flags, and it must only run with the owner's approval
+ * in the moment. Order: stop the service, confirm nothing holds the file, checkpoint both
+ * databases to an empty WAL, copy rows captured after the snapshot, replay rows changed since it
+ * (logged by triggers installed before the snapshot), re-copy every other table, check integrity,
+ * rename within the volume keeping the old file, start the service and verify it.
+ */
+public final class TrimmedRebuildCutover {
+
+    static final String DIRTY_TABLE = "rebuild_dirty_rows";
+    static final String STATE_TABLE = "trimmed_rebuild_state";
+
+    static final String STATE_DDL = """
+        CREATE TABLE IF NOT EXISTS trimmed_rebuild_state (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            build_id TEXT NOT NULL,
+            snapshot TEXT NOT NULL,
+            snapshot_max_rowid INTEGER NOT NULL,
+            snapshot_has_dirty_log INTEGER NOT NULL,
+            built_at TEXT NOT NULL,
+            verified INTEGER NOT NULL
+        )
+        """;
+
+    private static final List<String> DIRTY_LOG_DDL = List.of("""
+        CREATE TABLE IF NOT EXISTS rebuild_dirty_rows (
+            seq INTEGER PRIMARY KEY,
+            event_id TEXT NOT NULL,
+            change TEXT NOT NULL,
+            logged_at TEXT NOT NULL
+        )
+        """, """
+        CREATE TRIGGER IF NOT EXISTS rebuild_dirty_au AFTER UPDATE ON agent_events BEGIN
+          INSERT INTO rebuild_dirty_rows (event_id, change, logged_at)
+          VALUES (old.id, 'update', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+          INSERT INTO rebuild_dirty_rows (event_id, change, logged_at)
+          SELECT new.id, 'update', strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE new.id IS NOT old.id;
+        END
+        """, """
+        CREATE TRIGGER IF NOT EXISTS rebuild_dirty_ad AFTER DELETE ON agent_events BEGIN
+          INSERT INTO rebuild_dirty_rows (event_id, change, logged_at)
+          VALUES (old.id, 'delete', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+        END
+        """);
+
+    /** Never copied wholesale from the live database: the rebuild owns or regenerates them. */
+    private static final Set<String> REBUILD_OWNED =
+            Set.of("agent_events", "event_payload_trims", "search_index_state", DIRTY_TABLE, STATE_TABLE);
+
+    /** How the cutover stops, inspects and restarts the recorder service. */
+    public interface ServiceControl {
+
+        void stop() throws IOException;
+
+        boolean holdsFile(Path database) throws IOException;
+
+        void start() throws IOException;
+
+        /** Throws when the restarted service does not answer or cannot capture. */
+        void verify() throws IOException;
+    }
+
+    public record Options(Path live, Path rebuilt, String confirmBuildId, Clock clock) {}
+
+    private final Options options;
+    private final ServiceControl service;
+    private final PrintStream progress;
+    private final Map<String, Object> report = new LinkedHashMap<>();
+
+    private TrimmedRebuildCutover(Options options, ServiceControl service, PrintStream progress) {
+        this.options = options;
+        this.service = service;
+        this.progress = progress;
+    }
+
+    /**
+     * Installs the dirty-row log on the live database. Run it before taking the snapshot the
+     * rebuild starts from; a snapshot without the log can never be cut over.
+     */
+    public static Map<String, Object> installDirtyLog(Path live) throws SQLException {
+        try (Connection connection = SqliteFiles.openWritable(live)) {
+            SqliteFiles.execute(connection, "BEGIN IMMEDIATE");
+            for (String ddl : DIRTY_LOG_DDL) {
+                SqliteFiles.execute(connection, ddl);
+            }
+            SqliteFiles.execute(connection, "COMMIT");
+            Map<String, Object> report = new LinkedHashMap<>();
+            report.put("live", live.toString());
+            report.put("dirtyLog", "installed");
+            report.put(
+                    "maxRowid", SqliteFiles.longValue(connection, "SELECT coalesce(max(rowid), 0) FROM agent_events"));
+
+            return report;
+        }
+    }
+
+    public static Map<String, Object> run(Options options, ServiceControl service, PrintStream progress)
+            throws IOException, SQLException {
+        return new TrimmedRebuildCutover(options, service, progress).run();
+    }
+
+    private Map<String, Object> run() throws IOException, SQLException {
+        Path live = options.live().toAbsolutePath();
+        Path rebuilt = options.rebuilt().toAbsolutePath();
+        long snapshotMaxRowid = preflight(live, rebuilt);
+
+        progress.println("cutover: stopping the service");
+        service.stop();
+        boolean started = false;
+        try {
+            awaitReleased(live);
+            checkpointEmpty(live);
+            checkpointEmpty(rebuilt);
+            merge(live, rebuilt, snapshotMaxRowid);
+            deleteSidecars(live);
+            deleteSidecars(rebuilt);
+
+            String stamp = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'")
+                    .withZone(ZoneOffset.UTC)
+                    .format(options.clock().instant());
+            Path kept = live.resolveSibling(live.getFileName() + ".pre-trim-" + stamp);
+            Files.move(live, kept, StandardCopyOption.ATOMIC_MOVE);
+            Files.move(rebuilt, live, StandardCopyOption.ATOMIC_MOVE);
+            report.put("previousDatabase", kept.toString());
+
+            progress.println("cutover: starting the service");
+            service.start();
+            started = true;
+            service.verify();
+            report.put("serviceVerified", true);
+        } finally {
+            if (!started) {
+                // Leave the recorder running on whichever file sits at the live path.
+                service.start();
+            }
+        }
+        report.put("ok", true);
+
+        return report;
+    }
+
+    private long preflight(Path live, Path rebuilt) throws IOException, SQLException {
+        if (!Files.isRegularFile(live) || !Files.isRegularFile(rebuilt)) {
+            throw new IllegalArgumentException("Both --live and --rebuilt must be existing database files");
+        }
+        if (!Files.getFileStore(live).equals(Files.getFileStore(rebuilt.getParent()))
+                || !live.getParent().equals(rebuilt.getParent())) {
+            throw new IllegalArgumentException("--rebuilt must sit in the live database's own directory");
+        }
+        try (Connection connection = SqliteFiles.openWritable(rebuilt)) {
+            if (!SqliteFiles.tableExists(connection, "main", STATE_TABLE)) {
+                throw new IllegalArgumentException("--rebuilt is not a trimmed rebuild");
+            }
+            String buildId =
+                    SqliteFiles.stringValue(connection, "SELECT build_id FROM " + STATE_TABLE + " WHERE id = 1");
+            long verified = SqliteFiles.longValue(connection, "SELECT verified FROM " + STATE_TABLE + " WHERE id = 1");
+            long dirtyLog = SqliteFiles.longValue(
+                    connection, "SELECT snapshot_has_dirty_log FROM " + STATE_TABLE + " WHERE id = 1");
+            if (buildId == null || !buildId.equals(options.confirmBuildId())) {
+                throw new IllegalArgumentException("--confirm must equal the rebuild's build id " + buildId);
+            }
+            if (verified != 1) {
+                throw new IllegalArgumentException("The rebuild failed verification; refusing to cut over");
+            }
+            if (dirtyLog != 1) {
+                throw new IllegalArgumentException(
+                        "The snapshot predates the dirty-row log; install it, take a new snapshot and rebuild");
+            }
+            report.put("buildId", buildId);
+
+            return SqliteFiles.longValue(connection, "SELECT snapshot_max_rowid FROM " + STATE_TABLE + " WHERE id = 1");
+        }
+    }
+
+    private void awaitReleased(Path live) throws IOException {
+        for (int attempt = 0; attempt < 60; attempt++) {
+            if (!service.holdsFile(live)) {
+                return;
+            }
+            try {
+                Thread.sleep(500);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Interrupted while waiting for the service to exit", interrupted);
+            }
+        }
+        throw new IllegalStateException("A process still holds " + live + "; refusing to swap");
+    }
+
+    private static void checkpointEmpty(Path database) throws SQLException, IOException {
+        try (Connection connection = SqliteFiles.openWritable(database)) {
+            for (int attempt = 0; attempt < 10; attempt++) {
+                long busy;
+                try (PreparedStatement checkpoint = connection.prepareStatement("PRAGMA wal_checkpoint(TRUNCATE)");
+                        ResultSet row = checkpoint.executeQuery()) {
+                    busy = row.next() ? row.getLong(1) : 1;
+                }
+                Path wal = Path.of(database + "-wal");
+                if (busy == 0 && (!Files.exists(wal) || Files.size(wal) == 0)) {
+                    return;
+                }
+            }
+        }
+        throw new IllegalStateException("Could not checkpoint " + database + " to an empty WAL");
+    }
+
+    private void merge(Path live, Path rebuilt, long snapshotMaxRowid) throws SQLException {
+        try (Connection target = SqliteFiles.openWritable(rebuilt)) {
+            SqliteFiles.execute(target, "PRAGMA foreign_keys = OFF");
+            SqliteFiles.execute(target, "ATTACH DATABASE '" + live.toString().replace("'", "''") + "' AS live");
+            SqliteFiles.execute(target, "BEGIN IMMEDIATE");
+            try {
+                List<String> eventColumns = sameColumns(target, "agent_events");
+                String columns = String.join(", ", eventColumns);
+                boolean liveTrims = SqliteFiles.tableExists(target, "live", "event_payload_trims");
+
+                long added = update(target, """
+                    INSERT INTO main.agent_events (rowid, %1$s)
+                    SELECT rowid, %1$s FROM live.agent_events WHERE rowid > ? ORDER BY rowid
+                    """.formatted(columns), snapshotMaxRowid);
+                if (liveTrims) {
+                    update(target, """
+                        INSERT OR REPLACE INTO main.event_payload_trims
+                        SELECT t.* FROM live.event_payload_trims t
+                          JOIN live.agent_events e ON e.id = t.event_id WHERE e.rowid > ?
+                        """, snapshotMaxRowid);
+                }
+                report.put("rowsAddedSinceSnapshot", added);
+                report.put("dirtyRowsReplayed", replayDirty(target, eventColumns, liveTrims));
+                report.put("tablesCopied", copyOtherTables(target));
+                report.put("schemaObjectsAdded", addMissingSchema(target));
+                SqliteFiles.execute(target, "COMMIT");
+            } catch (SQLException | RuntimeException failure) {
+                SqliteFiles.execute(target, "ROLLBACK");
+                throw failure;
+            }
+            SqliteFiles.execute(target, "DETACH DATABASE live");
+
+            List<String> integrity = SqliteFiles.strings(target, "PRAGMA integrity_check");
+            long foreignKeys =
+                    SqliteFiles.strings(target, "PRAGMA foreign_key_check").size();
+            long events = SqliteFiles.longValue(target, "SELECT count(*) FROM agent_events");
+            long indexed = SqliteFiles.longValue(target, "SELECT count(*) FROM event_fts");
+            report.put("integrityCheck", integrity);
+            report.put("foreignKeyViolations", foreignKeys);
+            report.put("events", events);
+            if (!integrity.equals(List.of("ok")) || foreignKeys != 0 || events != indexed) {
+                throw new IllegalStateException("The merged database failed its checks; the live file is untouched");
+            }
+            SqliteFiles.execute(target, "PRAGMA wal_checkpoint(TRUNCATE)");
+        }
+    }
+
+    private long replayDirty(Connection target, List<String> eventColumns, boolean liveTrims) throws SQLException {
+        String columns = String.join(", ", eventColumns);
+        List<String> ids = new ArrayList<>(new LinkedHashSet<>(
+                SqliteFiles.strings(target, "SELECT event_id FROM live." + DIRTY_TABLE + " ORDER BY seq")));
+        String assignments =
+                eventColumns.stream().map(column -> column + " = l." + column).collect(Collectors.joining(", "));
+        for (String id : ids) {
+            update(target, "DELETE FROM main.event_payload_trims WHERE event_id = ?", id);
+            boolean inLive =
+                    SqliteFiles.longValue(target, "SELECT count(*) FROM live.agent_events WHERE id = ?", id) > 0;
+            if (!inLive) {
+                update(target, "DELETE FROM main.agent_events WHERE id = ?", id);
+                continue;
+            }
+            long changed = update(target, """
+                UPDATE main.agent_events SET %s
+                  FROM (SELECT * FROM live.agent_events WHERE id = ?) AS l
+                 WHERE main.agent_events.id = l.id
+                """.formatted(assignments), id);
+            if (changed == 0) {
+                update(target, """
+                    INSERT INTO main.agent_events (rowid, %1$s)
+                    SELECT rowid, %1$s FROM live.agent_events WHERE id = ?
+                    """.formatted(columns), id);
+            }
+            if (liveTrims) {
+                update(target, """
+                    INSERT OR REPLACE INTO main.event_payload_trims
+                    SELECT * FROM live.event_payload_trims WHERE event_id = ?
+                    """, id);
+            }
+        }
+
+        return ids.size();
+    }
+
+    private List<String> copyOtherTables(Connection target) throws SQLException {
+        List<String> copied = new ArrayList<>();
+        for (String table : SqliteFiles.strings(target, """
+            SELECT name FROM live.sqlite_master
+             WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'event_fts%'
+             ORDER BY name
+            """)) {
+            if (REBUILD_OWNED.contains(table)) {
+                continue;
+            }
+            if (!SqliteFiles.tableExists(target, "main", table)) {
+                SqliteFiles.execute(
+                        target,
+                        SqliteFiles.stringValue(
+                                target, "SELECT sql FROM live.sqlite_master WHERE type = 'table' AND name = ?", table));
+            }
+            String columns = String.join(", ", sameColumns(target, table));
+            String quoted = SqliteFiles.quote(table);
+            SqliteFiles.execute(target, "DELETE FROM main." + quoted);
+            SqliteFiles.execute(
+                    target, "INSERT INTO main.%1$s (%2$s) SELECT %2$s FROM live.%1$s".formatted(quoted, columns));
+            copied.add(table);
+        }
+        if (SqliteFiles.tableExists(target, "live", "sqlite_sequence")
+                && SqliteFiles.tableExists(target, "main", "sqlite_sequence")) {
+            SqliteFiles.execute(target, "DELETE FROM main.sqlite_sequence");
+            SqliteFiles.execute(target, "INSERT INTO main.sqlite_sequence SELECT * FROM live.sqlite_sequence");
+            copied.add("sqlite_sequence");
+        }
+
+        return copied;
+    }
+
+    /** Indexes, triggers and views a newer service created after the snapshot. */
+    private List<String> addMissingSchema(Connection target) throws SQLException {
+        List<String> added = new ArrayList<>();
+        try (PreparedStatement statement = target.prepareStatement("""
+            SELECT l.name, l.sql FROM live.sqlite_master l
+             WHERE l.type IN ('index', 'trigger', 'view') AND l.sql IS NOT NULL
+               AND l.name NOT LIKE 'rebuild_dirty%' AND l.name NOT LIKE 'agent_events_fts%'
+               AND NOT EXISTS (SELECT 1 FROM main.sqlite_master m WHERE m.name = l.name)
+            """);
+                ResultSet rows = statement.executeQuery()) {
+            List<String[]> pending = new ArrayList<>();
+            while (rows.next()) {
+                pending.add(new String[] {rows.getString(1), rows.getString(2)});
+            }
+            for (String[] object : pending) {
+                SqliteFiles.execute(target, object[1]);
+                added.add(object[0]);
+            }
+        }
+
+        return added;
+    }
+
+    /** The shared column list, refusing a schema drift between the two databases. */
+    private static List<String> sameColumns(Connection target, String table) throws SQLException {
+        List<String> main = SqliteFiles.strings(target, "SELECT name FROM pragma_table_info(?, 'main')", table);
+        List<String> live = SqliteFiles.strings(target, "SELECT name FROM pragma_table_info(?, 'live')", table);
+        if (!main.equals(live)) {
+            throw new IllegalStateException("Column mismatch for " + table + ": " + main + " vs " + live);
+        }
+
+        return main.stream().map(SqliteFiles::quote).toList();
+    }
+
+    private static long update(Connection connection, String sql, Object... parameters) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            for (int index = 0; index < parameters.length; index++) {
+                statement.setObject(index + 1, parameters[index]);
+            }
+
+            return statement.executeUpdate();
+        }
+    }
+
+    private static void deleteSidecars(Path database) throws IOException {
+        Path wal = Path.of(database + "-wal");
+        if (Files.exists(wal) && Files.size(wal) > 0) {
+            throw new IllegalStateException("Non-empty WAL beside " + database + "; refusing to swap");
+        }
+        Files.deleteIfExists(wal);
+        Files.deleteIfExists(Path.of(database + "-shm"));
+    }
+}

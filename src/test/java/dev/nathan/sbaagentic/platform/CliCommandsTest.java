@@ -19,6 +19,7 @@ class CliCommandsTest {
                         "summarize",
                         "summarize-missing",
                         "init",
+                        "rebuild-trimmed",
                         "export-adr");
         for (String command : CliCommands.names()) {
             assertThat(CliCommands.isCommand(command)).isTrue();

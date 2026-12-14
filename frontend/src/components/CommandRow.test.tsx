@@ -70,6 +70,33 @@ describe("command output receipts", () => {
     expect(screen.getByRole("button", { name: "pwd" })).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("button", { name: "Copy tail" })).toBeEnabled();
   });
+  it("offers the transcript's full output for a trimmed result and swaps it in", async () => {
+    const preview = "first lines\n…[trimmed 9000 chars; full output in transcript]…\nlast line\n";
+    const full = "every line\n".repeat(900);
+    const fetcher = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          eventId: "post",
+          verified: true,
+          source: "transcript",
+          toolInputJson: event.toolInputJson,
+          toolOutputJson: JSON.stringify({ output: full, exit_code: 0 }),
+          metadataJson: "{}",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    vi.stubGlobal("fetch", fetcher);
+    show(undefined, { toolOutputJson: JSON.stringify({ output: preview, exit_code: 0 }) });
+    fireEvent.click(screen.getByRole("button", { name: "pwd" }));
+    fireEvent.click(screen.getByRole("button", { name: "Load full output" }));
+    await waitFor(() =>
+      expect(screen.getByLabelText("Output tail")).not.toHaveTextContent("[trimmed"),
+    );
+    expect(fetcher.mock.calls[0][0]).toBe("/api/events/post/tool-output");
+    expect(screen.queryByRole("button", { name: /full output/ })).not.toBeInTheDocument();
+  });
   it("describes redactor-limited capture even on a small receipt", () => {
     show({ version: 1, outputBytes: 31, sha256: digest, truncated: false, captureLimited: true });
     fireEvent.click(screen.getByRole("button", { name: "pwd" }));

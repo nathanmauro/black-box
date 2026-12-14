@@ -164,6 +164,12 @@ sba:
     default-ask-citations: ${SBA_ASK_DEFAULT_CITATIONS:6}
     default-retrieve-results: ${SBA_ASK_DEFAULT_RETRIEVE_RESULTS:10}
     answer-max-tokens: ${SBA_ASK_ANSWER_MAX_TOKENS:640}
+  retention:
+    tool-output:
+      # Trims old tool output to a preview that reloads from the agent's transcript; off by default.
+      # See docs/operations.md, "Tool output retention".
+      enabled: ${SBA_RETENTION_TOOL_OUTPUT_ENABLED:false}
+      min-age: ${SBA_RETENTION_TOOL_OUTPUT_MIN_AGE:14d}
   ingestion:
     max-text-length: 20000
     # Secret-looking values (private key blocks, bearer/API keys, AWS credentials, and password/token

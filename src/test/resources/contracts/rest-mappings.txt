@@ -15,6 +15,7 @@ GET /api/events/facets
 GET /api/events/{id}
 GET /api/events/{id}/command-output
 GET /api/events/{id}/followup
+GET /api/events/{id}/tool-output
 GET /api/evidence
 GET /api/export/braid-graph
 GET /api/exports/targets

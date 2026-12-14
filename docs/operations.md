@@ -279,7 +279,7 @@ These tables cover the application variables; hook and wrapper variables are sep
 | `SBA_EDITOR_ALLOWLIST`                 | Fixed Cursor and VS Code CLI locations       | Comma-separated absolute executable allowlist; not automatic discovery of installed editors                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `SBA_EDITOR_TIMEOUT`                   | `5s`                                         | Maximum editor/Finder handoff time                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `SBA_STREAM_COUNT_DEADLINE`            | `5s`                                         | Longest a Stream filter-count read runs on SQLite; past it the counts report `reason: "timeout"`                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `SBA_STREAM_FEED_DEADLINE`             | `20s`                                        | Longest a Stream feed page runs on SQLite; past it `GET /api/events` returns 503 `sqlite_read_timeout`                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `SBA_STREAM_FEED_DEADLINE`             | `20s`                                        | Longest a Stream feed page runs on SQLite; past it `GET /api/events` returns 503 `sqlite_read_timeout`                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `SBA_EXPORT_OBSIDIAN_DIR`              | Empty                                        | Configure the built-in Markdown summary export target; export is explicitly requested through API/UI                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `SBA_PROJECTS_VOICE_CANONICAL_SCOPE`   | Empty                                        | Optional verified voice project path. When set, exact dated Codex voice-session directories (`~/Documents/Codex/YYYY-MM-DD/realtime-voice-chat[-N]` or `YYYY-MM-DD-new-realtime-voice-chat`) are grouped under it as reversible `codex-voice` aliases. Recorded session paths are preserved and captures are never classified by a project mentioned in conversation. Leave unset to disable; existing `codex-voice` aliases can be removed with `DELETE /api/project-aliases?aliasKey=...`. See [ChatGPT MCP gateway](chatgpt-mcp.md). |
 
@@ -1090,3 +1090,140 @@ A database backup includes the payloads present at the time of the snapshot. Aft
 the recorder honors their original expiry timestamps and byte budget. Backup files keep their
 own retention schedule. Replaying an acknowledged capture after an eviction preserves its
 receipt and tail.
+
+## Tool output retention (preview and pointer)
+
+Old tool events can keep a preview of each long string and reload the full text from the agent's
+own transcript. Design, red-team findings and measurements:
+[tool output retention](performance/tool-output-retention.md).
+
+A row is trimmed only when all of this holds:
+
+- It is a completed tool call (`PostToolUse` or `PostToolUseFailure`) older than the minimum age.
+  Decisions, handoffs, observations, ideas, evidence and projections (by event type or
+  `metadata.kind`) and human prompts are never trimmed.
+- A string longer than 2,048 characters becomes its first 1,536 and last 512 characters around
+  `…[trimmed N chars; full output in transcript]…`. Only strings whose full text appears verbatim
+  in a transcript record that names the same tool call are clipped, and only when the stored JSON
+  escape style can be reproduced exactly. The JSON keeps its shape: keys, numbers, whitespace and
+  every unclipped byte stay as captured. A `text` column that holds JSON (tool events usually
+  store a rendering of the output there) has its string values clipped the same way; other `text`
+  is clipped as one string.
+- A string the capture bridge had already clipped (`…[... cockpit clipped N chars; replay via …]…`)
+  is clipped too when its kept start and end both appear verbatim in the transcript and the part
+  between them is at most 1,024 characters. That short part is kept in the trim record, so the
+  stored string, notice included, restores exactly.
+- `metadata.rawHook.tool_input` and `rawHook.tool_response` are removed when their raw JSON is
+  exactly the text of `tool_input_json` or `tool_output_json`. This needs no transcript.
+- Before writing, the trimmed row is restored through the same code the load endpoint runs and
+  must equal the original byte for byte. Otherwise the row is left alone.
+
+Trim state lives in `event_payload_trims` (one row per event: pointer, and per clipped string its
+column, position, length, SHA-256 and kept head and tail lengths), never inside the payload.
+Full-text search indexes the trimmed row, so a word that survives only in the omitted middle of
+an old output no longer matches.
+
+Pointers come from `metadata.cockpit_capture.replay`, top-level `transcript_path` and
+`tool_use_id`, `rawHook` (`transcript_path`, `tool_use_id`, `call_id`) or Antigravity's
+`hookExtras` (`transcriptPath`, `toolCall.id`, `stepIdx`). Claude evidence includes every
+`*.jsonl` under the session folder (subagents, workflow agents) and spilled
+`tool-results/` files the transcript names; Codex rollouts compressed to `.jsonl.zst` are read
+with the `zstd` command (rows stay untrimmed when it is missing); Antigravity transcripts have no
+tool ids, so the hook's `stepIdx` selects the record by `step_index`.
+
+### Loading the full output
+
+`GET /api/events/{id}/tool-output` re-reads the transcript, finds each clipped string by head,
+tail, length and SHA-256, and returns the original `text`, `toolInputJson`, `toolOutputJson` and
+`metadataJson` with `verified: true`. It answers 404 when the event was not trimmed, 410 with a
+`reason` (`missing_file`, `id_not_found`, `not_in_transcript`, `zstd_unavailable`, ...) when the
+original cannot be verified any more, and 403 unless the client address, `Host` and any
+`Origin` are loopback, because it reads local files. Responses carry `Cache-Control: no-store`.
+Transcript paths are resolved through symlinks and must sit under a transcript root. The web
+app shows **Load full output** on trimmed events and swaps in the verified value.
+
+Restored text is not redacted. Black Box is a local tool, and transcript redaction is deferred
+(Nathan, 2026-12-13). The endpoint still returns exactly what was stored, never more: a restore is
+accepted only when every clipped string hashes to its recorded SHA-256, so a value that ingest
+redacted comes back redacted, with the secret's transcript text never substituted in.
+
+### Settings
+
+The job is off by default. It wakes every minute, runs at most once per `interval`, and skips a
+run when more than `quiet-events-per-minute` events arrived in the last minute. It walks rowids
+from a stored cursor, reads candidates on the reader pool, reads transcripts outside any
+transaction, and writes in IMMEDIATE transactions of at most `batch-rows` rows or
+`batch-lock-hold`, each followed by an equal pause. Every write re-checks that the row still
+holds the exact values it read. A passive checkpoint runs every `checkpoint-every-batches`
+batches, and the run stops while the WAL is larger than `max-wal-bytes`.
+
+| Setting (`sba.retention.tool-output.`) | Default                                                                                                                |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `enabled`                              | `false` (`SBA_RETENTION_TOOL_OUTPUT_ENABLED`)                                                                          |
+| `min-age`                              | `14d` (`SBA_RETENTION_TOOL_OUTPUT_MIN_AGE`), at least `1d`                                                             |
+| `interval`                             | `10m`                                                                                                                  |
+| `batch-rows` / `batch-lock-hold`       | `200` / `50ms`                                                                                                         |
+| `checkpoint-every-batches`             | `5`                                                                                                                    |
+| `max-wal-bytes`                        | `268435456` (256 MB)                                                                                                   |
+| `quiet-events-per-minute`              | `120`                                                                                                                  |
+| `max-rows-per-run`                     | `20000`                                                                                                                |
+| `transcript-roots`                     | `~/.claude/projects`, `~/.claude-stickdoctor/projects`, `~/.codex/sessions`, `~/.codex/archived_sessions`, `~/.gemini` |
+| `zstd-command`                         | `zstd`                                                                                                                 |
+
+Trimming runs on SQLite only. A launchd job's `PATH` may not include Homebrew; set
+`zstd-command` to `/opt/homebrew/bin/zstd` there. A restore on another machine needs the same
+transcripts at the same paths; back them up with the database if that matters.
+
+**Keep the transcripts before you enable trimming.** Once a row is trimmed, the agent's
+transcript holds the only full copy of the clipped middle; if the transcript is deleted, that
+text is gone for good. Claude Code deletes transcripts after `cleanupPeriodDays`, which defaults
+to 30 days, so with default Claude settings a row trimmed at 14 days loses its full output about
+two weeks later. Set `cleanupPeriodDays` high (for example `36500`) in each Claude config folder's
+`settings.json` (`~/.claude`, `~/.claude-stickdoctor`), or back the transcript folders up. When the
+job is enabled, the recorder logs a warning at startup for every Claude `projects` root whose
+effective `cleanupPeriodDays` is under 365, and `rebuild-trimmed` prints the same warnings and
+lists them as `transcriptCleanupWarnings` in its report. Codex and Antigravity keep transcripts
+until you delete them; Codex archiving moves a rollout into `~/.codex/archived_sessions`, where
+the load endpoint finds it by file name.
+
+### Trimmed rebuild of history
+
+`rebuild-trimmed` applies the same trimming to a whole snapshot offline and writes a new, compact
+database. It never opens the configured database and never starts the server.
+
+```bash
+# Dry run (the default): what would be trimmed, nothing written.
+java -Xmx12g -jar target/black-box-0.4.0.jar rebuild-trimmed --snapshot=/path/to/verified-copy.db
+
+# Build and verify a new database from the snapshot copy.
+java -Xmx12g -jar target/black-box-0.4.0.jar rebuild-trimmed --snapshot=/path/to/verified-copy.db \
+  --apply --output=/path/to/trimmed.db [--sample=1000] [--threads=6] [--min-age=14d]
+```
+
+`--apply` clones the snapshot (an APFS clone where possible), drops the full-text index and its
+triggers on the clone, trims every eligible row in parallel (transcripts read once each),
+rebuilds the full-text index through the application's own resumable backfill, compacts with
+`VACUUM INTO`, sets WAL mode, runs `ANALYZE`, and verifies the result against the snapshot: event
+counts per source and type, every event at the same rowid, untrimmed rows and every other table
+byte-identical, intent never trimmed, a complete full-text index, `integrity_check`,
+`foreign_key_check`, and a random sample of trimmed rows restored exactly from their
+transcripts. The report prints as JSON and is saved next to the output as
+`<output>.report.json`; the exit code is 2 when any check fails.
+
+Swapping a rebuild in for the live database is a separate, guarded step that must only run with
+the owner's approval at the time:
+
+1. Install the dirty-row log on the live database **before** taking the snapshot:
+   `rebuild-trimmed --install-dirty-log --live=<db> --confirm-live-write`. Triggers then record
+   every later update and delete of `agent_events`.
+2. Take and verify the snapshot, then run `--apply` with `--output` in the live database's own
+   directory.
+3. `rebuild-trimmed --cutover --live=<db> --rebuilt=<new.db> --confirm=<build id from the report>
+--swap-live-database --launchd-label=<label> --launchd-plist=<plist> --url=http://127.0.0.1:8766`
+   refuses to run without every one of those flags, a passing verification and a snapshot that
+   had the dirty-row log. It boots the launchd job out, waits until `lsof` shows no holder,
+   checkpoints both databases to an empty WAL, copies events newer than the snapshot, replays the
+   logged updates and deletes, re-copies every other table listed in `sqlite_master` (including
+   `sqlite_sequence`), adds indexes and triggers a newer service created, checks integrity,
+   renames the live file to `<db>.pre-trim-<timestamp>` and the rebuild into its place, then
+   bootstraps the job and verifies `/api/status` and one capture.

@@ -1,6 +1,8 @@
 import { createMemo, createSignal, onCleanup, Show } from "solid-js";
-import { getCommandArchive } from "../lib/api";
+import { getCommandArchive, type AgentEvent } from "../lib/api";
 import { downloadBlob } from "../lib/download";
+import { hasTrimmedOutput, withFullOutput } from "../lib/toolOutput";
+import LoadFullOutput from "./events/LoadFullOutput";
 import {
   commandReceipt,
   commandOutput,
@@ -16,10 +18,16 @@ export default function CommandRow(props: {
   onToggle: () => void;
 }) {
   const [feedback, setFeedback] = createSignal("");
+  const [full, setFull] = createSignal<AgentEvent | null>(null);
   const durationId = () => `command-duration-${props.row.id}`;
-  const result = createMemo(() => (props.expanded ? commandOutput(props.row.result) : null));
+  // A trimmed result keeps its preview (with the output tail) until the full output is loaded.
+  const loaded = () => (full() && full()?.id === props.row.result?.id ? full() : null);
+  const resultEvent = () => loaded() ?? props.row.result;
+  const trimmedResult = () =>
+    !loaded() && props.row.result && hasTrimmedOutput(props.row.result) ? props.row.result : null;
+  const result = createMemo(() => (props.expanded ? commandOutput(resultEvent()) : null));
 
-  const receipt = createMemo(() => (props.expanded ? commandReceipt(props.row.result) : null));
+  const receipt = createMemo(() => (props.expanded ? commandReceipt(resultEvent()) : null));
   const copyLabel = () =>
     receipt()?.truncated ? "tail" : receipt()?.captureLimited ? "captured output" : "output";
   const receiptSize = createMemo(() => {
@@ -150,6 +158,15 @@ export default function CommandRow(props: {
                 >
                   Copy {copyLabel()}
                 </button>
+              )}
+            </Show>
+            <Show when={trimmedResult()}>
+              {(trimmed) => (
+                <LoadFullOutput
+                  eventId={trimmed().id}
+                  onLoaded={(loaded) => setFull(withFullOutput(trimmed(), loaded))}
+                  report={setFeedback}
+                />
               )}
             </Show>
             <Show when={receipt()?.fullAtCapture && props.row.result?.id}>
