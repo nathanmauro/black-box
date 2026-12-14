@@ -25,7 +25,7 @@ public class ClaudeTranscriptCleanup {
     /** Claude Code's {@code cleanupPeriodDays} when no settings file sets it. */
     static final int CLAUDE_DEFAULT_CLEANUP_DAYS = 30;
 
-    /** Shorter periods than this get a warning; Nathan's machines use 36500. */
+    /** Shorter periods than this get a warning; 36500 keeps transcripts for good. */
     static final int SAFE_CLEANUP_DAYS = 365;
 
     private static final Logger log = LoggerFactory.getLogger(ClaudeTranscriptCleanup.class);

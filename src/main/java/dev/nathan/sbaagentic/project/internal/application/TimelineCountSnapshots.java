@@ -49,7 +49,7 @@ public class TimelineCountSnapshots {
     /**
      * The wait once a count is known. A project that agents are writing to recounts its active
      * sessions on every first page; without this the page waited the full second each load
-     * (stick-doctor, live, 1.05 s every load) only to fall back to the known count.
+     * (1.05 s every load for a busy 120,000-event project) only to fall back to the known count.
      */
     static final Duration KNOWN_COUNT_WAIT = Duration.ofMillis(150);
 

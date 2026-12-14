@@ -148,7 +148,7 @@ class ToolOutputTrimmerTest {
     @Test
     void clipsAValueTheCaptureBridgeAlreadyClippedAndRestoresItThroughTheStoredRecord() {
         String full = lines("rollout", 900);
-        String notice = "\n[... cockpit clipped " + (full.length() - 16_000)
+        String notice = "\n[... bridge clipped " + (full.length() - 16_000)
                 + " chars; replay via transcript_path=/t.jsonl tool_use_id=toolu_1 ...]\n";
         String stored = full.substring(0, 8_000) + notice + full.substring(full.length() - 8_000);
         String output = "{\"stdout\":\"" + escaped(stored) + "\"}";
@@ -203,7 +203,7 @@ class ToolOutputTrimmerTest {
         assertThat(
                         ToolOutputPointer.from(
                                 "claude",
-                                "{\"cockpit_capture\":{\"replay\":{\"transcript_path\":\"/a.jsonl\",\"tool_use_id\":\"toolu_9\"}}}"))
+                                "{\"capture_bridge\":{\"replay\":{\"transcript_path\":\"/a.jsonl\",\"tool_use_id\":\"toolu_9\"}}}"))
                 .contains(new ToolOutputPointer("claude", "/a.jsonl", "toolu_9", null));
         assertThat(ToolOutputPointer.from(
                         "codex", "{\"rawHook\":{\"transcript_path\":\"/r.jsonl\",\"tool_use_id\":\"exec-1\"}}"))

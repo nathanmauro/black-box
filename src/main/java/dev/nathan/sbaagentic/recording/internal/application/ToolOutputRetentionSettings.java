@@ -1,7 +1,12 @@
 package dev.nathan.sbaagentic.recording.internal.application;
 
+import java.io.IOException;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
@@ -43,11 +48,35 @@ public record ToolOutputRetentionSettings(
             return List.of();
         }
 
-        return List.of(
-                Path.of(home, ".claude", "projects").toString(),
-                Path.of(home, ".claude-stickdoctor", "projects").toString(),
-                Path.of(home, ".codex", "sessions").toString(),
-                Path.of(home, ".codex", "archived_sessions").toString(),
-                Path.of(home, ".gemini").toString());
+        List<String> roots = new ArrayList<>(claudeProjectRoots(Path.of(home)));
+        roots.add(Path.of(home, ".codex", "sessions").toString());
+        roots.add(Path.of(home, ".codex", "archived_sessions").toString());
+        roots.add(Path.of(home, ".gemini").toString());
+
+        return List.copyOf(roots);
+    }
+
+    /**
+     * {@code ~/.claude/projects}, plus the projects folder of any extra Claude Code configuration
+     * directory beside it ({@code ~/.claude-<name>}, the usual {@code CLAUDE_CONFIG_DIR} layout).
+     */
+    static List<String> claudeProjectRoots(Path home) {
+        List<String> roots = new ArrayList<>();
+        roots.add(home.resolve(".claude").resolve("projects").toString());
+        List<String> extra = new ArrayList<>();
+        try (DirectoryStream<Path> dirs = Files.newDirectoryStream(home, ".claude-*")) {
+            for (Path dir : dirs) {
+                Path projects = dir.resolve("projects");
+                if (Files.isDirectory(projects)) {
+                    extra.add(projects.toString());
+                }
+            }
+        } catch (IOException | RuntimeException unreadableHome) {
+            // An unreadable home directory only means no extra roots.
+        }
+        Collections.sort(extra);
+        roots.addAll(extra);
+
+        return roots;
     }
 }

@@ -23,8 +23,7 @@ public record ToolOutputPointer(String source, String transcriptPath, String too
         if (metadata == null || metadata.kind() != JsonSpans.Kind.OBJECT) {
             return Optional.empty();
         }
-        JsonSpans.Node capture = object(metadata.get("cockpit_capture"));
-        JsonSpans.Node replay = capture == null ? null : object(capture.get("replay"));
+        JsonSpans.Node replay = nestedReplay(metadata);
         JsonSpans.Node raw = object(metadata.get("rawHook"));
         JsonSpans.Node extras = object(metadata.get("hookExtras"));
         List<JsonSpans.Node> envelopes = new ArrayList<>();
@@ -51,6 +50,22 @@ public record ToolOutputPointer(String source, String transcriptPath, String too
         }
 
         return Optional.of(new ToolOutputPointer(source, path, toolId, step));
+    }
+
+    /**
+     * A capture bridge may record its replay pointer one level down, as {@code <envelope>.replay}
+     * holding {@code transcript_path} and {@code tool_use_id}; the first such block wins.
+     */
+    private static JsonSpans.Node nestedReplay(JsonSpans.Node metadata) {
+        for (JsonSpans.Member member : metadata.members()) {
+            JsonSpans.Node envelope = object(member.value());
+            JsonSpans.Node replay = envelope == null ? null : object(envelope.get("replay"));
+            if (replay != null && firstText(replay, "transcript_path", "transcriptPath") != null) {
+                return replay;
+            }
+        }
+
+        return null;
     }
 
     /** Antigravity transcripts identify a call by its step, every other source by its tool id. */

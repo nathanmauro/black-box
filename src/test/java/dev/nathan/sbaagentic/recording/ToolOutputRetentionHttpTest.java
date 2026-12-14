@@ -42,7 +42,7 @@ class ToolOutputRetentionHttpTest {
     private static final String STDOUT = LINE.repeat(400);
 
     /** A capture bridge that clipped the middle of a long result stores this instead of the result. */
-    private static final String CLIPPED = LINE.repeat(150) + "\n[... cockpit clipped " + LINE.length() * 130
+    private static final String CLIPPED = LINE.repeat(150) + "\n[... bridge clipped " + LINE.length() * 130
             + " chars; replay via transcript ...]\n" + LINE.repeat(120);
 
     @DynamicPropertySource

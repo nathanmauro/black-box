@@ -1109,7 +1109,7 @@ A row is trimmed only when all of this holds:
   every unclipped byte stay as captured. A `text` column that holds JSON (tool events usually
   store a rendering of the output there) has its string values clipped the same way; other `text`
   is clipped as one string.
-- A string the capture bridge had already clipped (`…[... cockpit clipped N chars; replay via …]…`)
+- A string the capture bridge had already clipped (`…[... <bridge> clipped N chars; replay via …]…`)
   is clipped too when its kept start and end both appear verbatim in the transcript and the part
   between them is at most 1,024 characters. That short part is kept in the trim record, so the
   stored string, notice included, restores exactly.
@@ -1123,7 +1123,7 @@ column, position, length, SHA-256 and kept head and tail lengths), never inside 
 Full-text search indexes the trimmed row, so a word that survives only in the omitted middle of
 an old output no longer matches.
 
-Pointers come from `metadata.cockpit_capture.replay`, top-level `transcript_path` and
+Pointers come from a nested `metadata.<envelope>.replay` block, top-level `transcript_path` and
 `tool_use_id`, `rawHook` (`transcript_path`, `tool_use_id`, `call_id`) or Antigravity's
 `hookExtras` (`transcriptPath`, `toolCall.id`, `stepIdx`). Claude evidence includes every
 `*.jsonl` under the session folder (subagents, workflow agents) and spilled
@@ -1142,8 +1142,8 @@ original cannot be verified any more, and 403 unless the client address, `Host` 
 Transcript paths are resolved through symlinks and must sit under a transcript root. The web
 app shows **Load full output** on trimmed events and swaps in the verified value.
 
-Restored text is not redacted. Black Box is a local tool, and transcript redaction is deferred
-(Nathan, 2026-12-13). The endpoint still returns exactly what was stored, never more: a restore is
+Restored text is not redacted. Black Box is a local tool, and transcript redaction is deferred.
+The endpoint still returns exactly what was stored, never more: a restore is
 accepted only when every clipped string hashes to its recorded SHA-256, so a value that ingest
 redacted comes back redacted, with the secret's transcript text never substituted in.
 
@@ -1157,18 +1157,18 @@ transaction, and writes in IMMEDIATE transactions of at most `batch-rows` rows o
 holds the exact values it read. A passive checkpoint runs every `checkpoint-every-batches`
 batches, and the run stops while the WAL is larger than `max-wal-bytes`.
 
-| Setting (`sba.retention.tool-output.`) | Default                                                                                                                |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `enabled`                              | `false` (`SBA_RETENTION_TOOL_OUTPUT_ENABLED`)                                                                          |
-| `min-age`                              | `14d` (`SBA_RETENTION_TOOL_OUTPUT_MIN_AGE`), at least `1d`                                                             |
-| `interval`                             | `10m`                                                                                                                  |
-| `batch-rows` / `batch-lock-hold`       | `200` / `50ms`                                                                                                         |
-| `checkpoint-every-batches`             | `5`                                                                                                                    |
-| `max-wal-bytes`                        | `268435456` (256 MB)                                                                                                   |
-| `quiet-events-per-minute`              | `120`                                                                                                                  |
-| `max-rows-per-run`                     | `20000`                                                                                                                |
-| `transcript-roots`                     | `~/.claude/projects`, `~/.claude-stickdoctor/projects`, `~/.codex/sessions`, `~/.codex/archived_sessions`, `~/.gemini` |
-| `zstd-command`                         | `zstd`                                                                                                                 |
+| Setting (`sba.retention.tool-output.`) | Default                                                                                                             |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `enabled`                              | `false` (`SBA_RETENTION_TOOL_OUTPUT_ENABLED`)                                                                       |
+| `min-age`                              | `14d` (`SBA_RETENTION_TOOL_OUTPUT_MIN_AGE`), at least `1d`                                                          |
+| `interval`                             | `10m`                                                                                                               |
+| `batch-rows` / `batch-lock-hold`       | `200` / `50ms`                                                                                                      |
+| `checkpoint-every-batches`             | `5`                                                                                                                 |
+| `max-wal-bytes`                        | `268435456` (256 MB)                                                                                                |
+| `quiet-events-per-minute`              | `120`                                                                                                               |
+| `max-rows-per-run`                     | `20000`                                                                                                             |
+| `transcript-roots`                     | `~/.claude/projects` and any `~/.claude-*/projects`, `~/.codex/sessions`, `~/.codex/archived_sessions`, `~/.gemini` |
+| `zstd-command`                         | `zstd`                                                                                                              |
 
 Trimming runs on SQLite only. A launchd job's `PATH` may not include Homebrew; set
 `zstd-command` to `/opt/homebrew/bin/zstd` there. A restore on another machine needs the same
@@ -1179,7 +1179,7 @@ transcript holds the only full copy of the clipped middle; if the transcript is 
 text is gone for good. Claude Code deletes transcripts after `cleanupPeriodDays`, which defaults
 to 30 days, so with default Claude settings a row trimmed at 14 days loses its full output about
 two weeks later. Set `cleanupPeriodDays` high (for example `36500`) in each Claude config folder's
-`settings.json` (`~/.claude`, `~/.claude-stickdoctor`), or back the transcript folders up. When the
+`settings.json` (`~/.claude`, and any `~/.claude-<name>`), or back the transcript folders up. When the
 job is enabled, the recorder logs a warning at startup for every Claude `projects` root whose
 effective `cleanupPeriodDays` is under 365, and `rebuild-trimmed` prints the same warnings and
 lists them as `transcriptCleanupWarnings` in its report. Codex and Antigravity keep transcripts

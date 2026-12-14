@@ -32,8 +32,8 @@ transcript]…`. Every other byte of the stored JSON stays as captured. Trim sta
   Paths must resolve, after symlinks, under the configured transcript roots.
 - **Load endpoint.** `GET /api/events/{id}/tool-output`: loopback client, `Host` and `Origin`
   only, `Cache-Control: no-store`, 404 when not trimmed, 410 with a reason when the transcript
-  can no longer prove the original. Restored text is not redacted (deferred by Nathan,
-  2026-12-13); a restore can only ever return the exact stored value, because every clipped
+  can no longer prove the original. Restored text is not redacted (deferred: Black Box is a local
+  tool for now); a restore can only ever return the exact stored value, because every clipped
   string must hash to its recorded SHA-256.
 - **UI.** Tool rows and command rows with a trimmed preview show **Load full output**, which
   swaps the verified value into the existing renderer.
@@ -160,8 +160,8 @@ alone. The slice is heavier than the average row, so treat both as rough.
 
 What shipped handles findings 1, 3, 4 and 5 as written. These are not done, or done differently:
 
-- **Finding 2, redaction.** Transcript redaction on load is deferred: Nathan, 2026-12-13, "this is
-  meant to be a local tool right now, so secret redaction can come later for the transcripts".
+- **Finding 2, redaction.** Transcript redaction on load is deferred while Black Box is a
+  local tool.
   The rule "rows where ingest redaction fired are never trimmed" is not implemented: the trimmer
   has no redaction check and relies on exact verification instead. A string redacted at ingest
   differs from the transcript, so it is trimmed only when the transcript still proves the stored
@@ -215,7 +215,7 @@ redacted and byte-verifiable, with no path handling and no unresolvable rows.
 ## Order proposed before the build (history)
 
 1. Lossless dedup in the rebuild (about 26% on old rows, nothing lost).
-2. Decide between transcript pointers (Nathan's original preference, no new store) and a
+2. Decide between transcript pointers (no new store) and a
    sidecar blob file, with the guards above either way.
 3. Rebuild only on a quiet machine with explicit approval: offline build from a verified
    snapshot, then the guarded cutover.
