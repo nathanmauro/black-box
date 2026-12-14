@@ -139,7 +139,7 @@ curl -fsS -H 'Content-Type: application/json' \
 CLI write:
 
 ```bash
-java -jar target/black-box-0.3.0.jar ingest \
+java -jar target/black-box-0.5.0.jar ingest \
   --source=manual \
   --session=test \
   --type=ManualCapture \

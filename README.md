@@ -54,7 +54,7 @@ The script prints how to stop its process and remove its scratch directory when 
 For a persistent installation, downloads, Windows guidance, and service setup, follow the
 [installation guide](docs/installation.md).
 
-**Source vs. tagged release:** this README describes `main` (`0.4.0`, [release notes](docs/releases/v0.4.0.md)).
+**Source vs. tagged release:** this README describes `main` (`0.5.0`, [release notes](docs/releases/v0.5.0.md)).
 The earlier [v0.2.0](https://github.com/nathanmauro/black-box/releases/tag/v0.2.0) JAR predates the
 decision-ledger narrowing and still includes the retired task board; see its
 [release boundaries](docs/releases/v0.2.0.md) and [board retirement notes](docs/board-retirement.md)
@@ -115,10 +115,10 @@ project-scoped recall. The browser interface remains available without the nativ
 | Scope               | Self-hosted memory and lineage server; it records and retrieves context rather than executing coding agents, and no hosted service is offered here.                                                                                                                                                                                                                                       |
 
 **Data and access:** the default server listens on `127.0.0.1:8766` without authentication. Network
-exposure requires [authentication and HTTPS](docs/authentication.md). Source builds default to
+exposure requires [authentication and HTTPS](docs/authentication.md). Builds since 0.5.0 default to
 `SBA_SUMMARY_BACKEND=none`. Set `local` to use a configured local model, or `external` to run
 a summary command. The bundled external Codex command sends transcript text to that provider.
-The published v0.3.0 JAR predates this default. Its [installation instructions](docs/installation.md)
+Published JARs up to v0.4.0 predate this default. Their [installation instructions](docs/installation.md)
 use the `offline` profile. Ingestion redaction is best-effort. See [redaction limits](docs/operations.md#configuration).
 
 ## Architecture and measured behavior

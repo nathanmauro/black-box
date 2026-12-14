@@ -3,8 +3,8 @@
 Start with [installation](installation.md), then [connect an agent](agent-integration.md) and try
 the [capture-and-recall demonstration](showcase.md). The [project README](../README.md) gives the overview.
 
-Unless labeled otherwise, these guides describe the current source checkout (`0.4.0`). See the
-[v0.4.0 release notes](releases/v0.4.0.md) and earlier [v0.3.0](releases/v0.3.0.md) and [v0.2.0](releases/v0.2.0.md) boundaries.
+Unless labeled otherwise, these guides describe the current source checkout (`0.5.0`). See the
+[v0.5.0 release notes](releases/v0.5.0.md) and earlier [v0.4.0](releases/v0.4.0.md), [v0.3.0](releases/v0.3.0.md) and [v0.2.0](releases/v0.2.0.md) boundaries.
 Upgrading source or downloading a JAR does not update an already-running installation.
 
 ## Use Black Box
@@ -23,20 +23,20 @@ Upgrading source or downloading a JAR does not update an already-running install
 
 ## Run and maintain a server
 
-| Guide                                                               | What it covers                                                       |
-| ------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| [Operations](operations.md)                                         | Configuration, services, containers, and file navigation.            |
-| [Storage diagnostics](storage-diagnostics.md)                       | Read-only SQLite, FTS/embedding parity, redaction, and backup checks.|
-| [Continuity diagnostics](continuity-diagnostics.md)                 | Continuity linter and redacted braid-graph JSON/Mermaid export.      |
-| [Authentication](authentication.md)                                 | Browser and bearer access for a network-exposed server.              |
-| [Database recovery](database-recovery.md)                           | Snapshot, restore, and recovery limits.                              |
-| [Durable capture](durable-capture.md)                               | Opt-in local outbox, retry behavior, and acknowledgement limits.     |
-| [Idempotent capture](idempotent-capture.md)                         | Retry a capture without duplicating it.                              |
-| [Capture text limits](capture-text-limits.md)                       | How oversized input is bounded and reported.                         |
-| [Durable stream recovery](durable-stream-recovery.md)               | Recover browser event delivery after a disconnect.                   |
-| [Local writes and Elasticsearch](local-writes-and-elasticsearch.md) | Keep optional indexing separate from canonical writes.               |
-| [PostgreSQL](postgres-backend.md)                                   | Use a separate canonical PostgreSQL database with one API instance.  |
-| [Board retirement](board-retirement.md)                             | Upgrade boundaries for removed execution tools and retained lineage. |
+| Guide                                                               | What it covers                                                        |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| [Operations](operations.md)                                         | Configuration, services, containers, and file navigation.             |
+| [Storage diagnostics](storage-diagnostics.md)                       | Read-only SQLite, FTS/embedding parity, redaction, and backup checks. |
+| [Continuity diagnostics](continuity-diagnostics.md)                 | Continuity linter and redacted braid-graph JSON/Mermaid export.       |
+| [Authentication](authentication.md)                                 | Browser and bearer access for a network-exposed server.               |
+| [Database recovery](database-recovery.md)                           | Snapshot, restore, and recovery limits.                               |
+| [Durable capture](durable-capture.md)                               | Opt-in local outbox, retry behavior, and acknowledgement limits.      |
+| [Idempotent capture](idempotent-capture.md)                         | Retry a capture without duplicating it.                               |
+| [Capture text limits](capture-text-limits.md)                       | How oversized input is bounded and reported.                          |
+| [Durable stream recovery](durable-stream-recovery.md)               | Recover browser event delivery after a disconnect.                    |
+| [Local writes and Elasticsearch](local-writes-and-elasticsearch.md) | Keep optional indexing separate from canonical writes.                |
+| [PostgreSQL](postgres-backend.md)                                   | Use a separate canonical PostgreSQL database with one API instance.   |
+| [Board retirement](board-retirement.md)                             | Upgrade boundaries for removed execution tools and retained lineage.  |
 
 The outbox, stream cursor, and backup tools solve different recovery problems. None of them
 automatically synchronize a local SQLite database with a cloud database.

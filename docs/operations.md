@@ -15,9 +15,9 @@ coverage of closure evidence from a SQLite backup or one read-only transaction.
 Discover the JAR's commands without starting the application:
 
 ```bash
-java -jar target/black-box-0.3.0.jar --help
-java -jar target/black-box-0.3.0.jar ingest --help
-java -jar target/black-box-0.3.0.jar help search
+java -jar target/black-box-0.5.0.jar --help
+java -jar target/black-box-0.5.0.jar ingest --help
+java -jar target/black-box-0.5.0.jar help search
 ```
 
 Top-level `-h` and `help`, and a known command followed by `-h`, also print help and exit
@@ -119,7 +119,7 @@ files and external commands referenced by the installation are not fingerprinted
 For a reviewed build made in an isolated checkout, use its absolute canonical path:
 
 ```bash
-./scripts/deploy-local.sh --prebuilt-jar /path/to/isolated-build/target/black-box-0.3.0.jar
+./scripts/deploy-local.sh --prebuilt-jar /path/to/isolated-build/target/black-box-0.5.0.jar
 ```
 
 Prebuilt mode never runs Maven. Without `--prebuilt-jar`, deployment clean-builds the frontend and
@@ -1193,10 +1193,10 @@ database. It never opens the configured database and never starts the server.
 
 ```bash
 # Dry run (the default): what would be trimmed, nothing written.
-java -Xmx12g -jar target/black-box-0.4.0.jar rebuild-trimmed --snapshot=/path/to/verified-copy.db
+java -Xmx12g -jar target/black-box-0.5.0.jar rebuild-trimmed --snapshot=/path/to/verified-copy.db
 
 # Build and verify a new database from the snapshot copy.
-java -Xmx12g -jar target/black-box-0.4.0.jar rebuild-trimmed --snapshot=/path/to/verified-copy.db \
+java -Xmx12g -jar target/black-box-0.5.0.jar rebuild-trimmed --snapshot=/path/to/verified-copy.db \
   --apply --output=/path/to/trimmed.db [--sample=1000] [--threads=6] [--min-age=14d]
 ```
 

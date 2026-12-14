@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-14
+
+- Rare search terms answer at once. A term with at most 300 full-text matches reads those rows
+  directly instead of walking the time index (2.8 s cold on a 20 GB ledger), and unfiltered search
+  matches source and event-type names through their indexes instead of reading every row, which
+  used to exceed the 2 s read budget.
+- MCP tools no longer return SQL text when a database read fails or runs past its time budget;
+  they answer with a short retry message.
 - Old tool output can be trimmed to a preview that reloads from the agent's own transcript.
   Strings over 2,048 characters in tool events older than 14 days keep their first 1,536 and
   last 512 characters, but only when a transcript record for the same tool call proves them
@@ -39,6 +47,60 @@ All notable changes to this project will be documented in this file.
   a separate reader pool that stops a read at two seconds with 503 `sqlite_read_timeout`. The
   Stream feed page and its filter counts keep their own 20 s and 5 s budgets on that pool; an
   interrupted feed page now answers `sqlite_read_timeout` instead of `read_timeout`.
+- Project timelines page from session index keys. `GET /api/projects/{key}/timeline/page` returns
+  newest-first blocks with an opaque `nextBefore` cursor, reads payloads only for the rows it
+  returns, and builds its total from cached per-session counts. The first page waits about a
+  second for the count (150 ms once a recent count exists) and otherwise carries the last exact
+  count or null. A 76,000-block project's first page went from 503 to about 1 s cold and
+  0.06-0.09 s warm; the project **Timeline** reads 250 events at a time with **Load older blocks**.
+- Model-generated session summaries are opt-in. `SBA_SUMMARY_BACKEND` defaults to `none`; a
+  qualifying handoff becomes the session summary without a model call. Set `local` or `external`
+  to restore model summaries.
+- New shell command results keep a receipt instead of their full output: `metadata.commandReceipt`
+  records the SHA-256 and byte count of the redacted result, and results over 2,048 bytes keep a
+  2,048-byte tail. `sba.ingestion.command-retention.full.enabled` (off by default, 30 days and
+  1 GiB at most) archives the full redacted JSON, served by `GET /api/events/{id}/command-output`.
+- Browse reads long sessions in pages (the newest 50 events, then 250 older per page) and adds a
+  **Commands** view with exit codes, output tails, recorded durations and their distribution,
+  **Copy command**, **Copy output** and **Copy tail**. Turns show recorded plan steps, Markdown
+  previews and Grep and Glob results. Decision cards show rejected alternatives, Evidence and
+  Projection cards show provenance and paths, and **Copy citation** copies an exact event reference.
+- A `/board` page gathers active hazards, invariants, due or stale open loops and recent decisions,
+  optionally for one project. Broadcasts can be resolved, renewed or abandoned from the web or
+  `POST /api/broadcasts/{id}/review`. Hazards expire without a fresh attestation within 48 hours,
+  tentacles leave automatic recall after a 72-hour lease, each project holds at most seven open
+  tentacles (HTTP 409 `open_tentacle_limit`), and new broadcast messages are redacted before
+  storage.
+- A SessionStart hook in `--mode state` (`SBA_RECALL_MODE=state`) injects a project's active
+  hazards, the latest handoff's next action for the checked-out branch, invariants and due
+  follow-ups from `GET /api/broadcasts/session-start`, within 300 bytes.
+- MCP replies are smaller by default. `recallContext`, `recentSessions` and `searchContext` return
+  an index of three hits within 2,400 bytes and 600 tokens; `recallContext` fetches up to five
+  exact events by `ids`, and `detail=full` or a legacy `maxChars` keeps the detailed view. Replies
+  carry a receipt that an identical request within 60 seconds can send as `ifUnchanged` to get
+  `mode: "unchanged"`. `SBA_MCP_COMPACT_CATALOG=true` advertises nine tools instead of 16.
+- Recorder health: `GET /api/diagnostics/doctor` and `./scripts/blackbox doctor [--check]` report
+  backup age, session-link silence, HTTP 5xx rate and database growth against fixed thresholds.
+- Automatic event embeddings run on a background worker from committed positions, so capture and
+  the live stream no longer wait for the embedding provider; an unavailable provider pauses it for
+  30 seconds, and failed rows are retried up to five times. SQLite semantic recall reuses an
+  in-memory snapshot of committed event vectors.
+- Each live stream client gets its own delivery worker, so a slow client no longer holds up capture
+  or shutdown. Missing subagent `spawned` links are repaired from committed parent stamps.
+- HTTP responses are compressed, content-hashed assets are cached for a year, and the project
+  graph, ideas and whole-corpus facets answer `If-None-Match` with 304. The launchd template logs
+  to a rotating file (20 MB segments, 200 MB of archives).
+- Builds use the checked-in Maven Wrapper (`./mvnw`); the quickstart needs a JDK but no Maven.
+  `java -jar … init --dry-run` previews client setup without opening a database, and
+  `scripts/privacy/public_privacy.py` checks staged or tracked text and filenames for private
+  details, locally and in CI.
+- Capture hooks skip Black Box's own MCP responses, keep tool failures with their command receipts,
+  and start fewer processes for ordinary tool completions. Configured credentials are masked in
+  capture identifiers and receipts, and provider error bodies stay out of health responses and
+  logs.
+- Read-only storage tools for closed SQLite copies: `audit_hook_payloads.py`,
+  `verify_ledger_copy.py`, `verify_hook_projection.py` and `rehearse_copy_delta.py` (see
+  `docs/database-recovery.md`), plus `verifyIndexBindings=true` on storage diagnostics.
 
 ## [0.4.0] - 2026-12-13
 

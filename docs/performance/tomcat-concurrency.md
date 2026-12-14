@@ -12,7 +12,7 @@ and choose a new output directory.
 ```shell
 mvn -DskipTests package
 python3 scripts/benchmarks/runtime_envelope/tomcat.py \
-  --jar target/black-box-0.3.0.jar --output /tmp/black-box-thread-comparison
+  --jar target/black-box-0.5.0.jar --output /tmp/black-box-thread-comparison
 ```
 
 The harness stages one JAR, seeds a fresh SQLite database, and starts four loopback JVMs in

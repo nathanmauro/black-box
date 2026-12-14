@@ -95,7 +95,7 @@ describe("actual E2E server launch boundary", () => {
     expect(actual.cwd).toBe(f.tempDir);
     expect(actual.args).toEqual([
       "-jar",
-      path.join(f.repo, "target/black-box-0.4.0.jar"),
+      path.join(f.repo, "target/black-box-0.5.0.jar"),
       "--spring.config.location=classpath:/application.yml",
       "--spring.profiles.active=default",
     ]);

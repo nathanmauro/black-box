@@ -2,7 +2,8 @@
 
 Status: shipped behind flags (2026-12-13). The retention job is off by default
 (`sba.retention.tool-output.enabled`), `rebuild-trimmed` is a dry run unless `--apply`, and the
-cutover has never run against the live recorder. Operator steps: [operations](../operations.md),
+guarded cutover has run once, on a local 20.9 GB recorder (see "Full rebuild" below). Operator
+steps: [operations](../operations.md),
 "Tool output retention". The design and measurements that led here follow the shipped section.
 
 ## What shipped
@@ -103,8 +104,16 @@ when it appears whole in the transcript.
 Extrapolation, unverified: the snapshot's rows older than 14 days hold roughly 18 GB; at the
 slice's 0.51 ratio the whole 20.6 GB database would rebuild to about 11 to 12 GB. Trimming would
 take about 11 minutes at 4 threads and the whole `--apply` run 20 to 30 minutes. The slice is
-heavier per event than the average old row, so treat both figures as rough. The full-snapshot
-rehearsal has not run yet; it waits for an idle machine.
+heavier per event than the average old row, so treat both figures as rough.
+
+## Full rebuild (2026-12-13)
+
+A full `--apply` run on a verified 20.9 GB snapshot of a local recorder wrote a 13.47 GB database
+that passed every verification check, including 1,000 of 1,000 sampled restores. The guarded
+cutover then copied the 697 events captured after the snapshot and replayed 0 logged updates.
+The first attempt failed its sampled restores at 998 of 1,000: two reads of transcripts that
+changed while they were read returned `unreadable`. A rerun passed, and a separate check of 3,000
+trimmed events through the load endpoint returned every original.
 
 ## Where the space goes
 

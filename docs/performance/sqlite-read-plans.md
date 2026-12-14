@@ -16,14 +16,18 @@ The feed and search used to drive from the FTS5 match set and sort every match b
 walk the chronology index and probe the match set (a unary `+` on `e.rowid` keeps SQLite from
 choosing the rowid plan). Facet counts keep the rowid plan because they visit every match.
 
-| Request | Before | After |
-| --- | --- | --- |
-| Stream feed, `sqlite` (68,887 matches) | 12.7 s, 1.9 s | 0.20 s, 0.03 s |
-| Stream feed, no match | 0.007 s | 2.0 s, 0.07 s |
-| `GET /api/search?q=sqlite` | 1.05 s, 0.34 s | 0.02 s |
+| Request                                | Before         | After          |
+| -------------------------------------- | -------------- | -------------- |
+| Stream feed, `sqlite` (68,887 matches) | 12.7 s, 1.9 s  | 0.20 s, 0.03 s |
+| Stream feed, no match                  | 0.007 s        | 2.0 s, 0.07 s  |
+| `GET /api/search?q=sqlite`             | 1.05 s, 0.34 s | 0.02 s         |
 
-A term with no matches now walks the whole index once (about 70 MB). That is the cost accepted
-for making common terms fast.
+Walking the index costs a rare term the most: one with no matches walked all of it, 2.0-2.8 s
+cold. So a page first counts the term's matches, stopping past 300; at or below that it reads the
+matched rows directly (a no-match term: 0.6 ms on the cold copy), and above it walks the index.
+Unfiltered search also matches each term against source and event-type names; those names now
+come from an index seek (about 40 values, under 6 ms) and are probed through their indexes, where
+a per-row `LIKE` used to read every event for a rare term and exceed the 2 s read budget.
 
 ## Exact projects
 
@@ -32,11 +36,11 @@ for a quiet one. `ProjectEventScan` estimates both costs from `agent_sessions` (
 last activity) plus a count of newer index entries bounded by the project's size, and picks the
 cheaper plan. Counts always resolve sessions first.
 
-| Request | Before | After |
-| --- | --- | --- |
-| Stream feed, five-event project | 503 at the 20 s deadline, 9.5 s | 0.03 s |
-| Stream feed, 120,000-event active project | 0.04 s | 0.49 s, 0.05 s |
-| `searchContext`, five-event project | 1.5 s | 0.03 s |
+| Request                                   | Before                          | After          |
+| ----------------------------------------- | ------------------------------- | -------------- |
+| Stream feed, five-event project           | 503 at the 20 s deadline, 9.5 s | 0.03 s         |
+| Stream feed, 120,000-event active project | 0.04 s                          | 0.49 s, 0.05 s |
+| `searchContext`, five-event project       | 1.5 s                           | 0.03 s         |
 
 ## Whole-corpus facet counts
 
@@ -45,9 +49,9 @@ subtracts the no-tool rows the meaningful predicate drops. `EventFacetSnapshots`
 query-free counts for 15 s, and for up to 2 minutes more while one background refresh recomputes
 them. Degraded answers (`busy`, `timeout`, `backfill`) are never cached.
 
-| Request | Before | After |
-| --- | --- | --- |
-| `/api/events/facets` | 5 s timeout | 0.36 s, then 3 ms from the snapshot |
+| Request                              | Before      | After                                                              |
+| ------------------------------------ | ----------- | ------------------------------------------------------------------ |
+| `/api/events/facets`                 | 5 s timeout | 0.36 s, then 3 ms from the snapshot                                |
 | `/api/events/facets?meaningful=true` | 5 s timeout | timeout until the no-tool rows are cached, then 0.8 s, then cached |
 
 ## Project timeline pages
@@ -69,11 +73,11 @@ both exceeded the 2 s read budget for a 64,000-event project and the page return
   request began. A count still running finishes in the background, and the page carries the last
   exact count (at most 30 minutes old) or null.
 
-| Request | Before | After |
-| --- | --- | --- |
+| Request                                             | Before                       | After                                                        |
+| --------------------------------------------------- | ---------------------------- | ------------------------------------------------------------ |
 | First page, 76,000-block project (aliases included) | 503, 503, 2.08 s, then 0.5 s | 1.05 s, 1.01 s (count null), then 0.06-0.09 s with the count |
-| First page, 113,000-block project | not measured | 1.01 s, 1.01 s (count null), 0.81 s (count), then 0.07 s |
-| Second page (`before`) | not measured | 0.04-0.08 s |
+| First page, 113,000-block project                   | not measured                 | 1.01 s, 1.01 s (count null), 0.81 s (count), then 0.07 s     |
+| Second page (`before`)                              | not measured                 | 0.04-0.08 s                                                  |
 
 The legacy offset endpoint still counts the whole project in one read. On the same clone, after
 the first pages had run, `/timeline?limit=1` for the 113,000-block project returned 503 twice
