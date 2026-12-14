@@ -125,6 +125,26 @@ class ToolTranscriptFilesTest {
     }
 
     @Test
+    void aDecompressorThatLingersAfterItsOutputIsWaitedForNotKilled() throws Exception {
+        // Stands in for zstd: prints the file, closes its output, and only then exits.
+        Path lingering = home.resolve("lingering-zstd");
+        Files.writeString(lingering, "#!/bin/sh\ncat \"$2\"\nexec 1>&-\nsleep 0.3\nexit 0\n");
+        assertThat(lingering.toFile().setExecutable(true)).isTrue();
+        String output = big("lingering output");
+        String id = "exec-2b3c4d5e-b513-4691-8742-17a02a9195a4";
+        Path recorded = codex.resolve("rollout-2026-11-01T12-00-00-ghi.jsonl");
+        Files.writeString(Path.of(recorded + ".zst"), commandCompleted(id, output) + "\n");
+        var files =
+                new ToolTranscriptFiles(List.of(home.resolve(".codex/sessions").toString()), lingering.toString());
+        ToolOutputPointer exec = pointer("codex", recorded, id);
+
+        TranscriptEvidence evidence = files.read(List.of(exec)).get(exec);
+
+        assertThat(evidence.status()).isNotEqualTo(Status.UNREADABLE);
+        assertThat(evidence.contains(output)).isTrue();
+    }
+
+    @Test
     void codexRolloutsMovedToArchivedSessionsStillResolve() throws Exception {
         Path archive = Files.createDirectories(home.resolve(".codex/archived_sessions"));
         var archiving = new ToolTranscriptFiles(

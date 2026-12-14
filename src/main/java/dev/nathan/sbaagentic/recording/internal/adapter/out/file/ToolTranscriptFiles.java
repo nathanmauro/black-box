@@ -27,6 +27,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -49,6 +50,7 @@ public class ToolTranscriptFiles implements ToolTranscriptReader {
     private static final String PERSISTED = "Full output saved to: ";
     private static final long MAX_PERSISTED_BYTES = 256L * 1024 * 1024;
     private static final int MAX_NESTED_DEPTH = 4;
+    private static final long ZSTD_EXIT_WAIT_SECONDS = 30;
 
     private final List<Path> roots;
     private final String zstdCommand;
@@ -266,20 +268,24 @@ public class ToolTranscriptFiles implements ToolTranscriptReader {
         } catch (IOException missing) {
             throw new ZstdUnavailable();
         }
+        // zstd closes its output a moment before it exits; killing it at end of stream instead of
+        // waiting turned a good read into "could not decompress", depending on timing.
+        boolean exited = false;
         try (BufferedReader reader =
                 new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
             process.getOutputStream().close();
             scanLines(reader, wanted, folder);
-        } finally {
-            process.destroy();
-        }
-        try {
-            if (process.waitFor() != 0) {
-                throw new IOException("zstd could not decompress " + file.getFileName());
-            }
+            exited = process.waitFor(ZSTD_EXIT_WAIT_SECONDS, TimeUnit.SECONDS);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw new IOException("Interrupted while decompressing", interrupted);
+        } finally {
+            if (!exited) {
+                process.destroyForcibly();
+            }
+        }
+        if (!exited || process.exitValue() != 0) {
+            throw new IOException("zstd could not decompress " + file.getFileName());
         }
     }
 

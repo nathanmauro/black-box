@@ -10,6 +10,9 @@ All notable changes to this project will be documented in this file.
   directly instead of walking the time index (2.8 s cold on a 20 GB ledger), and unfiltered search
   matches source and event-type names through their indexes instead of reading every row, which
   used to exceed the 2 s read budget.
+- Compressed Codex transcripts read reliably. The `zstd` reader was stopped as soon as its
+  output ended instead of being waited for, so a read could fail as "could not decompress"
+  depending on timing.
 - MCP tools no longer return SQL text when a database read fails or runs past its time budget;
   they answer with a short retry message.
 - Old tool output can be trimmed to a preview that reloads from the agent's own transcript.
