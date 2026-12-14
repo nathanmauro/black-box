@@ -67,7 +67,6 @@ def app_options(database):
         "--sba.memory.vector.sqlite-vec-path=",
         "--sba.diagnostics.backup-dir=",
         "--sba.summary.backend=none",
-        "--sba.elasticsearch.enabled=false",
         "--sba.local-ai.enabled=false",
         "--sba.ask.embedding-enabled=false",
         "--sba.continuation.synthesis.enabled=false",

@@ -150,11 +150,11 @@ def build_images(output, codex_version):
         with (output / "maven-build.log").open("w") as log:
             subprocess.run(["mvn", "-q", "-DskipTests", "package"], cwd=staging,
                            stdout=log, stderr=subprocess.STDOUT, check=True, timeout=600)
-        jar = staging / "target/black-box-0.5.0.jar"
+        jar = staging / "target/black-box-0.6.0.jar"
         jar_sha = sha(jar)
         # No VOLUME directive: server database lives only in this disposable container.
         (staging / "Dockerfile").write_text(
-            'FROM eclipse-temurin:21-jre\nWORKDIR /app\nCOPY target/black-box-0.5.0.jar /app/app.jar\n'
+            'FROM eclipse-temurin:21-jre\nWORKDIR /app\nCOPY target/black-box-0.6.0.jar /app/app.jar\n'
             'ENTRYPOINT ["java","-jar","/app/app.jar"]\n')
         (staging / ".dockerignore").write_text("*\n!target/\n!target/*.jar\n")
         with (output / "server-build.log").open("w") as log:
@@ -171,7 +171,7 @@ class BlackBox:
     def __init__(self, docker, image):
         env = {"SBA_PORT": "8766", "SBA_BIND_ADDRESS": "0.0.0.0",
                "SBA_DATASOURCE_URL": "jdbc:sqlite:/tmp/benchmark.db",
-               "SBA_ELASTICSEARCH_ENABLED": "false", "SBA_LOCAL_AI_ENABLED": "false",
+               "SBA_LOCAL_AI_ENABLED": "false",
                "SBA_MEMORY_EMBEDDING_ENABLED": "false", "SBA_ASK_EMBEDDING_ENABLED": "false",
                "SBA_SUMMARY_BACKEND": "local", "SBA_EDITOR_ENABLED": "false"}
         flags = ["--network", "bridge", "-p", "127.0.0.1::8766"]

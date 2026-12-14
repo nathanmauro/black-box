@@ -29,7 +29,6 @@ import org.springframework.jdbc.core.RowMapper;
         properties = {
             "spring.datasource.url=jdbc:sqlite:${java.io.tmpdir}/bb-search-plan-test-${random.uuid}.db",
             "sba.local-ai.enabled=false",
-            "sba.elasticsearch.enabled=false",
             "sba.memory.embedding.enabled=false"
         })
 class SearchQueryPlanTest {

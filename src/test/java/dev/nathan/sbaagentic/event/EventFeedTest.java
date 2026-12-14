@@ -36,7 +36,6 @@ import org.springframework.test.context.ContextConfiguration;
             // memory throws SQLITE_LOCKED on writer collisions, ignoring busy_timeout.
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
-            "sba.elasticsearch.enabled=false",
             "sba.memory.embedding.enabled=false"
         })
 class EventFeedTest {
@@ -52,7 +51,6 @@ class EventFeedTest {
         @Bean
         @Primary
         Clock fixedClock() {
-
             return FIXED_CLOCK;
         }
     }
@@ -1122,12 +1120,10 @@ class EventFeedTest {
     }
 
     private static String uniqueKey(String prefix) {
-
         return prefix + "-" + UUID.randomUUID().toString().replace("-", "");
     }
 
     private static String cursor(SeededEvent event) {
-
         return event.observedAt() + "|" + event.id();
     }
 

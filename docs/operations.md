@@ -1,7 +1,7 @@
 # Run it
 
 Black Box runs as one Spring Boot process, with SQLite as the default canonical store. Capture,
-session lineage, and lexical recall need neither a model nor Elasticsearch. An optional PostgreSQL
+session lineage, search, lexical recall and Ask retrieval need no model and no external service. An optional PostgreSQL
 profile owns a separate database for shared clients; it does not synchronize local history.
 Commands below assume the repository root unless a path is explicit. To download or build Black
 Box for the first time, start with [Install Black Box](installation.md), which also lists what each
@@ -15,9 +15,9 @@ coverage of closure evidence from a SQLite backup or one read-only transaction.
 Discover the JAR's commands without starting the application:
 
 ```bash
-java -jar target/black-box-0.5.0.jar --help
-java -jar target/black-box-0.5.0.jar ingest --help
-java -jar target/black-box-0.5.0.jar help search
+java -jar target/black-box-0.6.0.jar --help
+java -jar target/black-box-0.6.0.jar ingest --help
+java -jar target/black-box-0.6.0.jar help search
 ```
 
 Top-level `-h` and `help`, and a known command followed by `-h`, also print help and exit
@@ -119,7 +119,7 @@ files and external commands referenced by the installation are not fingerprinted
 For a reviewed build made in an isolated checkout, use its absolute canonical path:
 
 ```bash
-./scripts/deploy-local.sh --prebuilt-jar /path/to/isolated-build/target/black-box-0.5.0.jar
+./scripts/deploy-local.sh --prebuilt-jar /path/to/isolated-build/target/black-box-0.6.0.jar
 ```
 
 Prebuilt mode never runs Maven. Without `--prebuilt-jar`, deployment clean-builds the frontend and
@@ -174,9 +174,9 @@ packaging performed for E2E tests, can overwrite `target/` while a service is us
 managed deploy sequence or build in an isolated checkout/output location. A live PID alone does
 not establish health: check `/api/status`, the UI, and a representative API route after restart.
 
-When enabled, the local model and Elasticsearch each use at most 500 ms for the connection and
-read timeouts on their status probes. A shorter configured provider timeout also applies to probes.
-Model completions and search requests use their configured operation timeouts.
+When enabled, the local model uses at most 500 ms for the connection and read timeouts on its
+status probe. A shorter configured provider timeout also applies to probes. Model completions use
+their configured operation timeouts.
 
 ### Stopping and restarting
 
@@ -189,7 +189,7 @@ no `Mcp-Session-Id` and no listening stream (`GET /mcp` answers 405), so MCP cli
 across a restart without reconnecting a session. A request for an unsupported MCP method,
 including `server/discover`, returns JSON-RPC error `-32601` with the original request ID.
 Graceful shutdown then waits for
-in-flight requests and their post-commit fan-out, such as Elasticsearch indexing, for at most
+in-flight requests and their post-commit fan-out, such as the live stream and lineage, for at most
 `spring.lifecycle.timeout-per-shutdown-phase` (2 seconds) per shutdown phase. That bound also ends
 shutdown before browsers reconnect, 3 seconds after a stream ends; a reconnect answered with 503 by
 the stopping server would end the browser's `EventSource`.
@@ -284,8 +284,8 @@ These tables cover the application variables; hook and wrapper variables are sep
 | `SBA_PROJECTS_VOICE_CANONICAL_SCOPE`   | Empty                                        | Optional verified voice project path. When set, exact dated Codex voice-session directories (`~/Documents/Codex/YYYY-MM-DD/realtime-voice-chat[-N]` or `YYYY-MM-DD-new-realtime-voice-chat`) are grouped under it as reversible `codex-voice` aliases. Recorded session paths are preserved and captures are never classified by a project mentioned in conversation. Leave unset to disable; existing `codex-voice` aliases can be removed with `DELETE /api/project-aliases?aliasKey=...`. See [ChatGPT MCP gateway](chatgpt-mcp.md). |
 
 Ingestion redaction applies before storage to event text, tool input/output, and metadata. The
-stored human turn, session title and first human turn, the SQLite full-text index and the optional
-Elasticsearch document are derived from those redacted values. It also
+stored human turn, session title and first human turn, and the SQLite full-text index are derived
+from those redacted values. It also
 applies to newly saved melds and braids: title, body, caller-declared provider/model/prompt version,
 and metadata. The save response and subsequent reads contain the accepted sanitized values.
 Canonical project ownership, ordered input IDs, server-derived source provenance, execution mode,
@@ -783,7 +783,7 @@ The wrappers have their own environment settings:
 These are source defaults, not a claim that a particular client or provider currently accepts
 every model argument. External wrappers require their CLI and credentials in the service context.
 
-### Memory recall and Elasticsearch
+### Memory recall
 
 | Variable                               | Default                  | Purpose                                                                                                          |
 | -------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------- |
@@ -797,14 +797,10 @@ every model argument. External wrappers require their CLI and credentials in the
 | `SBA_MEMORY_RECALL_RELEVANCE_FLOOR`    | `0.61`                   | Cosine floor for semantic-only additions; values at or below zero disable it                                     |
 | `SBA_RECALL_TELEMETRY_PROJECT_ALIASES` | Empty                    | Comma-separated allowlist of safe declared telemetry project aliases                                             |
 | `SBA_SQLITE_VEC_PATH`                  | Empty                    | Optional SQLite native accelerator; empty uses portable Java cosine ranking. PostgreSQL skips extension loading. |
-| `SBA_ELASTICSEARCH_ENABLED`            | `false`                  | Enable optional secondary event indexing                                                                         |
-| `SBA_ELASTICSEARCH_URL`                | `http://localhost:9200`  | Elasticsearch base URL                                                                                           |
-| `SBA_ELASTICSEARCH_INDEX`              | `sba-agentic-events`     | Event index name                                                                                                 |
-| `SBA_ELASTICSEARCH_REPLICAS`           | `0`                      | Replica setting when creating the event index                                                                    |
 
 Semantic recall returns Decisions, Handoffs, Observations, Ideas, and Evidence. Projections are lexical-only;
 summary vectors are stored but not returned by recall, and the full event corpus is not
-semantically indexed. Elasticsearch is independent of memory embeddings. The floor is a dated
+semantically indexed. The floor is a dated
 measurement, not a universal relevance guarantee; remeasure when the model or corpus changes.
 
 #### Automatic event embeddings
@@ -817,8 +813,7 @@ records. A subsequent enabled startup resumes its existing interval. Disabling t
 the interval, so events captured during that disabled period stay outside automatic indexing.
 Pending work from an earlier enabled interval can resume when the operator re-enables embeddings.
 
-HTTP capture and SSE can complete while the worker waits for the provider. An ingest response's
-`indexed` flag continues to report Elasticsearch indexing. The worker acknowledges a canonical
+HTTP capture and SSE can complete while the worker waits for the provider. The worker acknowledges a canonical
 vector after checking the content hash, configured model, dimensions and stored BLOB length.
 The SQLite acceleration index has a separate availability signal. Summary embedding and explicit
 backfill retain their existing entry points. CLI reads do not drive the recorder's projection.
@@ -877,34 +872,46 @@ With PostgreSQL or private in-memory SQLite, the server computes each response d
 
 ### Ask
 
-Ask is a separate retrieval path, and it is off under the shipped defaults. It requires
-`SBA_ELASTICSEARCH_ENABLED=true` (default `false`) and an externally provisioned `agent-memory`
-index: Black Box searches that index but never creates or writes to it. With either missing,
-retrieval reports mode `unavailable`, every Ask query returns no citations, and the answer is the
-fixed string "Answer not found in memory."
+Ask answers from Black Box's own database; it needs no external service. Retrieval runs two legs
+and fuses them by reciprocal rank:
 
-With Elasticsearch reachable and that index populated, query embeddings add hybrid retrieval and an
-unavailable embedder falls back to BM25. The local chat model adds answer synthesis; when retrieval
-found citations but synthesis fails, Ask returns those citations with a degraded-synthesis message.
+- **Lexical:** every recorded event, ranked on SQLite by FTS5 `bm25()` over the question's terms
+  (any term may match; common question words are dropped). While the full-text index is still
+  backfilling, or on PostgreSQL, the same per-term LIKE predicates that search falls back to select
+  recent candidates, ranked by how many distinct terms each contains.
+- **Vector:** kNN over the embedded structured intent (Decisions, Handoffs, Observations, Ideas,
+  Evidence) in the local vector store (sqlite-vec when configured, otherwise brute-force cosine).
+  Questions are embedded with the memory embedding settings above, so they share the stored
+  vectors' model and query prefix. Neighbours below recall's cosine floor
+  (`SBA_MEMORY_RECALL_RELEVANCE_FLOOR`, default `0.61`) are dropped, so an unrelated question gets
+  no vector citations.
 
-`agent-memory` is a historical default that Black Box never writes. The only index this service
-populates is `SBA_ELASTICSEARCH_INDEX` (default `sba-agentic-events`), and that is not the index Ask
-reads. Point `SBA_ASK_MEMORY_INDEX` at an index you actually populate. `sba-agentic-events` is a
-valid target for lexical retrieval, but it carries no vector field, so hybrid retrieval degrades to
-BM25 against it.
+On SQLite each lexical attempt runs under the 2 s read deadline. Questions made of very common
+terms can outrun it on a large ledger; Ask then ranks only the newest 100,000 events by bm25, so
+older matches drop out of that answer. The SQLite LIKE fallback always reads only the newest 20,000
+events, because a rare term would otherwise scan the whole table. If the lexical leg still fails,
+the vector leg answers alone: retrieval mode `vector`, marked `degraded`, with the lexical failure as
+the status message. With embeddings off as well, mode is `unavailable` and the answer is the no-hit
+string below.
 
-| Variable                           | Default                  | Purpose                        |
-| ---------------------------------- | ------------------------ | ------------------------------ |
-| `SBA_ASK_MEMORY_INDEX`             | `agent-memory`           | Ask retrieval index            |
-| `SBA_ASK_VECTOR_FIELD`             | `vector`                 | Vector field in that index     |
-| `SBA_ASK_EMBEDDING_ENABLED`        | `true`                   | Enable Ask query embeddings    |
-| `SBA_ASK_EMBEDDING_URL`            | `http://localhost:11434` | Ask embedding base URL         |
-| `SBA_ASK_EMBEDDING_PATH`           | `/api/embeddings`        | Ask embedding request path     |
-| `SBA_ASK_EMBEDDING_MODEL`          | `nomic-embed-text`       | Ask embedding model            |
-| `SBA_ASK_EMBEDDING_DIMENSIONS`     | `768`                    | Ask vector dimensions          |
-| `SBA_ASK_DEFAULT_CITATIONS`        | `6`                      | Default answer citation count  |
-| `SBA_ASK_DEFAULT_RETRIEVE_RESULTS` | `10`                     | Default retrieval result count |
-| `SBA_ASK_ANSWER_MAX_TOKENS`        | `640`                    | Answer token budget            |
+With embeddings disabled (`SBA_MEMORY_EMBEDDING_ENABLED=false` or `SBA_ASK_EMBEDDING_ENABLED=false`)
+retrieval mode is `lexical`; an embedding failure also falls back to `lexical` and marks the
+response `degraded`. The local chat model adds answer synthesis; when retrieval found citations but
+synthesis fails, Ask returns those citations with a degraded-synthesis message. When neither leg
+finds a matching event the answer is the fixed string "Answer not found in memory." Each citation
+carries the event ID, session, source, project path, timestamp, and a snippet cut around the first
+matching term. Synthesis sends the question and each citation's title, source path and snippet
+(6 citations by default, at most 50 per request; snippets up to 480 characters, cut from any
+recorded event: prompts, tool output, every project) to `SBA_LOCAL_AI_BASE_URL`, which has no
+loopback guard; keep it local unless you mean that text to leave the machine. `GET /api/ask/status` reports the `lexical`, `embeddings`, `vectors` and
+`chat` components.
+
+| Variable                           | Default | Purpose                                                        |
+| ---------------------------------- | ------- | -------------------------------------------------------------- |
+| `SBA_ASK_EMBEDDING_ENABLED`        | `true`  | Use the vector leg; the embedding client is `SBA_MEMORY_EMBEDDING_*` |
+| `SBA_ASK_DEFAULT_CITATIONS`        | `6`     | Default answer citation count                                  |
+| `SBA_ASK_DEFAULT_RETRIEVE_RESULTS` | `10`    | Default retrieval result count                                 |
+| `SBA_ASK_ANSWER_MAX_TOKENS`        | `640`   | Answer token budget                                            |
 
 ### Hook environment variables
 
@@ -999,7 +1006,7 @@ matching. See [Architecture](architecture.md#local-first-and-model-boundaries).
 
 [Authentication](authentication.md) covers browser sessions, bearer requests, and HTTPS deployment.
 [PostgreSQL](postgres-backend.md) covers shared storage and its single-server limits.
-[Local writes and Elasticsearch](local-writes-and-elasticsearch.md) covers the optional local index.
+[Local writes and search](local-writes.md) covers write paths and checking that a write is searchable.
 [Storage diagnostics](storage-diagnostics.md) covers the read-only storage, index-parity, redaction,
 and backup health endpoint. [Recall benchmark](recall-benchmark.md) covers the offline recall
 quality gate.
@@ -1193,10 +1200,10 @@ database. It never opens the configured database and never starts the server.
 
 ```bash
 # Dry run (the default): what would be trimmed, nothing written.
-java -Xmx12g -jar target/black-box-0.5.0.jar rebuild-trimmed --snapshot=/path/to/verified-copy.db
+java -Xmx12g -jar target/black-box-0.6.0.jar rebuild-trimmed --snapshot=/path/to/verified-copy.db
 
 # Build and verify a new database from the snapshot copy.
-java -Xmx12g -jar target/black-box-0.5.0.jar rebuild-trimmed --snapshot=/path/to/verified-copy.db \
+java -Xmx12g -jar target/black-box-0.6.0.jar rebuild-trimmed --snapshot=/path/to/verified-copy.db \
   --apply --output=/path/to/trimmed.db [--sample=1000] [--threads=6] [--min-age=14d]
 ```
 

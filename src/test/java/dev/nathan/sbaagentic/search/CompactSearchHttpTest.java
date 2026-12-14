@@ -25,12 +25,7 @@ import org.springframework.test.context.ContextConfiguration;
 @ContextConfiguration(initializers = TemporarySqliteDatabase.class)
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {
-            "sba.local-ai.enabled=false",
-            "sba.elasticsearch.enabled=false",
-            "sba.memory.embedding.enabled=false",
-            "sba.summary.backend=local"
-        })
+        properties = {"sba.local-ai.enabled=false", "sba.memory.embedding.enabled=false", "sba.summary.backend=local"})
 class CompactSearchHttpTest {
     @LocalServerPort
     int port;
@@ -138,12 +133,8 @@ class CompactSearchHttpTest {
                 .isEqualTo(origin);
         var timed = get("/api/search/compact?q=" + encode(key + " until:2026-08-17"));
         assertThat(mapper.readTree(timed.body()).path("items")).hasSize(2);
-        assertThat(mapper.readTree(timed.body())
-                        .path("coverage")
-                        .path("elastic")
-                        .path("status")
-                        .asText())
-                .isEqualTo("skipped_filters");
+        assertThat(mapper.readTree(timed.body()).path("coverage").has("elastic"))
+                .isFalse();
         var ungrouped = mapper.readTree(get("/api/search/compact?q=" + key + "&groupSimilar=false&limit=50")
                 .body());
         assertThat(ungrouped.path("items")).hasSize(22);

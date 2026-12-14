@@ -4,10 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nathan.sbaagentic.ask.AskModelProperties;
 import dev.nathan.sbaagentic.ask.AskProperties;
-import dev.nathan.sbaagentic.memory.ElasticsearchProperties;
 import dev.nathan.sbaagentic.memory.MemoryEmbeddingProperties;
 import dev.nathan.sbaagentic.memory.MemoryRecallProperties;
-import dev.nathan.sbaagentic.memory.MemoryRetrievalProperties;
 import dev.nathan.sbaagentic.memory.MemoryVectorProperties;
 import dev.nathan.sbaagentic.recording.IngestionProperties;
 import dev.nathan.sbaagentic.summary.SummaryExportProperties;
@@ -26,23 +24,21 @@ class SbaConfigurationTest {
             .withUserConfiguration(SbaConfiguration.class);
 
     @Test
-    void disablesModelSummariesAndElasticsearchByDefault() {
+    void disablesModelSummariesByDefault() {
         contextRunner.run(context -> {
             assertThat(context.getEnvironment().getProperty("sba.summary.backend"))
                     .isEqualTo("none");
             assertThat(context.getBean(SummaryProperties.class).getBackend()).isEqualTo("none");
-            assertThat(context.getBean(ElasticsearchProperties.class).isEnabled())
-                    .isFalse();
             assertThat(context.getBean(AskProperties.class).getDefaultAskCitations())
                     .isEqualTo(6);
-            assertThat(context.getBean(ElasticsearchProperties.class).getIndexName())
-                    .isEqualTo("sba-agentic-events");
+            assertThat(context.getBean(AskProperties.class).isEmbeddingEnabled())
+                    .isTrue();
+            assertThat(context.getEnvironment().containsProperty("sba.elasticsearch.enabled"))
+                    .isFalse();
             assertThat(context.getBean(IngestionProperties.class).getMaxTextLength())
                     .isEqualTo(20_000);
             assertThat(context.getBean(SummaryModelProperties.class).getModel()).isEqualTo("local-model");
             assertThat(context.getBean(AskModelProperties.class).getModel()).isEqualTo("local-model");
-            assertThat(context.getBean(MemoryRetrievalProperties.class).getMemoryIndex())
-                    .isEqualTo("agent-memory");
             assertThat(context.getBean(MemoryEmbeddingProperties.class).getModel())
                     .isEqualTo("nomic-embed-text");
             assertThat(context.getBean(MemoryEmbeddingProperties.class).getDimensions())
@@ -91,8 +87,6 @@ class SbaConfigurationTest {
                     .isFalse();
             assertThat(context.getBean(AskProperties.class).isEmbeddingEnabled())
                     .isFalse();
-            assertThat(context.getBean(ElasticsearchProperties.class).isEnabled())
-                    .isFalse();
         });
     }
 
@@ -107,16 +101,14 @@ class SbaConfigurationTest {
                         "SBA_MEMORY_EMBEDDING_QUERY_PREFIX=query:",
                         "SBA_MEMORY_RECALL_RELEVANCE_FLOOR=0.42",
                         "SBA_SQLITE_VEC_PATH=/tmp/fixture-vec0.dylib",
-                        "SBA_ASK_MEMORY_INDEX=fixture-memory",
-                        "SBA_ELASTICSEARCH_INDEX=fixture-events",
+                        "SBA_ASK_EMBEDDING_ENABLED=false",
+                        "SBA_ASK_DEFAULT_CITATIONS=3",
                         "SBA_REDACT_ENABLED=false")
                 .run(context -> {
                     assertThat(context.getBean(SummaryModelProperties.class).getModel())
                             .isEqualTo("fixture-model");
                     assertThat(context.getBean(AskModelProperties.class).getModel())
                             .isEqualTo("fixture-model");
-                    assertThat(context.getBean(MemoryRetrievalProperties.class).getMemoryIndex())
-                            .isEqualTo("fixture-memory");
                     assertThat(context.getBean(MemoryEmbeddingProperties.class).getModel())
                             .isEqualTo("fixture-embedding");
                     assertThat(context.getBean(MemoryEmbeddingProperties.class).isEnabled())
@@ -129,10 +121,10 @@ class SbaConfigurationTest {
                             .isEqualTo(0.42);
                     assertThat(context.getBean(MemoryVectorProperties.class).getSqliteVecPath())
                             .isEqualTo("/tmp/fixture-vec0.dylib");
-                    assertThat(context.getBean(AskProperties.class).getMemoryIndex())
-                            .isEqualTo("fixture-memory");
-                    assertThat(context.getBean(ElasticsearchProperties.class).getIndexName())
-                            .isEqualTo("fixture-events");
+                    assertThat(context.getBean(AskProperties.class).isEmbeddingEnabled())
+                            .isFalse();
+                    assertThat(context.getBean(AskProperties.class).getDefaultAskCitations())
+                            .isEqualTo(3);
                     assertThat(context.getBean(IngestionProperties.class).isRedactEnabled())
                             .isFalse();
                 });

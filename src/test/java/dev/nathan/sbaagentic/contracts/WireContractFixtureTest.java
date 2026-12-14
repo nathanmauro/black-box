@@ -23,7 +23,6 @@ import dev.nathan.sbaagentic.lineage.SessionLinksResponse;
 import dev.nathan.sbaagentic.lineage.SessionRef;
 import dev.nathan.sbaagentic.memory.CompactSearchPage;
 import dev.nathan.sbaagentic.memory.CompactSearchResult;
-import dev.nathan.sbaagentic.memory.ElasticHealth;
 import dev.nathan.sbaagentic.memory.MemoryEmbeddingBackfillRequest;
 import dev.nathan.sbaagentic.memory.MemoryEmbeddingBackfillResult;
 import dev.nathan.sbaagentic.memory.RecallResult;
@@ -178,7 +177,6 @@ class WireContractFixtureTest {
     }
 
     private JsonNode fixture() throws IOException {
-
         return Boolean.getBoolean("contracts.update")
                 ? objectMapper.readTree(java.nio.file.Path.of("src/test/resources/contracts/wire-fixtures.json")
                         .toFile())
@@ -416,7 +414,6 @@ class WireContractFixtureTest {
     }
 
     private static Map<String, Class<?>> recordClasses() {
-
         return new LinkedHashMap<>(Map.ofEntries(
                 entry("CompactSearchResult", CompactSearchResult.class),
                 entry("CompactSearchResult.Hit", CompactSearchResult.Hit.class),
@@ -462,7 +459,6 @@ class WireContractFixtureTest {
                 entry("DashboardStats", DashboardStats.class),
                 entry("DashboardStats.BreakdownCount", DashboardStats.BreakdownCount.class),
                 entry("DashboardStats.DailyCount", DashboardStats.DailyCount.class),
-                entry("ElasticHealth", ElasticHealth.class),
                 entry("EventFeedItem", EventFeedItem.class),
                 entry("EventFeedResponse", EventFeedResponse.class),
                 entry("EventIngestRequest", EventIngestRequest.class),

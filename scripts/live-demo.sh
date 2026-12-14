@@ -182,7 +182,6 @@ start_recorder() {
     "SBA_PORT=${PORT}"
     "SBA_BIND_ADDRESS=127.0.0.1"
     "SBA_LOCAL_AI_ENABLED=false"
-    "SBA_ELASTICSEARCH_ENABLED=false"
     "SBA_MEMORY_EMBEDDING_ENABLED=${embeddings}"
     "SBA_ASK_EMBEDDING_ENABLED=false"
     "SBA_JUDGE_ENABLED=false"
@@ -358,7 +357,7 @@ act_boot() {
   start_recorder
   wait_for_recorder
   ok "Recorder is up at ${BASE_URL}, starting from 0 sessions and 0 events."
-  note "Local AI, Elasticsearch, the judge and the editor are off."
+  note "Local AI, the judge and the editor are off."
   if [[ "$SEMANTIC" -eq 1 ]]; then
     note "Embeddings are on, through ${EMBEDDING_MODEL} on local Ollama."
   else

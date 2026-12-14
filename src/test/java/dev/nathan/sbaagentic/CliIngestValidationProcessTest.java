@@ -29,7 +29,6 @@ class CliIngestValidationProcessTest {
     Path tempDir;
 
     static Stream<Arguments> invalidCaptures() {
-
         return Stream.of(
                 Arguments.of(List.of("ingest", "important note"), "ingest does not accept positional arguments"),
                 Arguments.of(
@@ -63,7 +62,6 @@ class CliIngestValidationProcessTest {
     }
 
     static Stream<Arguments> validCaptures() {
-
         return Stream.of(
                 Arguments.of(List.of("ingest", "--text=Searchable fixture note"), "manual", "ManualCapture", null),
                 Arguments.of(
@@ -137,7 +135,6 @@ class CliIngestValidationProcessTest {
                 "--sba.editor.enabled=false",
                 "--sba.local-ai.enabled=false",
                 "--sba.summary.backend=local",
-                "--sba.elasticsearch.enabled=false",
                 "--sba.memory.embedding.enabled=false",
                 "--sba.ask.embedding-enabled=false",
                 "--sba.exports.targets[0].enabled=false",

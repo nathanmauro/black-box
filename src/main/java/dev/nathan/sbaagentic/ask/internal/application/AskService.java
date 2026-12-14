@@ -9,10 +9,10 @@ import dev.nathan.sbaagentic.ask.AskResponse;
 import dev.nathan.sbaagentic.ask.AskRetrieveResponse;
 import dev.nathan.sbaagentic.ask.AskStatus;
 import dev.nathan.sbaagentic.ask.internal.application.port.AnswerSynthesizer;
-import dev.nathan.sbaagentic.ask.internal.application.port.QueryEmbedder;
 import dev.nathan.sbaagentic.memory.MemoryHit;
 import dev.nathan.sbaagentic.memory.MemoryRetrievalOperations;
 import dev.nathan.sbaagentic.memory.MemoryRetrievalStatus;
+import dev.nathan.sbaagentic.memory.MemoryRetrievalUnavailable;
 import dev.nathan.sbaagentic.memory.ReciprocalRankFusion;
 import java.util.List;
 import org.springframework.stereotype.Service;
@@ -23,38 +23,38 @@ public class AskService implements AskOperations {
     public static final String NO_HIT_ANSWER = "Answer not found in memory.";
 
     private final MemoryRetrievalOperations memoryRetriever;
-    private final QueryEmbedder queryEmbedder;
     private final AnswerSynthesizer answerSynthesizer;
     private final AskProperties properties;
 
     public AskService(
-            MemoryRetrievalOperations memoryRetriever,
-            QueryEmbedder queryEmbedder,
-            AnswerSynthesizer answerSynthesizer,
-            AskProperties properties) {
+            MemoryRetrievalOperations memoryRetriever, AnswerSynthesizer answerSynthesizer, AskProperties properties) {
         this.memoryRetriever = memoryRetriever;
-        this.queryEmbedder = queryEmbedder;
         this.answerSynthesizer = answerSynthesizer;
         this.properties = properties;
     }
 
+    @Override
     public AskStatus status() {
-        AskComponentStatus elastic = componentStatus(memoryRetriever.status());
-        AskComponentStatus embeddings = queryEmbedder.status();
+        AskComponentStatus lexical = componentStatus(memoryRetriever.lexicalStatus());
+        AskComponentStatus embeddings = properties.isEmbeddingEnabled()
+                ? componentStatus(memoryRetriever.embeddingStatus())
+                : AskComponentStatus.disabled("ask embeddings disabled");
+        AskComponentStatus vectors = componentStatus(memoryRetriever.vectorStatus());
         AskComponentStatus chat = answerSynthesizer.status();
 
         return new AskStatus(
-                properties.getMemoryIndex(),
-                elastic,
+                lexical,
                 embeddings,
+                vectors,
                 chat,
-                properties.getEmbeddingModel(),
-                properties.getEmbeddingDimensions(),
+                memoryRetriever.embeddingModel(),
+                memoryRetriever.embeddingDimensions(),
                 properties.getDefaultAskCitations(),
                 properties.getDefaultRetrieveResults(),
-                retrievalMode(elastic, embeddings));
+                retrievalMode(lexical, embeddings));
     }
 
+    @Override
     public AskRetrieveResponse retrieve(String query, int limit) {
         Retrieval retrieval = retrieveHits(query, safeLimit(limit, properties.getDefaultRetrieveResults()));
 
@@ -66,6 +66,7 @@ public class AskService implements AskOperations {
                 citations(retrieval.hits()));
     }
 
+    @Override
     public AskResponse ask(AskRequest request) {
         String question = request == null || request.question() == null
                 ? ""
@@ -76,9 +77,7 @@ public class AskService implements AskOperations {
         Retrieval retrieval = retrieveHits(question, limit);
         List<AskCitation> citations = citations(retrieval.hits());
         if (citations.isEmpty()) {
-
-            return new AskResponse(
-                    question, NO_HIT_ANSWER, retrieval.mode(), "unavailable".equals(retrieval.mode()), citations);
+            return new AskResponse(question, NO_HIT_ANSWER, retrieval.mode(), retrieval.degraded(), citations);
         }
         try {
             String answer = answerSynthesizer.synthesize(question, citations);
@@ -97,29 +96,51 @@ public class AskService implements AskOperations {
 
     private Retrieval retrieveHits(String query, int limit) {
         if (query == null || query.isBlank()) {
-
             return new Retrieval("empty", false, "empty query", List.of());
         }
 
-        List<MemoryHit> lexical;
+        List<MemoryHit> lexical = List.of();
+        String lexicalFailure = null;
         try {
-            lexical = memoryRetriever.bm25(query, limit);
+            lexical = memoryRetriever.lexical(query, limit);
         } catch (RuntimeException ex) {
-
-            return new Retrieval("unavailable", true, ex.getMessage(), List.of());
+            lexicalFailure = failure(ex, "lexical retrieval failed");
         }
 
-        try {
-            float[] embedding = queryEmbedder.embed(query);
-            List<MemoryHit> vector = memoryRetriever.knn(embedding, limit);
-
-            return new Retrieval(
-                    "hybrid", false, "hybrid bm25 + vector", ReciprocalRankFusion.fuse(lexical, vector, limit));
-        } catch (RuntimeException ex) {
-
-            return new Retrieval(
-                    "bm25", true, ex.getMessage(), lexical.stream().limit(limit).toList());
+        // Switched off on purpose is a choice, not a degradation.
+        boolean vectorEnabled = properties.isEmbeddingEnabled() && memoryRetriever.semanticEnabled();
+        if (!vectorEnabled) {
+            return lexicalFailure == null
+                    ? new Retrieval("lexical", false, "embeddings disabled", limited(lexical, limit))
+                    : new Retrieval("unavailable", true, lexicalFailure, List.of());
         }
+
+        // A lexical failure (often the SQLite read deadline) still leaves the vector leg to answer.
+        List<MemoryHit> vector;
+        try {
+            vector = memoryRetriever.semantic(query, limit);
+        } catch (RuntimeException ex) {
+            String vectorFailure = failure(ex, "vector retrieval failed");
+
+            return lexicalFailure == null
+                    ? new Retrieval("lexical", true, vectorFailure, limited(lexical, limit))
+                    : new Retrieval("unavailable", true, lexicalFailure + "; " + vectorFailure, List.of());
+        }
+        if (lexicalFailure != null) {
+            return new Retrieval("vector", true, lexicalFailure, limited(vector, limit));
+        }
+
+        return new Retrieval(
+                "hybrid", false, "hybrid lexical + vector", ReciprocalRankFusion.fuse(lexical, vector, limit));
+    }
+
+    private static List<MemoryHit> limited(List<MemoryHit> hits, int limit) {
+        return hits.stream().limit(limit).toList();
+    }
+
+    /** Retrieval messages are already scrubbed; anything else (a SQL error) stays generic. */
+    private static String failure(RuntimeException ex, String generic) {
+        return ex instanceof MemoryRetrievalUnavailable && ex.getMessage() != null ? ex.getMessage() : generic;
     }
 
     private List<AskCitation> citations(List<MemoryHit> hits) {
@@ -129,7 +150,6 @@ public class AskService implements AskOperations {
     }
 
     private static AskCitation citation(MemoryHit hit, int number) {
-
         return new AskCitation(
                 number,
                 nullToEmpty(hit.id()),
@@ -155,33 +175,28 @@ public class AskService implements AskOperations {
         return Math.max(1, Math.min(value, 50));
     }
 
-    private static String retrievalMode(AskComponentStatus elastic, AskComponentStatus embeddings) {
-        if (!elastic.available()) {
-
+    private static String retrievalMode(AskComponentStatus lexical, AskComponentStatus embeddings) {
+        if (!lexical.available()) {
             return "unavailable";
         }
 
-        return embeddings.available() ? "hybrid" : "bm25";
+        return embeddings.available() ? "hybrid" : "lexical";
     }
 
     private static AskComponentStatus componentStatus(MemoryRetrievalStatus status) {
-
         return new AskComponentStatus(status.enabled(), status.available(), status.detail());
     }
 
     private static String fallback(String value, String fallback) {
-
         return value == null || value.isBlank() ? fallback : value;
     }
 
     private static String nullToEmpty(String value) {
-
         return value == null ? "" : value;
     }
 
     private static String clamp(String value, int max) {
         if (value == null) {
-
             return "";
         }
 

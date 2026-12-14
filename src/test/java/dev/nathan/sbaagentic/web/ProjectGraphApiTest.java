@@ -26,10 +26,8 @@ import org.springframework.test.web.servlet.MockMvc;
 @ContextConfiguration(initializers = TemporarySqliteDatabase.class)
 @SpringBootTest(
         properties = {
-
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
-            "sba.elasticsearch.enabled=false",
             "sba.ask.embedding-enabled=false",
             "sba.memory.embedding.enabled=false"
         })
@@ -296,7 +294,6 @@ class ProjectGraphApiTest {
     private JsonNode projectByCanonicalKey(JsonNode projects, String canonicalKey) {
         for (JsonNode project : projects) {
             if (canonicalKey.equals(project.path("canonicalKey").asText())) {
-
                 return project;
             }
         }
@@ -316,7 +313,6 @@ class ProjectGraphApiTest {
     private JsonNode captureByKind(JsonNode graph, String kind) {
         for (JsonNode capture : graph.path("captures")) {
             if (kind.equals(capture.path("kind").asText())) {
-
                 return capture;
             }
         }

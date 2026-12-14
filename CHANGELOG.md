@@ -4,6 +4,40 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-14
+
+- Elasticsearch is gone. Black Box no longer ships an Elasticsearch client, writes events to an
+  index at capture time, or reads one at search time; every search surface answers from the
+  canonical database. On one local ledger the Elasticsearch leg was 2.16 s of a 2.4 s
+  `searchContext` call (most of it highlighting), and its event index was missing about a third of
+  the events. The `SBA_ELASTICSEARCH_*` settings, `compose.elasticsearch.yml` and
+  `GET /api/health/elasticsearch` are removed; `/api/status` and `doctor` no longer report an
+  `elasticsearch` entry.
+- `GET /api/search` returns `query` and `local` only (the `elastic` and `elasticHealth` fields are
+  removed). Compact search (`searchContext`, `/api/search/compact`) reports `coverage.local` only,
+  and every hit lists `backends: ["local"]`. `/api/search/fields` serves the curated field list and
+  `/api/search/values` reads distinct stored values.
+- Capture acknowledgements (`/api/events`, `/api/decisions`, `/api/handoffs`, `/api/projections`,
+  `/api/ideas`, `/api/evidence`, the CLI and MCP capture tools) no longer carry the `indexed` flag,
+  which only ever reported the Elasticsearch write.
+- Ask searches Black Box itself. Retrieval ranks every recorded event with SQLite FTS5 `bm25()`
+  over the question's terms (the LIKE scan search falls back to while the index builds, and on
+  PostgreSQL), fuses that by reciprocal rank with vector kNN over the embedded structured intent in
+  the local vector store, and cites each event's ID, session, source, project, timestamp and a
+  snippet around the matching term. Ask no longer reads the external `agent-memory` index, so it now
+  answers on a default install. Questions are embedded with the memory embedding settings, so they
+  match the stored vectors' model and query prefix. Vector neighbours below recall's relevance floor
+  (`SBA_MEMORY_RECALL_RELEVANCE_FLOOR`) are dropped. When the lexical leg fails, for example on
+  the 2 s SQLite read deadline, the vector leg still answers (mode `vector`, marked degraded); a
+  bm25 ranking past the deadline is retried over the newest 100,000 events, and the SQLite LIKE
+  fallback reads only the newest 20,000. With local AI enabled, answer synthesis sends the cited
+  event snippets to `SBA_LOCAL_AI_BASE_URL`.
+- `GET /api/ask/status` reports `lexical`, `embeddings`, `vectors` and `chat` components; the
+  `memoryIndex` and `elasticsearch` fields are removed. The lexical-only retrieval mode is now
+  `lexical` (was `bm25`), and Ask with embeddings switched off on purpose is no longer marked
+  degraded. `SBA_ASK_MEMORY_INDEX`, `SBA_ASK_VECTOR_FIELD` and `SBA_ASK_EMBEDDING_URL`, `_PATH`,
+  `_MODEL` and `_DIMENSIONS` are removed; `SBA_ASK_EMBEDDING_ENABLED` still turns the vector leg off.
+
 ## [0.5.0] - 2026-12-14
 
 - Rare search terms answer at once. A term with at most 300 full-text matches reads those rows

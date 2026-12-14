@@ -123,7 +123,7 @@ beforeEach(() => {
   apiMocks.askStatus.mockReset();
   apiMocks.askStatus.mockResolvedValue({
     chat: { enabled: true, available: true },
-    elasticsearch: { enabled: true, available: true },
+    lexical: { enabled: true, available: true },
   });
   apiMocks.getSessions.mockReset();
   apiMocks.getSessions.mockResolvedValue(sessions);
@@ -201,8 +201,6 @@ beforeEach(() => {
           },
         ]
       : [],
-    elastic: [],
-    elasticHealth: {},
   }));
   apiMocks.searchValues.mockReset();
   apiMocks.searchValues.mockResolvedValue([]);

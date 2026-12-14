@@ -3,8 +3,8 @@
 Start with [installation](installation.md), then [connect an agent](agent-integration.md) and try
 the [capture-and-recall demonstration](showcase.md). The [project README](../README.md) gives the overview.
 
-Unless labeled otherwise, these guides describe the current source checkout (`0.5.0`). See the
-[v0.5.0 release notes](releases/v0.5.0.md) and earlier [v0.4.0](releases/v0.4.0.md), [v0.3.0](releases/v0.3.0.md) and [v0.2.0](releases/v0.2.0.md) boundaries.
+Unless labeled otherwise, these guides describe the current source checkout (`0.6.0`). See the
+[v0.6.0 release notes](releases/v0.6.0.md) and earlier [v0.5.0](releases/v0.5.0.md), [v0.4.0](releases/v0.4.0.md), [v0.3.0](releases/v0.3.0.md) and [v0.2.0](releases/v0.2.0.md) boundaries.
 Upgrading source or downloading a JAR does not update an already-running installation.
 
 ## Use Black Box
@@ -34,7 +34,7 @@ Upgrading source or downloading a JAR does not update an already-running install
 | [Idempotent capture](idempotent-capture.md)                         | Retry a capture without duplicating it.                               |
 | [Capture text limits](capture-text-limits.md)                       | How oversized input is bounded and reported.                          |
 | [Durable stream recovery](durable-stream-recovery.md)               | Recover browser event delivery after a disconnect.                    |
-| [Local writes and Elasticsearch](local-writes-and-elasticsearch.md) | Keep optional indexing separate from canonical writes.                |
+| [Local writes and search](local-writes.md)                          | Write paths, and checking that a write is searchable.                 |
 | [PostgreSQL](postgres-backend.md)                                   | Use a separate canonical PostgreSQL database with one API instance.   |
 | [Board retirement](board-retirement.md)                             | Upgrade boundaries for removed execution tools and retained lineage.  |
 

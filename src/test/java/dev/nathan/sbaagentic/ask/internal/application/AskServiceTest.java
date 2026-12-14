@@ -7,14 +7,14 @@ import dev.nathan.sbaagentic.ask.AskProperties;
 import dev.nathan.sbaagentic.ask.AskRequest;
 import dev.nathan.sbaagentic.ask.AskResponse;
 import dev.nathan.sbaagentic.ask.AskRetrieveResponse;
+import dev.nathan.sbaagentic.ask.AskStatus;
 import dev.nathan.sbaagentic.ask.internal.application.port.AnswerSynthesizer;
-import dev.nathan.sbaagentic.ask.internal.application.port.QueryEmbedder;
 import dev.nathan.sbaagentic.memory.MemoryHit;
 import dev.nathan.sbaagentic.memory.MemoryRetrievalOperations;
 import dev.nathan.sbaagentic.memory.MemoryRetrievalStatus;
+import dev.nathan.sbaagentic.memory.MemoryRetrievalUnavailable;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 
 class AskServiceTest {
@@ -22,8 +22,7 @@ class AskServiceTest {
     @Test
     void returnsDeterministicNoHitAnswerInsteadOfGuessing() {
         FakeMemoryRetriever memory = new FakeMemoryRetriever();
-        AskService service = new AskService(
-                memory, QueryEmbedder.unavailable("disabled"), AnswerSynthesizer.unavailable("disabled"), properties());
+        AskService service = new AskService(memory, AnswerSynthesizer.unavailable("disabled"), properties());
 
         AskResponse response = service.ask(new AskRequest("Where is the deployment decision?", 6));
 
@@ -33,33 +32,134 @@ class AskServiceTest {
     }
 
     @Test
-    void fallsBackToBm25OnlyWhenEmbeddingIsUnavailable() {
+    void fallsBackToLexicalOnlyWhenEmbeddingIsUnavailable() {
         FakeMemoryRetriever memory = new FakeMemoryRetriever();
         memory.lexicalHits.add(hit("lexical", "Lexical Memory"));
+        memory.semanticFailure = new MemoryRetrievalUnavailable("Embedding provider request failed");
 
-        AskService service = new AskService(
-                memory,
-                QueryEmbedder.unavailable("ollama offline"),
-                AnswerSynthesizer.unavailable("disabled"),
-                properties());
+        AskService service = new AskService(memory, AnswerSynthesizer.unavailable("disabled"), properties());
 
         AskRetrieveResponse response = service.retrieve("agent memory", 10);
 
-        assertThat(response.retrievalMode()).isEqualTo("bm25");
+        assertThat(response.retrievalMode()).isEqualTo("lexical");
         assertThat(response.degraded()).isTrue();
+        assertThat(response.statusMessage()).isEqualTo("Embedding provider request failed");
         assertThat(response.results()).extracting(AskCitation::number).containsExactly(1);
         assertThat(response.results()).extracting(AskCitation::title).containsExactly("Lexical Memory");
+    }
+
+    @Test
+    void disabledEmbeddingsAreLexicalWithoutDegradingOrCallingTheVectorLeg() {
+        FakeMemoryRetriever memory = new FakeMemoryRetriever();
+        memory.lexicalHits.add(hit("lexical", "Lexical Memory"));
+        memory.vectorHits.add(hit("vector", "Vector Memory"));
+        AskProperties properties = properties();
+        properties.setEmbeddingEnabled(false);
+
+        AskService service = new AskService(memory, AnswerSynthesizer.unavailable("disabled"), properties);
+
+        AskRetrieveResponse response = service.retrieve("agent memory", 10);
+        AskStatus status = service.status();
+
+        assertThat(response.retrievalMode()).isEqualTo("lexical");
+        assertThat(response.degraded()).isFalse();
+        assertThat(response.results()).extracting(AskCitation::id).containsExactly("lexical");
         assertThat(memory.vectorCalled).isFalse();
+        assertThat(status.embeddings().enabled()).isFalse();
+        assertThat(status.retrievalMode()).isEqualTo("lexical");
+    }
+
+    @Test
+    void fusesLexicalAndVectorRankingsWhenBothLegsAnswer() {
+        FakeMemoryRetriever memory = new FakeMemoryRetriever();
+        memory.lexicalHits.add(hit("shared", "Shared"));
+        memory.lexicalHits.add(hit("lexical-only", "Lexical Only"));
+        memory.vectorHits.add(hit("vector-only", "Vector Only"));
+        memory.vectorHits.add(hit("shared", "Shared"));
+
+        AskService service = new AskService(memory, AnswerSynthesizer.unavailable("disabled"), properties());
+
+        AskRetrieveResponse response = service.retrieve("agent memory", 3);
+        AskStatus status = service.status();
+
+        assertThat(response.retrievalMode()).isEqualTo("hybrid");
+        assertThat(response.degraded()).isFalse();
+        assertThat(response.results())
+                .extracting(AskCitation::id)
+                .containsExactly("shared", "vector-only", "lexical-only");
+        assertThat(response.results()).extracting(AskCitation::number).containsExactly(1, 2, 3);
+        assertThat(status.lexical().available()).isTrue();
+        assertThat(status.vectors().detail()).isEqualTo("brute-force over structured intent");
+        assertThat(status.embeddingModel()).isEqualTo("fixture-embed");
+        assertThat(status.retrievalMode()).isEqualTo("hybrid");
+    }
+
+    @Test
+    void lexicalDeadlineStillAnswersFromTheVectorLeg() {
+        FakeMemoryRetriever memory = new FakeMemoryRetriever();
+        memory.lexicalFailure = new MemoryRetrievalUnavailable("lexical retrieval exceeded the SQLite read deadline");
+        memory.vectorHits.add(hit("vector", "Vector Memory"));
+        AnswerSynthesizer synthesizer = (question, citations) -> "From the vector leg [1]";
+
+        AskService service = new AskService(memory, synthesizer, properties());
+
+        AskRetrieveResponse retrieved = service.retrieve("agent memory", 10);
+        AskResponse answered = service.ask(new AskRequest("agent memory", 6));
+
+        assertThat(retrieved.retrievalMode()).isEqualTo("vector");
+        assertThat(retrieved.degraded()).isTrue();
+        assertThat(retrieved.statusMessage()).isEqualTo("lexical retrieval exceeded the SQLite read deadline");
+        assertThat(retrieved.results()).extracting(AskCitation::id).containsExactly("vector");
+        assertThat(answered.answer()).isEqualTo("From the vector leg [1]");
+        assertThat(answered.degraded()).isTrue();
+        assertThat(answered.citations()).extracting(AskCitation::id).containsExactly("vector");
+    }
+
+    @Test
+    void lexicalFailureWithoutTheVectorLegIsUnavailableWithAGenericMessage() {
+        FakeMemoryRetriever memory = new FakeMemoryRetriever();
+        memory.lexicalFailure = new IllegalStateException("SQLITE_ERROR near private/path");
+        memory.vectorHits.add(hit("vector", "Vector Memory"));
+        AskProperties properties = properties();
+        properties.setEmbeddingEnabled(false);
+
+        AskService service = new AskService(memory, AnswerSynthesizer.unavailable("disabled"), properties);
+
+        AskRetrieveResponse response = service.retrieve("agent memory", 10);
+        AskResponse answered = service.ask(new AskRequest("agent memory", 6));
+
+        assertThat(response.retrievalMode()).isEqualTo("unavailable");
+        assertThat(response.degraded()).isTrue();
+        assertThat(response.statusMessage()).isEqualTo("lexical retrieval failed");
+        assertThat(response.results()).isEmpty();
+        assertThat(memory.vectorCalled).isFalse();
+        assertThat(answered.answer()).isEqualTo(AskService.NO_HIT_ANSWER);
+        assertThat(answered.degraded()).isTrue();
+    }
+
+    @Test
+    void bothLegsFailingIsUnavailableAndNamesBothFailures() {
+        FakeMemoryRetriever memory = new FakeMemoryRetriever();
+        memory.lexicalFailure = new IllegalStateException("SQLITE_ERROR near private/path");
+        memory.semanticFailure = new MemoryRetrievalUnavailable("Embedding provider request failed");
+
+        AskService service = new AskService(memory, AnswerSynthesizer.unavailable("disabled"), properties());
+
+        AskRetrieveResponse response = service.retrieve("agent memory", 10);
+
+        assertThat(response.retrievalMode()).isEqualTo("unavailable");
+        assertThat(response.degraded()).isTrue();
+        assertThat(response.statusMessage()).isEqualTo("lexical retrieval failed; Embedding provider request failed");
+        assertThat(response.results()).isEmpty();
     }
 
     @Test
     void askReturnsCitationsWhenChatSynthesisIsUnavailable() {
         FakeMemoryRetriever memory = new FakeMemoryRetriever();
         memory.lexicalHits.add(hit("first", "First Memory"));
-        QueryEmbedder embedder = query -> new float[] {0.1f, 0.2f, 0.3f};
         AnswerSynthesizer offlineChat = AnswerSynthesizer.unavailable("lm studio offline");
 
-        AskService service = new AskService(memory, embedder, offlineChat, properties());
+        AskService service = new AskService(memory, offlineChat, properties());
 
         AskResponse response = service.ask(new AskRequest("What happened?", 6));
 
@@ -77,7 +177,7 @@ class AskServiceTest {
         memory.lexicalHits.add(hit("two", "Two"));
         AnswerSynthesizer synthesizer = (question, citations) -> "Answer [1] [2]";
 
-        AskService service = new AskService(memory, QueryEmbedder.unavailable("disabled"), synthesizer, properties());
+        AskService service = new AskService(memory, synthesizer, properties());
 
         AskResponse response = service.ask(new AskRequest("What should I remember?", 6));
 
@@ -99,7 +199,6 @@ class AskServiceTest {
     }
 
     private static MemoryHit hit(String id, String title) {
-
         return new MemoryHit(
                 id,
                 1.0,
@@ -116,25 +215,55 @@ class AskServiceTest {
     private static final class FakeMemoryRetriever implements MemoryRetrievalOperations {
         private final List<MemoryHit> lexicalHits = new ArrayList<>();
         private final List<MemoryHit> vectorHits = new ArrayList<>();
-        private final AtomicBoolean vectorCalledRef = new AtomicBoolean();
+        private RuntimeException lexicalFailure;
+        private RuntimeException semanticFailure;
         private boolean vectorCalled;
 
         @Override
-        public MemoryRetrievalStatus status() {
-
-            return MemoryRetrievalStatus.available("agent-memory");
+        public MemoryRetrievalStatus lexicalStatus() {
+            return MemoryRetrievalStatus.available("SQLite FTS5 bm25 over recorded events");
         }
 
         @Override
-        public List<MemoryHit> bm25(String query, int limit) {
+        public MemoryRetrievalStatus embeddingStatus() {
+            return MemoryRetrievalStatus.available("fixture-embed");
+        }
+
+        @Override
+        public MemoryRetrievalStatus vectorStatus() {
+            return MemoryRetrievalStatus.available("brute-force over structured intent");
+        }
+
+        @Override
+        public boolean semanticEnabled() {
+            return true;
+        }
+
+        @Override
+        public String embeddingModel() {
+            return "fixture-embed";
+        }
+
+        @Override
+        public int embeddingDimensions() {
+            return 3;
+        }
+
+        @Override
+        public List<MemoryHit> lexical(String query, int limit) {
+            if (lexicalFailure != null) {
+                throw lexicalFailure;
+            }
 
             return lexicalHits.stream().limit(limit).toList();
         }
 
         @Override
-        public List<MemoryHit> knn(float[] embedding, int limit) {
-            vectorCalledRef.set(true);
+        public List<MemoryHit> semantic(String query, int limit) {
             vectorCalled = true;
+            if (semanticFailure != null) {
+                throw semanticFailure;
+            }
 
             return vectorHits.stream().limit(limit).toList();
         }

@@ -1,21 +1,16 @@
 package dev.nathan.sbaagentic.recording;
 
-import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.sun.net.httpserver.HttpServer;
 import dev.nathan.sbaagentic.SbaAgenticApplication;
-import java.io.IOException;
-import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -31,8 +26,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * An agent displays a launchd service's configuration: the capture keeps that evidence, while the
- * stored event, its full-text index, its reads, its session and its Elasticsearch document never
- * hold the credential. Fake values only, through the real HTTP ingest and canonical SQLite store.
+ * stored event, its full-text index, its reads and its session never hold the credential. Fake values only, through the real HTTP ingest and canonical SQLite store.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class ConfigSecretRedactionHttpTest {
@@ -107,36 +101,13 @@ class ConfigSecretRedactionHttpTest {
     static Path tempDir;
 
     private final TestRestTemplate http = new TestRestTemplate();
-    private final Map<String, String> elasticDocuments = new ConcurrentHashMap<>();
-    private HttpServer elastic;
     private ServletWebServerApplicationContext app;
     private JdbcTemplate jdbc;
     private ObjectMapper mapper;
     private String base;
 
     @BeforeAll
-    void start() throws IOException {
-        elastic = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        elastic.createContext("/", exchange -> {
-            String body = new String(exchange.getRequestBody().readAllBytes(), UTF_8);
-            String path = exchange.getRequestURI().getPath();
-            if (path.contains("/_doc/")) {
-                elasticDocuments.put(path.substring(path.lastIndexOf('/') + 1), body);
-            }
-            if ("HEAD".equals(exchange.getRequestMethod())) {
-                // A missing index makes the client create it before its first document.
-                exchange.sendResponseHeaders(404, -1);
-                exchange.close();
-
-                return;
-            }
-            byte[] ok = "{\"acknowledged\":true,\"result\":\"created\"}".getBytes(UTF_8);
-            exchange.getResponseHeaders().add("Content-Type", "application/json");
-            exchange.sendResponseHeaders(200, ok.length);
-            exchange.getResponseBody().write(ok);
-            exchange.close();
-        });
-        elastic.start();
+    void start() {
         app = (ServletWebServerApplicationContext) new SpringApplicationBuilder(SbaAgenticApplication.class)
                 .run(
                         "--spring.config.location=classpath:/application.yml",
@@ -147,10 +118,6 @@ class ConfigSecretRedactionHttpTest {
                         "--sba.editor.enabled=false",
                         "--sba.local-ai.enabled=false",
                         "--sba.summary.backend=local",
-                        "--sba.elasticsearch.enabled=true",
-                        "--sba.elasticsearch.base-url=http://127.0.0.1:"
-                                + elastic.getAddress().getPort(),
-                        "--sba.elasticsearch.index-name=config-redaction",
                         "--sba.memory.embedding.enabled=false",
                         "--sba.ask.embedding-enabled=false",
                         "--sba.ingestion.redact-enabled=true",
@@ -164,7 +131,6 @@ class ConfigSecretRedactionHttpTest {
     @AfterAll
     void stop() {
         if (app != null) app.close();
-        if (elastic != null) elastic.stop(0);
     }
 
     @ParameterizedTest
@@ -227,12 +193,6 @@ class ConfigSecretRedactionHttpTest {
         assertThat(fetched.getBody().toString())
                 .doesNotContain(FAKE_SEGMENT, FAKE_SEGMENT_2, "F4KE7")
                 .contains("com.example.blackbox");
-        assertThat(elasticDocuments.get(eventId))
-                .isNotNull()
-                .doesNotContain(FAKE_SEGMENT, FAKE_SEGMENT_2)
-                .contains("Bash via PostToolUse");
-        assertThat(mapper.readTree(elasticDocuments.get(eventId)).path("text").asText())
-                .isEmpty();
     }
 
     @Test
@@ -252,10 +212,6 @@ class ConfigSecretRedactionHttpTest {
         assertThat(stored.get("human_text").toString()).contains("<string>[REDACTED]</string>");
         assertThat(stored.get("first_human_turn")).isEqualTo(stored.get("human_text"));
         assertThat(ftsHits(eventId, "\"" + FAKE_SEGMENT + "\"")).isZero();
-        assertThat(elasticDocuments.get(eventId))
-                .isNotNull()
-                .doesNotContain(FAKE_SEGMENT, FAKE_SEGMENT_2)
-                .contains("is what plutil shows");
     }
 
     /**
@@ -415,10 +371,6 @@ class ConfigSecretRedactionHttpTest {
             }
             assertThat(http.getForObject(base + "/api/events/" + eventId, String.class))
                     .as(captured.getKey())
-                    .doesNotContain(HOOK_SECRETS);
-            assertThat(elasticDocuments.get(eventId))
-                    .as(captured.getKey())
-                    .isNotNull()
                     .doesNotContain(HOOK_SECRETS);
         }
         assertThat(jdbc.queryForObject(
@@ -601,7 +553,6 @@ class ConfigSecretRedactionHttpTest {
             assertThat(http.getForObject(base + "/api/events/" + eventId, String.class))
                     .as(what)
                     .doesNotContain(LAUNCHD_SECRETS);
-            assertThat(elasticDocuments.get(eventId)).as(what).isNotNull().doesNotContain(LAUNCHD_SECRETS);
             Map<String, Object> sessionRow = jdbc.queryForMap(
                     "SELECT title, first_human_turn, summary FROM agent_sessions WHERE client_session_id = ?", session);
             assertThat(sessionRow.values().toString()).as(what).doesNotContain(LAUNCHD_SECRETS);
@@ -627,7 +578,6 @@ class ConfigSecretRedactionHttpTest {
     }
 
     private static Map<String, Object> bash(String command, String stdout) {
-
         return Map.of(
                 "hook_event_name",
                 "PostToolUse",
@@ -643,7 +593,6 @@ class ConfigSecretRedactionHttpTest {
 
     /** Runs scripts/hooks/sba-agent-hook.sh on one payload and returns the event it recorded. */
     private String runHook(String session, String toolName, Map<String, Object> fields) throws Exception {
-
         return runHook(session, toolName, fields, false);
     }
 
@@ -742,7 +691,6 @@ class ConfigSecretRedactionHttpTest {
     }
 
     private int ftsHits(String eventId, String match) {
-
         return jdbc.queryForObject(
                 "SELECT count(*) FROM event_fts JOIN agent_events e ON e.rowid = event_fts.rowid"
                         + " WHERE event_fts MATCH ? AND e.id = ?",

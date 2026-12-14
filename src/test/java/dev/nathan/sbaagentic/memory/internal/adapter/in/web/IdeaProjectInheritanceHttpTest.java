@@ -58,7 +58,6 @@ class IdeaProjectInheritanceHttpTest {
                         "--sba.editor.enabled=false",
                         "--sba.local-ai.enabled=false",
                         "--sba.summary.backend=local",
-                        "--sba.elasticsearch.enabled=false",
                         "--sba.memory.embedding.enabled=false",
                         "--sba.ask.embedding-enabled=false",
                         "--spring.main.banner-mode=off",
@@ -85,7 +84,6 @@ class IdeaProjectInheritanceHttpTest {
     }
 
     static Stream<Arguments> captures() {
-
         return Stream.of("http", "mcp")
                 .flatMap(transport -> Stream.of(CANONICAL, ALIAS).map(repo -> Arguments.of(transport, repo)));
     }
@@ -221,14 +219,11 @@ class IdeaProjectInheritanceHttpTest {
     }
 
     private Map<String, Object> row(String id) {
-
         return jdbc.queryForMap("SELECT * FROM agent_events WHERE id=?", id);
     }
 
     private JsonNode capture(String transport, Map<String, Object> arguments) throws Exception {
-        if (transport.equals("http"))
-
-            return http("POST", "/api/ideas", arguments);
+        if (transport.equals("http")) return http("POST", "/api/ideas", arguments);
 
         JsonNode response = rpc("tools/call", Map.of("name", "captureIdea", "arguments", arguments));
         assertThat(response.path("isError").asBoolean()).as(response.toString()).isFalse();
@@ -237,12 +232,10 @@ class IdeaProjectInheritanceHttpTest {
     }
 
     private JsonNode list(String query) throws Exception {
-
         return http("GET", "/api/ideas?" + query, null);
     }
 
     private String encode(String value) {
-
         return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 

@@ -71,7 +71,6 @@ class SessionProjectChronologyHttpTest {
                 "--sba.editor.enabled=false",
                 "--sba.local-ai.enabled=false",
                 "--sba.summary.backend=local",
-                "--sba.elasticsearch.enabled=false",
                 "--sba.memory.embedding.enabled=false",
                 "--sba.ask.embedding-enabled=false",
                 "--spring.main.banner-mode=off",
@@ -395,7 +394,6 @@ class SessionProjectChronologyHttpTest {
     }
 
     private static double elapsedMs(long start) {
-
         return (System.nanoTime() - start) / 1_000_000.0;
     }
 
@@ -446,7 +444,6 @@ class SessionProjectChronologyHttpTest {
     }
 
     private JsonNode project(Fixture f, String repo) {
-
         return nodes(get(f, "/api/projects")).stream()
                 .filter(p -> repo.equals(p.path("canonicalKey").asText()))
                 .findFirst()
@@ -454,17 +451,14 @@ class SessionProjectChronologyHttpTest {
     }
 
     private static List<JsonNode> nodes(JsonNode array) {
-
         return StreamSupport.stream(array.spliterator(), false).toList();
     }
 
     private static List<String> ids(JsonNode array) {
-
         return nodes(array).stream().map(p -> p.path("id").asText()).toList();
     }
 
     private static List<String> idsForRepo(JsonNode array, String repo) {
-
         return nodes(array).stream()
                 .filter(p -> repo.equals(p.path("cwd").asText()))
                 .map(p -> p.path("id").asText())
@@ -472,22 +466,18 @@ class SessionProjectChronologyHttpTest {
     }
 
     private static String scope() {
-
         return "/fixture/session-chronology/" + UUID.randomUUID();
     }
 
     private static String postgresUsername() {
-
         return System.getenv().getOrDefault("SBA_POSTGRES_TEST_USERNAME", "blackbox_test");
     }
 
     private static String postgresPassword() {
-
         return System.getenv().getOrDefault("SBA_POSTGRES_TEST_PASSWORD", "blackbox_disposable_test");
     }
 
     private static Connection postgresConnection() throws Exception {
-
         return DriverManager.getConnection(
                 System.getenv("SBA_POSTGRES_TEST_URL"), postgresUsername(), postgresPassword());
     }

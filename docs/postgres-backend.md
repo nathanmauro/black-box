@@ -35,8 +35,9 @@ schema's tables and indexes on first startup. Opting into legacy data retirement
 [retirement and upgrade notes](board-retirement.md).
 
 For a core deployment without model services, set `SBA_LOCAL_AI_ENABLED=false`,
-`SBA_MEMORY_EMBEDDING_ENABLED=false`, `SBA_ELASTICSEARCH_ENABLED=false`, and
-`SBA_SUMMARY_BACKEND=none`. Set `SBA_ASK_EMBEDDING_ENABLED=false` to disable Ask embeddings as well.
+`SBA_MEMORY_EMBEDDING_ENABLED=false`, and `SBA_SUMMARY_BACKEND=none`; Ask then stays lexical.
+PostgreSQL has no FTS5 index, so search and Ask's lexical leg use per-term LIKE scans over the
+canonical tables.
 
 ## Cloud image startup contract
 
@@ -127,7 +128,7 @@ server: anonymous and wrong-token read/write denial, bearer-only requests withou
 idempotent capture/replay, full tool input/output and provenance retrieval, bounded MCP discovery
 with source follow-through, MCP capture/recall, exact project isolation, Decision replacement/history,
 SSE event delivery and a scheduled heartbeat, and persistence plus idempotent replay after restart.
-Model services and Elasticsearch are disabled. This is a direct loopback service check; it does not
+Model services are disabled. This is a direct loopback service check; it does not
 prove managed-proxy buffering/timeouts, TLS, browser or phone use, OAuth, migration, or backup/restore.
 
 Run the cloud startup guard without a JVM or database:

@@ -37,7 +37,6 @@ import org.springframework.test.web.servlet.MockMvc;
         properties = {
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
-            "sba.elasticsearch.enabled=false",
             "sba.ask.embedding-enabled=false",
             "sba.memory.embedding.enabled=false",
             // A credential-named setting: its value is masked everywhere and must never surface.
@@ -589,7 +588,6 @@ class ContinuityControllerTest {
     // --------------------------------------------------------------------------------- helpers
 
     private String body(String url) throws Exception {
-
         return http.perform(get(url))
                 .andExpect(status().isOk())
                 .andReturn()
@@ -598,12 +596,10 @@ class ContinuityControllerTest {
     }
 
     private JsonNode getJson(String url) throws Exception {
-
         return json.readTree(body(url));
     }
 
     private String mermaid(String url) throws Exception {
-
         return http.perform(get(url))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith("text/plain"))
@@ -634,7 +630,6 @@ class ContinuityControllerTest {
     private static JsonNode finding(JsonNode report, String rule) {
         for (JsonNode f : report.path("findings")) {
             if (rule.equals(f.path("rule").asText())) {
-
                 return f;
             }
         }
@@ -652,7 +647,6 @@ class ContinuityControllerTest {
     private static JsonNode node(JsonNode graph, String ref) {
         for (JsonNode n : graph.path("nodes")) {
             if (ref.equals(n.path("ref").asText())) {
-
                 return n;
             }
         }
@@ -704,7 +698,6 @@ class ContinuityControllerTest {
                     try {
                         String decoded = new String(decoder.getValue().decode(slice), StandardCharsets.ISO_8859_1);
                         if (decoded.contains(CONFIGURED_SECRET)) {
-
                             return true;
                         }
                     } catch (IllegalArgumentException notBase64) {

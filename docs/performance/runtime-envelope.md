@@ -16,7 +16,7 @@ In CI the harness owns and reaps its child processes. To use an existing service
 mvn -q -DskipTests package
 out="$(mktemp -d)/envelope"
 python3 scripts/benchmarks/runtime_envelope/run.py \
-  --jar target/black-box-0.5.0.jar --output "$out" --seconds 120 --rounds 2
+  --jar target/black-box-0.6.0.jar --output "$out" --seconds 120 --rounds 2
 ```
 
 The output directory must be new. It contains `report.json`, per-process GC logs and memory

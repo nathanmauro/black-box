@@ -18,12 +18,7 @@ import org.springframework.test.context.ContextConfiguration;
 /** Ingest-time human-turn classification, human titles, and the {@code humanOnly} read paths. */
 @ContextConfiguration(initializers = TemporarySqliteDatabase.class)
 @SpringBootTest(
-        properties = {
-            "sba.local-ai.enabled=false",
-            "sba.summary.backend=local",
-            "sba.elasticsearch.enabled=false",
-            "sba.memory.embedding.enabled=false"
-        })
+        properties = {"sba.local-ai.enabled=false", "sba.summary.backend=local", "sba.memory.embedding.enabled=false"})
 class HumanTurnStoreTest {
 
     private static final String REMINDER =
@@ -51,7 +46,6 @@ class HumanTurnStoreTest {
     }
 
     private String ingest(String client, String eventType, String text) {
-
         return ingest(client, eventType, text, Map.of());
     }
 
@@ -76,7 +70,6 @@ class HumanTurnStoreTest {
     }
 
     private AgentSession session(String client) {
-
         return repository.findSession(source, client).orElseThrow();
     }
 

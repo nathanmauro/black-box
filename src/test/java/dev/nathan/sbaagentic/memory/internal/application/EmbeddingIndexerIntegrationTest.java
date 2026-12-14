@@ -35,7 +35,6 @@ import org.springframework.test.context.ContextConfiguration;
         properties = {
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
-            "sba.elasticsearch.enabled=false",
             "sba.ask.embedding-enabled=false",
             "sba.memory.embedding.enabled=true"
         })
@@ -213,7 +212,6 @@ class EmbeddingIndexerIntegrationTest {
 
     private EventIngestRequest event(
             String clientSessionId, String eventType, String text, Map<String, Object> metadata) {
-
         return new EventIngestRequest(
                 "codex",
                 clientSessionId,
@@ -248,7 +246,6 @@ class EmbeddingIndexerIntegrationTest {
         @Bean
         @Primary
         CountingTextEmbedder countingTextEmbedder() {
-
             return new CountingTextEmbedder();
         }
     }
@@ -260,19 +257,16 @@ class EmbeddingIndexerIntegrationTest {
 
         @Override
         public EmbeddingVector embedDocument(String text) {
-
             return embed(text);
         }
 
         @Override
         public EmbeddingVector embedQuery(String text) {
-
             return embed(text);
         }
 
         @Override
         public String documentContentHash(String text) {
-
             return EmbeddingVector.contentHash(text);
         }
 
@@ -287,19 +281,16 @@ class EmbeddingIndexerIntegrationTest {
 
         @Override
         public boolean available() {
-
             return true;
         }
 
         @Override
         public String model() {
-
             return "test-model";
         }
 
         @Override
         public int dimensions() {
-
             return 3;
         }
 
@@ -308,7 +299,6 @@ class EmbeddingIndexerIntegrationTest {
         }
 
         int calls() {
-
             return calls.get();
         }
 

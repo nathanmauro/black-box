@@ -14,7 +14,7 @@
 #
 # What this script does, in order:
 #   1. Spins up a DEDICATED demo database (never touches your real history).
-#   2. Starts the recorder itself, with local AI + Elasticsearch disabled.
+#   2. Starts the recorder itself, with local AI and embeddings disabled.
 #   3. Seeds a believable cross-agent story over the REST API.
 #   4. Calls /api/recall and pretty-prints the structured result — the proof.
 #   5. Opens the UI and tells you how to explore, then how to stop the demo.
@@ -191,8 +191,8 @@ source "${PROJECT_DIR}/scripts/demo/recorder-jar.sh"
 ensure_recorder_jar
 JAR="$RECORDER_JAR"
 
-step "Starting the recorder on the demo database (local AI OFF, Elasticsearch OFF)"
-# Launch in the background on the dedicated DB. Local AI and Elasticsearch are
+step "Starting the recorder on the demo database (local AI OFF, embeddings OFF)"
+# Launch in the background on the dedicated DB. Local AI and embeddings are
 # disabled so the demo needs no GPU and no external services — it is fully local
 # and self-contained. stdout/stderr go to the log file for troubleshooting.
 # Spring/JVM overrides, profiles, and working-directory application files must not
@@ -200,7 +200,7 @@ step "Starting the recorder on the demo database (local AI OFF, Elasticsearch OF
 runtime_env=("PATH=$PATH" "HOME=$HOME" "LANG=${LANG:-C}"
   "SBA_DATASOURCE_URL=${DATASOURCE_URL}" "SBA_PORT=${PORT}"
   "SBA_BIND_ADDRESS=127.0.0.1" "SBA_LOCAL_AI_ENABLED=false"
-  "SBA_ELASTICSEARCH_ENABLED=false" "SBA_MEMORY_EMBEDDING_ENABLED=false"
+  "SBA_MEMORY_EMBEDDING_ENABLED=false"
   "SBA_ASK_EMBEDDING_ENABLED=false" "SBA_JUDGE_ENABLED=false"
   "SBA_SUMMARY_BACKEND=local" "SBA_EDITOR_ENABLED=false")
 [[ -z "${JAVA_HOME:-}" ]] || runtime_env+=("JAVA_HOME=$JAVA_HOME")
@@ -244,7 +244,7 @@ ok "Recorder is healthy at ${BASE_URL}"
 # the port while our JVM was starting. The background subshell execs Java in place.
 [[ "$(port_listener_pids)" == "$APP_PID" ]] \
   || die "The healthy listener does not belong exclusively to this demo; refusing to seed."
-ok "$(printf '%s' "$status_json" | jq -r '"Empty demo DB: \(.storage.sessions) sessions · local AI \(if .localAi.enabled then "on" else "off" end) · Elasticsearch \(if .elasticsearch.enabled then "on" else "off" end)"')"
+ok "$(printf '%s' "$status_json" | jq -r '"Empty demo DB: \(.storage.sessions) sessions · local AI \(if .localAi.enabled then "on" else "off" end)"')"
 hold 1
 
 # --------------------------------------------------------------------------- #

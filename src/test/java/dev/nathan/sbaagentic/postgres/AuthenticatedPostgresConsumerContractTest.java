@@ -101,7 +101,6 @@ class AuthenticatedPostgresConsumerContractTest {
         properties.put("sba.ingestion.command-retention.full.enabled", "true");
         properties.put("sba.local-ai.enabled", "false");
         properties.put("sba.summary.backend", "local");
-        properties.put("sba.elasticsearch.enabled", "false");
         properties.put("sba.memory.embedding.enabled", "false");
         properties.put("sba.ask.embedding-enabled", "false");
         properties.put("SBA_AUTH_ENABLED", "true");

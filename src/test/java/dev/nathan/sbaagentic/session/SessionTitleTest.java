@@ -19,7 +19,6 @@ import org.springframework.test.context.ContextConfiguration;
             // memory throws SQLITE_LOCKED on writer collisions, ignoring busy_timeout.
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
-            "sba.elasticsearch.enabled=false",
             "sba.memory.embedding.enabled=false"
         })
 class SessionTitleTest {
@@ -77,18 +76,15 @@ class SessionTitleTest {
     }
 
     private EventIngestRequest event(String session, String type, String text, String toolName, Instant at) {
-
         return new EventIngestRequest(
                 "claude", session, null, type, "agent", text, "/tmp/project", toolName, null, null, Map.of(), at);
     }
 
     private String titleOf(String clientSessionId) {
-
         return repository.findSession("claude", clientSessionId).orElseThrow().title();
     }
 
     private String sessionId(String clientSessionId) {
-
         return repository.findSession("claude", clientSessionId).orElseThrow().id();
     }
 }

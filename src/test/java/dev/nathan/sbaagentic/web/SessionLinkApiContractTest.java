@@ -25,7 +25,6 @@ import org.springframework.test.web.servlet.MockMvc;
         properties = {
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
-            "sba.elasticsearch.enabled=false",
             "sba.ask.embedding-enabled=false",
             "sba.memory.embedding.enabled=false"
         })
@@ -191,7 +190,6 @@ class SessionLinkApiContractTest {
 
     private String linkJson(String parentSessionId, String childSessionId, String linkType, String taskId)
             throws Exception {
-
         return objectMapper.writeValueAsString(new LinkBody(parentSessionId, childSessionId, linkType, taskId));
     }
 

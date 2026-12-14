@@ -40,7 +40,6 @@ import org.springframework.test.context.ContextConfiguration;
 @SpringBootTest(
         properties = {
             "sba.local-ai.enabled=false",
-            "sba.elasticsearch.enabled=false",
             "sba.ask.embedding-enabled=false",
             "sba.memory.embedding.enabled=false",
             "sba.summary.backend=external"
@@ -302,17 +301,14 @@ class HandoffSummaryFinalizationTest {
     }
 
     private AgentSession session() {
-
         return catalog.findSession("claude", client).orElseThrow();
     }
 
     private String summary() {
-
         return session().summary();
     }
 
     private Optional<String> source() {
-
         return catalog.summarySource(session().id());
     }
 
@@ -322,13 +318,11 @@ class HandoffSummaryFinalizationTest {
         @Bean
         @Primary
         ScriptedModel scriptedModel() {
-
             return new ScriptedModel();
         }
 
         @Bean
         SummaryRecordings summaryRecordings() {
-
             return new SummaryRecordings();
         }
     }
@@ -344,7 +338,6 @@ class HandoffSummaryFinalizationTest {
         @Override
         public Optional<String> summarize(String transcript) {
             if (transcript.contains(DRAIN_MARKER)) {
-
                 return Optional.of("drained");
             }
             transcripts.add(transcript);
@@ -353,7 +346,6 @@ class HandoffSummaryFinalizationTest {
         }
 
         int calls() {
-
             return transcripts.size();
         }
 
@@ -378,7 +370,6 @@ class HandoffSummaryFinalizationTest {
         }
 
         List<String> summariesOf(String sessionId) {
-
             return recorded.stream()
                     .filter(event -> event.session().id().equals(sessionId))
                     .map(event -> event.session().summary())

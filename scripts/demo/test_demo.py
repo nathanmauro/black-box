@@ -82,7 +82,7 @@ class DemoIsolationTest(unittest.TestCase):
             self.assertNotEqual(actual["env"].get(name), poison[name], name)
         self.assertEqual(actual["env"]["SBA_SUMMARY_BACKEND"], "local")
         for name in ("SBA_LOCAL_AI_ENABLED", "SBA_MEMORY_EMBEDDING_ENABLED",
-                     "SBA_ASK_EMBEDDING_ENABLED", "SBA_JUDGE_ENABLED", "SBA_ELASTICSEARCH_ENABLED"):
+                     "SBA_ASK_EMBEDDING_ENABLED", "SBA_JUDGE_ENABLED"):
             self.assertEqual(actual["env"][name], "false", name)
         self.assertEqual(actual["env"]["SBA_BIND_ADDRESS"], "127.0.0.1")
         self.assertIn("--spring.config.location=classpath:/application.yml", actual["args"])

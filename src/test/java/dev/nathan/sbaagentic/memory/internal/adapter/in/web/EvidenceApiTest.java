@@ -30,12 +30,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 @ContextConfiguration(initializers = TemporarySqliteDatabase.class)
 @SpringBootTest(
-        properties = {
-            "sba.local-ai.enabled=false",
-            "sba.summary.backend=local",
-            "sba.elasticsearch.enabled=false",
-            "sba.memory.embedding.enabled=false"
-        })
+        properties = {"sba.local-ai.enabled=false", "sba.summary.backend=local", "sba.memory.embedding.enabled=false"})
 @AutoConfigureMockMvc
 class EvidenceApiTest {
     @Autowired
@@ -275,7 +270,6 @@ class EvidenceApiTest {
     private ToolCallback callback(String name) {
         for (ToolCallback callback : callbacks.getToolCallbacks()) {
             if (callback.getToolDefinition().name().equals(name)) {
-
                 return callback;
             }
         }

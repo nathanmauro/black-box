@@ -114,7 +114,6 @@ class PostgresBackendContractTest {
                         "--fixture.audit-secret=" + STORAGE_CANARY,
                         "--sba.local-ai.enabled=false",
                         "--sba.summary.backend=local",
-                        "--sba.elasticsearch.enabled=false",
                         "--sba.memory.embedding.enabled=false",
                         "--sba.ask.embedding-enabled=false",
                         "--spring.main.banner-mode=off",

@@ -34,7 +34,6 @@ import org.springframework.test.context.ContextConfiguration;
         properties = {
             "spring.datasource.hikari.connection-timeout=1000",
             "sba.memory.embedding.enabled=false",
-            "sba.elasticsearch.enabled=false",
             "sba.local-ai.enabled=false"
         })
 class SnapshotHttpTest {
@@ -250,7 +249,6 @@ class SnapshotHttpTest {
     }
 
     private URI url(String path) {
-
         return URI.create("http://127.0.0.1:" + port + path);
     }
 

@@ -23,7 +23,6 @@ import org.springframework.test.web.servlet.MockMvc;
             "sba.local-ai.base-url=http://192.0.2.10:1234",
             "sba.local-ai.timeout=1s",
             "sba.summary.backend=local",
-            "sba.elasticsearch.enabled=false",
             "sba.memory.embedding.enabled=false",
             "sba.ask.embedding-enabled=false",
         })

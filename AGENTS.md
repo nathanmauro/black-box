@@ -7,7 +7,8 @@ Black Box is a local-first, writable/queryable memory bus for coding agents. Age
 structured intent through decisions, handoffs, and observations, then recall that context later
 through MCP, HTTP, CLI, or the web surface. The selected relational database is canonical:
 SQLite remains the local default; the optional PostgreSQL profile supports a shared server.
-Treat Elasticsearch and model summaries as optional supporting systems.
+Search and Ask answer from that database alone (SQLite FTS5 and the local vector store); treat
+embedding models, the local chat model and model summaries as optional supporting systems.
 
 ## Response style
 
@@ -26,7 +27,7 @@ Default to normal prose: concise, direct, professional, and complete.
   examples.
 - Preserve local-first behavior and the SQLite default. A PostgreSQL deployment owns its separate
   canonical database; selecting a profile does not synchronize history or permit multiple API
-  replicas. Elasticsearch and model-generated summaries are off by default. To enable model summaries,
+  replicas. Model-generated summaries are off by default. To enable model summaries,
   choose `SBA_SUMMARY_BACKEND=local` for an OpenAI-compatible server or `external` for a command.
   Document that transcript text can leave the machine through the selected provider.
 - Preserve the write-plus-query loop as the core product distinction. Black Box is not a passive
@@ -49,8 +50,8 @@ or live services.
 
 2. Frame
    - State the current slice and what is out of scope.
-   - Identify external or persistent systems involved: SQLite DBs, Elasticsearch, local model
-     servers, MCP clients, hook config, launchd jobs, exported docs, or browser state.
+   - Identify external or persistent systems involved: SQLite DBs, local model servers, MCP
+     clients, hook config, launchd jobs, exported docs, or browser state.
    - For risky changes, write down the safety contract before changing code.
 
 3. Plan
@@ -245,7 +246,7 @@ ArchUnit tests.
 Modules (first package segment = owning capability):
 
 - `recording` — canonical session/event capture, redaction, and the relational write boundary
-- `memory` — recall, search/facets, memory embeddings, optional Elasticsearch projection
+- `memory` — recall, search/facets, memory embeddings and vectors, Ask retrieval
 - `lineage` — session links, hook-derived subagent relationships, child counts, and session DAGs
 - `project` — logical project identity, aliases, catalog, timelines, secure open-in-editor
 - `summary` — session finalization from standing handoffs, with opt-in local or external model summaries
@@ -258,8 +259,7 @@ Each module keeps a hexagonal internal layout: `internal/domain`, `internal/appl
   describe an optional `spi/` layout; no `spi/` package exists in the current tree.)
 - Controllers call application use cases or a module facade, never repositories; application code
   never depends on web/MCP/JDBC/process implementations directly.
-- Captures commit **before** optional fan-out (Elasticsearch indexing, SSE broadcast, discovery,
-  summaries). SQLite is the local default; the optional PostgreSQL profile owns a separate
+- Captures commit **before** optional fan-out (embedding, SSE broadcast, discovery, summaries). SQLite is the local default; the optional PostgreSQL profile owns a separate
   shared database. Optional indexes are rebuildable. Do not infer history synchronization or safe
   multiple API replicas from PostgreSQL support; see `docs/postgres-backend.md`.
 - No global `controller`/`service`/`util`/`common` buckets; tests mirror production packages.

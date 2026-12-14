@@ -19,7 +19,6 @@ import org.springframework.test.web.servlet.MockMvc;
             // A temp file DB takes the production WAL + busy_timeout path; cache=shared
             // memory throws SQLITE_LOCKED on writer collisions, ignoring busy_timeout.
             "sba.local-ai.enabled=false",
-            "sba.elasticsearch.enabled=false",
             "sba.ask.embedding-enabled=false",
             "sba.memory.embedding.enabled=false",
             "sba.summary.backend=external",

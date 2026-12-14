@@ -31,7 +31,6 @@ import org.springframework.transaction.support.TransactionTemplate;
             "server.address=127.0.0.1",
             "sba.editor.enabled=false",
             "sba.local-ai.enabled=false",
-            "sba.elasticsearch.enabled=false",
             "sba.memory.embedding.enabled=false",
             "sba.ask.embedding-enabled=false",
             "sba.summary.backend=local"

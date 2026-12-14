@@ -22,7 +22,7 @@ dev.nathan.sbaagentic.<module>
     │   └── port/
     └── adapter/
         ├── in/{web,mcp,cli}/
-        └── out/{sqlite,elasticsearch,filesystem,model}/
+        └── out/{sqlite,http,filesystem,process}/
 ```
 
 This is a vocabulary, not a folder quota. A small feature stays small until several cohesive types
@@ -36,8 +36,8 @@ or a dependency boundary justify another package.
 - HTTP request and response records live beside their controller. JDBC row projections live beside
   their SQLite adapter. Neither is a domain model by default.
 - Controllers call application use cases or a module facade, never repositories.
-- Application code depends on domain types and owned ports, never web, MCP, CLI, JDBC,
-  Elasticsearch, servlet, filesystem, or process implementations.
+- Application code depends on domain types and owned ports, never web, MCP, CLI, JDBC, HTTP
+  client, servlet, filesystem, or process implementations.
 - Infrastructure implements a port owned by the consuming feature.
 - A module may import another module's root API, never its `internal` packages; no `spi/` package exists in the current tree.
 - Cross-module reads use a narrow API. Cross-module reactions prefer explicit application events.
@@ -55,9 +55,9 @@ or a dependency boundary justify another package.
 | Module | Responsibility |
 | --- | --- |
 | `recording` | Canonical session/event capture, redaction, raw feed, and SQLite write boundary |
-| `query` | The one grammar-v2 query-string parser (pure, dependency-free); SQL/ES compilation stays in the consuming modules |
+| `query` | The one grammar-v2 query-string parser (pure, dependency-free); SQL compilation stays in the consuming modules |
 | `project` | Logical project identity, aliases, catalog, timelines, and melds |
-| `memory` | Recall, context assembly, search/facets, and optional Elasticsearch projection |
+| `memory` | Recall, context assembly, search/facets, and local Ask retrieval (FTS5 bm25 plus vector kNN) |
 | `summary` | Session finalization, summary backends, transcript export |
 | `ask` | Retrieval orchestration and answer synthesis |
 | `lineage` | Session links, hook-derived subagent relationships, child counts, and session DAG projection |

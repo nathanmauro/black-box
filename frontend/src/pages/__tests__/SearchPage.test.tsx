@@ -73,14 +73,12 @@ beforeEach(() => {
   mocks.askStatus.mockReset();
   mocks.askStatus.mockResolvedValue({
     chat: { enabled: false, available: false },
-    elasticsearch: { enabled: false, available: false },
+    lexical: { enabled: false, available: false },
   });
   search.mockReset();
   search.mockImplementation(async (query: string) => ({
     query,
     local: [],
-    elastic: [],
-    elasticHealth: {},
   }));
   mocks.openInEditor.mockReset();
   mocks.openInEditor.mockResolvedValue({ status: "opened" });
@@ -151,8 +149,6 @@ describe("SearchPage", () => {
     search.mockRejectedValueOnce(new Error("search backend offline")).mockResolvedValueOnce({
       query: "kind:Decision project_group:/Users/sample/Developer/proj/sba-agentic",
       local: [],
-      elastic: [],
-      elasticHealth: {},
     });
 
     render(() => <SearchPage project={selectedProject} />);
@@ -230,7 +226,7 @@ describe("SearchPage", () => {
   it("warns that Ask is not scoped by selected project", async () => {
     mocks.askStatus.mockResolvedValue({
       chat: { enabled: true, available: true },
-      elasticsearch: { enabled: true, available: true },
+      lexical: { enabled: true, available: true },
     });
 
     render(() => <SearchPage mode="ask" showModeTabs={false} project={selectedProject} />);
@@ -269,8 +265,6 @@ describe("SearchPage", () => {
           metadata: {},
         },
       ],
-      elastic: [],
-      elasticHealth: {},
     });
     render(() => <SearchPage />);
     const group = (await screen.findByRole("heading", { name: "Decisions & handoffs" }))
@@ -297,8 +291,6 @@ describe("SearchPage", () => {
     search.mockResolvedValue({
       query: "tool:Read",
       local: [event],
-      elastic: [],
-      elasticHealth: {},
     });
     const selectSession = vi.fn();
 

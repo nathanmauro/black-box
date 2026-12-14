@@ -119,14 +119,12 @@ public class SqliteVecVectorStore implements MemoryVectorStore {
     @Override
     @Transactional(readOnly = true)
     public List<ScoredKey> knn(EmbeddingVector query, int k, Predicate<String> keyFilter) {
-
         return nearest(query, k, keyFilter, false);
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<ScoredKey> knnEvents(EmbeddingVector query, int k, Predicate<String> keyFilter) {
-
         return nearest(query, k, key -> key.startsWith("event:") && keyFilter.test(key), true);
     }
 
@@ -134,17 +132,14 @@ public class SqliteVecVectorStore implements MemoryVectorStore {
         Objects.requireNonNull(query, "query");
         Objects.requireNonNull(keyFilter, "keyFilter");
         if (k <= 0) {
-
             return List.of();
         }
         if (!available.get() || !matchesConfiguredModel(query)) {
-
             return eventsOnly ? fallback.knnEvents(query, k, keyFilter) : fallback.knn(query, k, keyFilter);
         }
         try {
             int vectorCount = vectorCount();
             if (vectorCount == 0) {
-
                 return List.of();
             }
             int fetchLimit = initialFetchLimit(k, vectorCount);
@@ -156,7 +151,6 @@ public class SqliteVecVectorStore implements MemoryVectorStore {
                         .limit(k)
                         .toList();
                 if (filtered.size() == k || matches.size() < fetchLimit || fetchLimit >= vectorCount) {
-
                     return filtered;
                 }
                 fetchLimit = growFetchLimit(fetchLimit, vectorCount);
@@ -177,7 +171,6 @@ public class SqliteVecVectorStore implements MemoryVectorStore {
         List<String> distinctKeys =
                 keys.stream().filter(Objects::nonNull).distinct().toList();
         if (distinctKeys.isEmpty()) {
-
             return Map.of();
         }
 
@@ -208,11 +201,9 @@ public class SqliteVecVectorStore implements MemoryVectorStore {
     private int vectorCount() {
         Long count = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM memory_vec", Long.class);
         if (count == null || count <= 0) {
-
             return 0;
         }
         if (count > Integer.MAX_VALUE) {
-
             return Integer.MAX_VALUE;
         }
 
@@ -220,7 +211,6 @@ public class SqliteVecVectorStore implements MemoryVectorStore {
     }
 
     private List<ScoredKey> queryNearest(EmbeddingVector query, int fetchLimit) {
-
         return jdbcTemplate.query(
                 """
                 SELECT key, distance
@@ -255,7 +245,6 @@ public class SqliteVecVectorStore implements MemoryVectorStore {
 
     void upsert(StoredEmbedding embedding) {
         if (!available.get()) {
-
             return;
         }
         if (!matchesConfiguredModel(embedding.vector())) {
@@ -277,7 +266,6 @@ public class SqliteVecVectorStore implements MemoryVectorStore {
 
     void deleteFor(String targetKind, String targetId) {
         if (!available.get()) {
-
             return;
         }
         try {
@@ -289,13 +277,16 @@ public class SqliteVecVectorStore implements MemoryVectorStore {
     }
 
     private boolean matchesConfiguredModel(EmbeddingVector vector) {
-
         return embeddingProperties.getModel().equals(vector.model())
                 && embeddingProperties.getDimensions() == vector.values().length;
     }
 
-    boolean available() {
+    @Override
+    public String backend() {
+        return available.get() ? "sqlite-vec" : "brute-force";
+    }
 
+    boolean available() {
         return available.get();
     }
 }

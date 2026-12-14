@@ -53,7 +53,6 @@ import org.springframework.test.web.servlet.MockMvc;
         properties = {
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
-            "sba.elasticsearch.enabled=false",
             "sba.ask.embedding-enabled=false",
             "sba.memory.embedding.enabled=false",
             "sba.memory.embedding.model=" + StorageDiagnosticsControllerTest.MODEL,

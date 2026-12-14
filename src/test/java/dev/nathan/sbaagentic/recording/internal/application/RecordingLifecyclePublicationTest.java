@@ -44,9 +44,8 @@ class RecordingLifecyclePublicationTest {
         };
         EventIngestService service = new EventIngestService(
                 store, new IngestionProperties(), new RedactionService(new IngestionProperties()), published -> {
-                    if (published instanceof EventRecorded recorded) {
+                    if (published instanceof EventRecorded) {
                         sequence.add("recorded");
-                        recorded.markIndexed();
                     } else if (published instanceof SessionStopped) {
                         sequence.add("stopped");
                     }
@@ -67,7 +66,7 @@ class RecordingLifecyclePublicationTest {
                 observedAt));
 
         assertThat(sequence).containsExactly("persisted", "recorded", "stopped");
-        assertThat(response.indexed()).isTrue();
+        assertThat(response.eventId()).isEqualTo(event.id());
     }
 
     @Test

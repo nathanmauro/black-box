@@ -35,7 +35,6 @@ import org.springframework.test.web.servlet.MockMvc;
         properties = {
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
-            "sba.elasticsearch.enabled=false",
             "sba.ask.embedding-enabled=false",
             "sba.memory.embedding.enabled=true"
         })
@@ -232,10 +231,8 @@ class ProjectContinuityTest {
             Callable<String> contender = () -> {
                 start.await();
                 try {
-
                     return decision("/fixture/race", "Contender", target).eventId();
                 } catch (IllegalArgumentException expected) {
-
                     return "rejected";
                 }
             };
@@ -305,23 +302,19 @@ class ProjectContinuityTest {
     }
 
     private CaptureDecisionRequest request(String session, String repo, String text, String supersedes) {
-
         return new CaptureDecisionRequest(
                 "manual", session, repo, text, "Verified reason", List.of(), .9, List.of(), supersedes);
     }
 
     private RecallResult query(String project, String query, boolean history) {
-
         return recall.recall(null, project, query, 168, List.of("decision"), 50, history);
     }
 
     private static List<String> ids(RecallResult result) {
-
         return result.items().stream().map(RecalledItem::eventId).toList();
     }
 
     private static RecalledItem item(RecallResult result, String id) {
-
         return result.items().stream()
                 .filter(i -> i.eventId().equals(id))
                 .findFirst()
@@ -329,7 +322,6 @@ class ProjectContinuityTest {
     }
 
     private long count(String table) {
-
         return jdbc.queryForObject("SELECT count(*) FROM " + table, Long.class);
     }
 
@@ -338,7 +330,6 @@ class ProjectContinuityTest {
         @Bean
         @Primary
         FixtureEmbedder fixtureEmbedder() {
-
             return new FixtureEmbedder();
         }
     }
@@ -348,12 +339,10 @@ class ProjectContinuityTest {
         String lastQuery;
 
         public boolean available() {
-
             return available;
         }
 
         public String documentContentHash(String text) {
-
             return EmbeddingVector.contentHash(text);
         }
 
@@ -361,7 +350,6 @@ class ProjectContinuityTest {
             // The selected project's vectors rank below 65 out-of-project vectors. Filtering a
             // global top-50 page afterward would lose both valid project hits.
             if (text.contains("Storage") && !text.matches("(?s).*Storage design [0-9]+.*")) {
-
                 return new EmbeddingVector(model(), new float[] {.8f, .6f});
             }
 
@@ -375,17 +363,14 @@ class ProjectContinuityTest {
         }
 
         public String model() {
-
             return "continuity-fixture";
         }
 
         public int dimensions() {
-
             return 2;
         }
 
         private EmbeddingVector vector() {
-
             return new EmbeddingVector(model(), new float[] {1, 0});
         }
     }

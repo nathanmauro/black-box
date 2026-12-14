@@ -116,7 +116,6 @@ class PackageArchitectureTest {
                         "org.springframework.jdbc..",
                         "jakarta.servlet..",
                         "com.fasterxml.jackson..",
-                        "org.elasticsearch..",
                         "java.nio.file..",
                         "java.io..")
                 .allowEmptyShould(true));
@@ -149,7 +148,6 @@ class PackageArchitectureTest {
     private boolean crossesIntoAnotherModuleInternalPackage(Dependency dependency) {
         String targetPackage = dependency.getTargetClass().getPackageName();
         if (!targetPackage.startsWith(BASE + ".") || !targetPackage.contains(".internal.")) {
-
             return false;
         }
         String originModule = moduleOf(dependency.getOriginClass());
@@ -162,7 +160,6 @@ class PackageArchitectureTest {
         String packageName = type.getPackageName();
         String prefix = BASE + ".";
         if (!packageName.startsWith(prefix)) {
-
             return null;
         }
         String remainder = packageName.substring(prefix.length());
@@ -178,7 +175,6 @@ class PackageArchitectureTest {
         for (String node : graph.keySet()) {
             List<String> cycle = visit(node, graph, visited, active, path);
             if (!cycle.isEmpty()) {
-
                 return cycle;
             }
         }
@@ -202,7 +198,6 @@ class PackageArchitectureTest {
             return cycle;
         }
         if (!visited.add(node)) {
-
             return List.of();
         }
         active.add(node);
@@ -210,7 +205,6 @@ class PackageArchitectureTest {
         for (String target : graph.getOrDefault(node, Set.of())) {
             List<String> cycle = visit(target, graph, visited, active, path);
             if (!cycle.isEmpty()) {
-
                 return cycle;
             }
         }

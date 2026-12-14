@@ -1,6 +1,5 @@
 package dev.nathan.sbaagentic.platform.internal.adapter.in.web;
 
-import dev.nathan.sbaagentic.memory.MemorySearchOperations;
 import dev.nathan.sbaagentic.recording.DashboardStats;
 import dev.nathan.sbaagentic.recording.RecordingCatalog;
 import dev.nathan.sbaagentic.summary.SummaryModelOperations;
@@ -15,39 +14,26 @@ public class SystemController {
 
     private final RecordingCatalog repository;
     private final SummaryModelOperations localAiClient;
-    private final MemorySearchOperations memorySearch;
 
-    public SystemController(
-            RecordingCatalog repository, SummaryModelOperations localAiClient, MemorySearchOperations memorySearch) {
+    public SystemController(RecordingCatalog repository, SummaryModelOperations localAiClient) {
         this.repository = repository;
         this.localAiClient = localAiClient;
-        this.memorySearch = memorySearch;
     }
 
     @GetMapping("/status")
     public Map<String, Object> status() {
-
         return Map.of(
                 "storage", repository.stats(),
-                "localAi", localAiClient.health(),
-                "elasticsearch", memorySearch.elasticHealth());
+                "localAi", localAiClient.health());
     }
 
     @GetMapping("/stats")
     public DashboardStats stats() {
-
         return repository.dashboardStats();
     }
 
     @GetMapping("/health/local-ai")
     public Object localAiHealth() {
-
         return localAiClient.health();
-    }
-
-    @GetMapping("/health/elasticsearch")
-    public Object elasticsearchHealth() {
-
-        return memorySearch.elasticHealth();
     }
 }

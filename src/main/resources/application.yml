@@ -17,7 +17,7 @@ spring:
     mcp:
       server:
         name: black-box
-        version: 0.5.0
+        version: 0.6.0
         # Stateless: every POST /mcp stands alone, so a restart never strands a client holding a
         # session id the new process does not know, and GET /mcp answers 405 instead of opening a
         # listening stream. Black Box never pushes server-initiated MCP messages.
@@ -129,13 +129,6 @@ sba:
         template: classpath:/exports/summary-markdown.mustache
         subdirectory-template: "{{month}}"
         filename-template: "{{date}}-{{slug}}-{{shortId}}.md"
-  elasticsearch:
-    enabled: ${SBA_ELASTICSEARCH_ENABLED:false}
-    base-url: ${SBA_ELASTICSEARCH_URL:http://localhost:9200}
-    index-name: ${SBA_ELASTICSEARCH_INDEX:sba-agentic-events}
-    number-of-replicas: ${SBA_ELASTICSEARCH_REPLICAS:0}
-    timeout: 5s
-    capture-timeout: ${SBA_ELASTICSEARCH_CAPTURE_TIMEOUT:250ms}
   memory:
     embedding:
       enabled: ${SBA_MEMORY_EMBEDDING_ENABLED:true}
@@ -153,14 +146,8 @@ sba:
       telemetry:
         project-aliases: ${SBA_RECALL_TELEMETRY_PROJECT_ALIASES:}
   ask:
-    memory-index: ${SBA_ASK_MEMORY_INDEX:agent-memory}
-    vector-field: ${SBA_ASK_VECTOR_FIELD:vector}
+    # Ask embeds questions with sba.memory.embedding; this only switches its vector leg off.
     embedding-enabled: ${SBA_ASK_EMBEDDING_ENABLED:true}
-    embedding-base-url: ${SBA_ASK_EMBEDDING_URL:http://localhost:11434}
-    embedding-path: ${SBA_ASK_EMBEDDING_PATH:/api/embeddings}
-    embedding-model: ${SBA_ASK_EMBEDDING_MODEL:nomic-embed-text}
-    embedding-dimensions: ${SBA_ASK_EMBEDDING_DIMENSIONS:768}
-    embedding-timeout: 5s
     default-ask-citations: ${SBA_ASK_DEFAULT_CITATIONS:6}
     default-retrieve-results: ${SBA_ASK_DEFAULT_RETRIEVE_RESULTS:10}
     answer-max-tokens: ${SBA_ASK_ANSWER_MAX_TOKENS:640}

@@ -29,7 +29,7 @@ import org.springframework.test.context.ContextConfiguration;
 /**
  * Offline recall quality benchmark: a seeded multi-project corpus, the real capture and recall
  * stack on a throwaway SQLite file, and a deterministic hashing embedder in place of Ollama. No
- * Elasticsearch, model server, or network call is involved.
+ * model server or network call is involved.
  *
  * <p>Run it alone with {@code scripts/recall-benchmark.sh}. System properties
  * {@code sba.bench.iterations} (measured runs per query, default 3) and
@@ -44,7 +44,6 @@ import org.springframework.test.context.ContextConfiguration;
         properties = {
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
-            "sba.elasticsearch.enabled=false",
             "sba.ask.embedding-enabled=false",
             "sba.memory.embedding.enabled=true"
         })
@@ -149,7 +148,6 @@ class RecallQualityBenchmarkTest {
     }
 
     private static String outcomeKey(QueryOutcome outcome) {
-
         return outcome.suite() + "|" + outcome.id();
     }
 
@@ -159,7 +157,6 @@ class RecallQualityBenchmarkTest {
         @Bean
         @Primary
         HashingTextEmbedder hashingTextEmbedder() {
-
             return new HashingTextEmbedder(SyntheticRecallCorpus.LEXICON);
         }
     }

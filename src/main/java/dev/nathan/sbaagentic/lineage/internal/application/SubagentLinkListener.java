@@ -22,7 +22,7 @@ import org.springframework.stereotype.Component;
  * SubagentStart and SubagentStop carry the full parent metadata, so a link is attempted
  * on each: whichever arrives first while the parent session exists wins, the other is
  * swallowed as a duplicate. Runs synchronously inside ingest (after alias discovery at
- * order 10 and search indexing at order 20), so it must never throw for expected cases.
+ * order 10), so it must never throw for expected cases.
  */
 @Component
 public class SubagentLinkListener {
@@ -42,12 +42,10 @@ public class SubagentLinkListener {
     public void linkSubagentSession(EventRecorded recorded) {
         AgentEvent event = recorded.event();
         if (!isSubagentLifecycleEvent(event.eventType())) {
-
             return;
         }
         String parentClientSessionId = parentClientSessionId(event.metadata());
         if (parentClientSessionId == null) {
-
             return;
         }
         Optional<AgentSession> parent = sessions.findSession(event.source(), parentClientSessionId);
@@ -77,7 +75,6 @@ public class SubagentLinkListener {
 
     private static String parentClientSessionId(Map<String, Object> metadata) {
         if (metadata == null) {
-
             return null;
         }
 

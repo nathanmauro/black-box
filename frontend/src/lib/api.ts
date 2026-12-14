@@ -94,18 +94,9 @@ export type EventFacetCounts = {
   reason?: string | null;
 };
 
-export type ElasticHealth = {
-  enabled?: boolean;
-  available?: boolean;
-  detail?: string;
-  [key: string]: unknown;
-};
-
 export type SearchResponse = {
   query: string;
   local: AgentEvent[];
-  elastic: Array<AgentEvent | Record<string, unknown>>;
-  elasticHealth?: ElasticHealth;
 };
 
 export type RecalledItem = {
@@ -535,9 +526,9 @@ export type AskComponentStatus = {
 };
 
 export type AskStatus = {
-  memoryIndex?: string;
-  elasticsearch?: AskComponentStatus;
+  lexical?: AskComponentStatus;
   embeddings?: AskComponentStatus;
+  vectors?: AskComponentStatus;
   chat?: AskComponentStatus;
   embeddingModel?: string;
   embeddingDimensions?: number;
@@ -574,7 +565,6 @@ export type ApiStatus = {
     [key: string]: unknown;
   };
   localAi?: Record<string, unknown>;
-  elasticsearch?: ElasticHealth;
   [key: string]: unknown;
 };
 

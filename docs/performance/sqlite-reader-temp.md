@@ -17,7 +17,7 @@ output directory.
 ```sh
 mvn -q -DskipTests package
 python3 scripts/benchmarks/runtime_envelope/sqlite_temp.py \
-  --jar target/black-box-0.5.0.jar --output /tmp/black-box-reader-temp
+  --jar target/black-box-0.6.0.jar --output /tmp/black-box-reader-temp
 ```
 
 The driver stages the supplied JAR, creates a synthetic corpus, and uses SQLite's backup API to

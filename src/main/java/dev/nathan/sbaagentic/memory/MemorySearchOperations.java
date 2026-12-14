@@ -9,7 +9,7 @@ public interface MemorySearchOperations {
         return search(query, limit, false);
     }
 
-    /** {@code humanOnly} matches only the human's own turns and skips the Elasticsearch leg. */
+    /** {@code humanOnly} matches only the human's own turns, with harness boilerplate removed. */
     SearchResponse search(String query, int limit, boolean humanOnly);
 
     List<PaletteSearchHit> paletteHits(String query, int limit, boolean humanOnly);
@@ -17,6 +17,4 @@ public interface MemorySearchOperations {
     List<Map<String, Object>> fields();
 
     List<String> fieldValues(String field, String prefix, int limit);
-
-    ElasticHealth elasticHealth();
 }

@@ -53,7 +53,6 @@ class CaptureConfidenceHttpTest {
                         "--sba.editor.enabled=false",
                         "--sba.local-ai.enabled=false",
                         "--sba.summary.backend=local",
-                        "--sba.elasticsearch.enabled=false",
                         "--sba.memory.embedding.enabled=false",
                         "--sba.ask.embedding-enabled=false",
                         "--spring.main.banner-mode=off",
@@ -85,7 +84,6 @@ class CaptureConfidenceHttpTest {
     }
 
     static Stream<Arguments> invalidConfidences() {
-
         return Stream.of("http", "mcp")
                 .flatMap(transport -> Stream.of("Decision", "Projection")
                         .flatMap(kind -> Stream.of("-0.1", "1.1", "\"NaN\"", "\"Infinity\"", "\"-Infinity\"", "1e309")
@@ -104,7 +102,6 @@ class CaptureConfidenceHttpTest {
     }
 
     static Stream<Arguments> optionalConfidences() {
-
         return Stream.of("http", "mcp")
                 .flatMap(transport -> Stream.of("Decision", "Projection")
                         .flatMap(kind -> Stream.of("omitted", "null", "0", "1")
@@ -177,7 +174,6 @@ class CaptureConfidenceHttpTest {
     }
 
     private String baseArguments() {
-
         return "{\"source\":\"manual\",\"clientSessionId\":\"confidence-" + UUID.randomUUID()
                 + "\",\"repo\":\"/fixture/confidence\"";
     }
@@ -192,7 +188,6 @@ class CaptureConfidenceHttpTest {
 
     private Response capture(String transport, String kind, String arguments) throws Exception {
         if (transport.equals("mcp"))
-
             return mcp("{\"jsonrpc\":\"2.0\",\"id\":" + ++requestId
                     + ",\"method\":\"tools/call\",\"params\":{\"name\":\"capture" + kind + "\",\"arguments\":"
                     + arguments + "}}");
@@ -246,9 +241,7 @@ class CaptureConfidenceHttpTest {
 
     private JsonNode success(Response response, String transport) throws Exception {
         assertThat(response.status()).isEqualTo(200);
-        if (!transport.equals("mcp"))
-
-            return response.body();
+        if (!transport.equals("mcp")) return response.body();
 
         assertThat(response.body().path("isError").asBoolean())
                 .as(response.body().toString())
@@ -259,7 +252,6 @@ class CaptureConfidenceHttpTest {
     }
 
     private long count(String table) {
-
         return jdbc.queryForObject("SELECT count(*) FROM " + table, Long.class);
     }
 

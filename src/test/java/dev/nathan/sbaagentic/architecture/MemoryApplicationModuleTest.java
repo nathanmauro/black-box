@@ -4,11 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nathan.sbaagentic.TemporarySqliteDatabase;
 import dev.nathan.sbaagentic.memory.ContinuationSynthesisProperties;
-import dev.nathan.sbaagentic.memory.ElasticsearchProperties;
 import dev.nathan.sbaagentic.memory.MemoryEmbeddingProperties;
 import dev.nathan.sbaagentic.memory.MemoryRecallProperties;
 import dev.nathan.sbaagentic.memory.MemoryRetrievalOperations;
-import dev.nathan.sbaagentic.memory.MemoryRetrievalProperties;
 import dev.nathan.sbaagentic.memory.MemoryVectorProperties;
 import dev.nathan.sbaagentic.project.ProjectMeldSummarizer;
 import dev.nathan.sbaagentic.recording.IngestionProperties;
@@ -26,19 +24,13 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 @ApplicationModuleTest(module = "memory", mode = BootstrapMode.DIRECT_DEPENDENCIES)
 @EnableConfigurationProperties({
     ContinuationSynthesisProperties.class,
-    ElasticsearchProperties.class,
     IngestionProperties.class,
     TranscriptProperties.class,
     MemoryEmbeddingProperties.class,
     MemoryRecallProperties.class,
-    MemoryRetrievalProperties.class,
     MemoryVectorProperties.class
 })
-@TestPropertySource(
-        properties = {
-            "sba.elasticsearch.enabled=false",
-            "sba.memory.embedding.enabled=false"
-        })
+@TestPropertySource(properties = {"sba.memory.embedding.enabled=false"})
 class MemoryApplicationModuleTest {
 
     @MockitoBean

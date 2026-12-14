@@ -19,7 +19,6 @@ GET /api/events/{id}/tool-output
 GET /api/evidence
 GET /api/export/braid-graph
 GET /api/exports/targets
-GET /api/health/elasticsearch
 GET /api/health/local-ai
 GET /api/ideas
 GET /api/ideas/detail

@@ -52,7 +52,6 @@ class ProjectMeldMetadataHttpTest {
                         "--sba.editor.enabled=false",
                         "--sba.local-ai.enabled=false",
                         "--sba.summary.backend=local",
-                        "--sba.elasticsearch.enabled=false",
                         "--sba.memory.embedding.enabled=false",
                         "--sba.ask.embedding-enabled=false",
                         "--spring.main.banner-mode=off",
@@ -182,7 +181,6 @@ class ProjectMeldMetadataHttpTest {
     }
 
     private JsonNode seed(String project) throws Exception {
-
         return http(
                 "POST",
                 "/api/events",
@@ -212,7 +210,6 @@ class ProjectMeldMetadataHttpTest {
     }
 
     private Map<String, Integer> counts() {
-
         return Map.of(
                 "melds",
                 jdbc.queryForObject("SELECT count(*) FROM session_melds", Integer.class),

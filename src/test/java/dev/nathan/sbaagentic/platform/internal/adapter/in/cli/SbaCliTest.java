@@ -10,7 +10,6 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectWriter;
-import dev.nathan.sbaagentic.memory.ElasticHealth;
 import dev.nathan.sbaagentic.memory.MemoryEmbeddingOperations;
 import dev.nathan.sbaagentic.memory.MemoryRecallOperations;
 import dev.nathan.sbaagentic.memory.MemorySearchOperations;
@@ -68,7 +67,6 @@ class SbaCliTest {
     }
 
     static Stream<String> commands() {
-
         return CliCommands.names().stream();
     }
 
@@ -80,12 +78,10 @@ class SbaCliTest {
                 when(doctor.snapshot()).thenReturn(new DoctorHealth(Instant.EPOCH, "unknown", Map.of()));
                 when(catalog.stats()).thenReturn(new StorageStats(0, 0));
                 when(model.health()).thenReturn(new AiHealth(false, false, "fixture", "disabled"));
-                when(search.elasticHealth()).thenReturn(new ElasticHealth(false, false, "fixture", "disabled"));
                 cli.run(new DefaultApplicationArguments(command));
                 verify(catalog).stats();
                 verify(model).health();
                 verify(doctor).snapshot();
-                verify(search).elasticHealth();
             }
             case "sessions" -> {
                 cli.run(new DefaultApplicationArguments(command));

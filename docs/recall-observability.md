@@ -46,7 +46,7 @@ embedder is disabled or unreachable; the current port does not distinguish those
 
 Vector outcomes describe the `MemoryVectorStore` operation. SQLite's vector adapter may internally
 fall back from sqlite-vec to brute-force retrieval and still succeed. These records do not identify
-that internal backend, prove sqlite-vec availability, or measure Elasticsearch health. The optional
+that internal backend or prove sqlite-vec availability. The optional
 `fetchVectors` score-enrichment operation has a separate outcome. Its failure now preserves the
 already ranked recall page, leaving unavailable scores null instead of failing the request.
 

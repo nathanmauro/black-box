@@ -19,12 +19,7 @@ import org.springframework.test.context.ContextConfiguration;
 
 /** Keyset paging over typed events visits every row once, in chronological (not string) order. */
 @ContextConfiguration(initializers = TemporarySqliteDatabase.class)
-@SpringBootTest(
-        properties = {
-            "sba.local-ai.enabled=false",
-            "sba.elasticsearch.enabled=false",
-            "sba.memory.embedding.enabled=false"
-        })
+@SpringBootTest(properties = {"sba.local-ai.enabled=false", "sba.memory.embedding.enabled=false"})
 class IdeaEventKeysetTest {
 
     @Autowired

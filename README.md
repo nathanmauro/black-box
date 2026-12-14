@@ -54,7 +54,7 @@ The script prints how to stop its process and remove its scratch directory when 
 For a persistent installation, downloads, Windows guidance, and service setup, follow the
 [installation guide](docs/installation.md).
 
-**Source vs. tagged release:** this README describes `main` (`0.5.0`, [release notes](docs/releases/v0.5.0.md)).
+**Source vs. tagged release:** this README describes `main` (`0.6.0`, [release notes](docs/releases/v0.6.0.md)).
 The earlier [v0.2.0](https://github.com/nathanmauro/black-box/releases/tag/v0.2.0) JAR predates the
 decision-ledger narrowing and still includes the retired task board; see its
 [release boundaries](docs/releases/v0.2.0.md) and [board retirement notes](docs/board-retirement.md)
@@ -129,7 +129,7 @@ Modulith, with SolidJS/TypeScript compiled into the JAR:
 
 - **Enforced module boundaries:** cross-module and hexagonal dependency rules are checked in tests
   by Spring Modulith and ArchUnit (`ApplicationModuleStructureTest`, `PackageArchitectureTest`).
-  Canonical relational writes commit before optional Elasticsearch, SSE, or summary fan-out.
+  Canonical relational writes commit before optional SSE, embedding, or summary fan-out.
 - **Measured hot-path optimizations:** reproducible query-plan, work-count, service-merge, and
   Playwright byte-budget checks cover
   [indexed transcript deduplication](docs/performance/transcript-deduplication.md),

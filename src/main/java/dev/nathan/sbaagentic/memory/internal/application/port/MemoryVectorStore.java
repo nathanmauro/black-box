@@ -12,11 +12,15 @@ public interface MemoryVectorStore {
 
     /** Recall ranks structured events. Other target kinds remain available through the generic search. */
     default List<ScoredKey> knnEvents(EmbeddingVector query, int k, Predicate<String> keyFilter) {
-
         return knn(query, k, key -> key.startsWith("event:") && keyFilter.test(key));
     }
 
     Map<String, EmbeddingVector> fetchVectors(Collection<String> keys, String model, int dimensions);
+
+    /** {@code sqlite-vec} when the native index answers kNN, otherwise {@code brute-force}. */
+    default String backend() {
+        return "brute-force";
+    }
 
     record ScoredKey(String key, double score) {}
 }

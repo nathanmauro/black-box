@@ -1145,7 +1145,6 @@ class DatabaseRestoreContractTest {
             properties.put("sba.ingestion.command-retention.full.max-bytes", "12288");
             properties.put("sba.local-ai.enabled", "false");
             properties.put("sba.summary.backend", "local");
-            properties.put("sba.elasticsearch.enabled", "false");
             properties.put("sba.judge.api-key", CANARY);
             properties.put("sba.memory.embedding.enabled", providerPort > 0);
             if (providerPort > 0) {

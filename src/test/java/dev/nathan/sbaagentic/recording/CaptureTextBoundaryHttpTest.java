@@ -27,7 +27,6 @@ import org.springframework.test.context.ContextConfiguration;
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
             "sba.local-ai.enabled=false",
-            "sba.elasticsearch.enabled=false",
             "sba.memory.embedding.enabled=false",
             "sba.summary.backend=local",
         })
@@ -133,7 +132,6 @@ class CaptureTextBoundaryHttpTest {
     }
 
     private URI endpoint(String path) {
-
         return URI.create("http://127.0.0.1:" + port + path);
     }
 }

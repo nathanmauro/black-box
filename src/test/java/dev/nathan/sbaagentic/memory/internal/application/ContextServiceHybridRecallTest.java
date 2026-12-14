@@ -43,7 +43,6 @@ import org.springframework.test.context.ContextConfiguration;
         properties = {
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
-            "sba.elasticsearch.enabled=false",
             "sba.ask.embedding-enabled=false",
             "sba.memory.embedding.enabled=true"
         })
@@ -483,7 +482,6 @@ class ContextServiceHybridRecallTest {
     }
 
     private static List<String> eventIds(RecallResult result) {
-
         return result.items().stream().map(RecalledItem::eventId).toList();
     }
 
@@ -493,7 +491,6 @@ class ContextServiceHybridRecallTest {
         @Bean
         @Primary
         StubTextEmbedder stubTextEmbedder() {
-
             return new StubTextEmbedder();
         }
     }
@@ -523,7 +520,6 @@ class ContextServiceHybridRecallTest {
 
         @Override
         public String documentContentHash(String text) {
-
             return EmbeddingVector.contentHash(text);
         }
 
@@ -533,7 +529,6 @@ class ContextServiceHybridRecallTest {
                     || normalized.contains("phase-a vector fetch")
                     || normalized.contains("phase-a missing vector")
                     || normalized.contains("literal below floor beacon")) {
-
                 return new float[] {1.0f, 0.0f, 0.0f};
             }
 
@@ -543,26 +538,21 @@ class ContextServiceHybridRecallTest {
         private float[] documentVectorFor(String text) {
             String normalized = text == null ? "" : text.toLowerCase(Locale.ROOT);
             if (normalized.contains("phase-a rank probe lexical low cosine")) {
-
                 return new float[] {0.62f, 0.7846018f, 0.0f};
             }
             if (normalized.contains("phase-a rank probe lexical high cosine")) {
-
                 return new float[] {1.0f, 0.0f, 0.0f};
             }
             if (normalized.contains("phase-a rank probe lexical middle cosine")) {
-
                 return new float[] {0.9f, 0.4358899f, 0.0f};
             }
             if (normalized.contains("shared-cache")
                     || normalized.contains("sqlite locking")
                     || normalized.contains("deadlock")
                     || normalized.contains("sqlite_locked")) {
-
                 return new float[] {1.0f, 0.0f, 0.0f};
             }
             if (normalized.contains("exact-token") || normalized.contains("lexical fallback beacon")) {
-
                 return new float[] {0.0f, 1.0f, 0.0f};
             }
 
@@ -571,19 +561,16 @@ class ContextServiceHybridRecallTest {
 
         @Override
         public boolean available() {
-
             return available.get();
         }
 
         @Override
         public String model() {
-
             return MODEL;
         }
 
         @Override
         public int dimensions() {
-
             return 3;
         }
 
@@ -601,7 +588,6 @@ class ContextServiceHybridRecallTest {
 
     private static AgentEvent decisionEvent(
             String id, String clientSessionId, String repo, String text, Instant observedAt) {
-
         return new AgentEvent(
                 id,
                 "session-" + clientSessionId,
@@ -628,7 +614,6 @@ class ContextServiceHybridRecallTest {
         @Override
         public List<MemoryVectorStore.ScoredKey> knn(
                 EmbeddingVector query, int k, java.util.function.Predicate<String> keyFilter) {
-
             return scoredKeys.stream()
                     .filter(scored -> keyFilter.test(scored.key()))
                     .limit(Math.max(0, k))
@@ -653,19 +638,16 @@ class ContextServiceHybridRecallTest {
 
         @Override
         public List<AgentEvent> searchEvents(String query, List<String> projectScopes, int limit, boolean humanOnly) {
-
             return List.of();
         }
 
         @Override
         public List<String> distinctFieldValues(String field, String prefix, int limit) {
-
             return List.of();
         }
 
         @Override
         public List<AgentEvent> recall(List<String> eventTypes, String scopeLike, Instant since, int limit) {
-
             return events.stream()
                     .filter(event -> eventTypes.contains(event.eventType()))
                     .filter(event -> !event.observedAt().isBefore(since))
@@ -677,7 +659,6 @@ class ContextServiceHybridRecallTest {
 
         @Override
         public List<RecallCandidate> recallCandidates(List<String> eventTypes, Instant since) {
-
             return events.stream()
                     .filter(event -> eventTypes.contains(event.eventType()))
                     .filter(event -> !event.observedAt().isBefore(since))

@@ -13,9 +13,9 @@ This guide covers three ways to get it running, platform support, and what data 
 | [Source build](#build-from-source)      | You want the current `main` branch, the hook scripts, or the service templates | JDK 21+, Git, `curl`, `unzip`                                 |
 | [Isolated demo](#try-the-isolated-demo) | You want to see capture and recall work before connecting a real agent         | Source checkout, JDK 21+, Bash, `curl`, `unzip`, `jq`, `lsof` |
 
-The `0.5.0` build packages `target/black-box-0.5.0.jar` ([v0.5.0 release notes](releases/v0.5.0.md)).
+The `0.6.0` build packages `target/black-box-0.6.0.jar` ([v0.6.0 release notes](releases/v0.6.0.md)).
 The earlier published [v0.2.0](releases/v0.2.0.md) JAR (`sba-agentic-0.2.0.jar`, 2026-09-20) predates
-the task-board retirement and later UI/recall changes. The README screenshots reflect `0.5.0` / `main`.
+the task-board retirement and later UI/recall changes. The README screenshots reflect `0.6.0` / `main`.
 
 Node.js is not needed to run Black Box. The built UI is committed and packaged into the JAR; Node is
 only for working on the frontend itself (see [frontend standards](frontend-standards.md)).
@@ -40,13 +40,13 @@ locking, which Windows Python does not provide.
 
 ## Run the release JAR
 
-Download `black-box-0.5.0.jar` and `SHA256SUMS` from the
-[v0.5.0 release](https://github.com/nathanmauro/black-box/releases/tag/v0.5.0) (or `sba-agentic-0.2.0.jar`
+Download `black-box-0.6.0.jar` and `SHA256SUMS` from the
+[v0.6.0 release](https://github.com/nathanmauro/black-box/releases/tag/v0.6.0) (or `sba-agentic-0.2.0.jar`
 for v0.2.0) into one directory, then verify and start it:
 
 ```bash
 shasum -a 256 -c SHA256SUMS        # macOS; on Linux use: sha256sum -c SHA256SUMS
-java -jar black-box-0.5.0.jar --spring.profiles.active=offline
+java -jar black-box-0.6.0.jar --spring.profiles.active=offline
 ```
 
 Open <http://127.0.0.1:8766>. The `offline` profile makes no model or external calls: sessions with
@@ -67,8 +67,8 @@ This is a manual, untested equivalent for PowerShell. Compare the printed hash w
 JAR in `SHA256SUMS` yourself.
 
 ```powershell
-Get-FileHash .\black-box-0.5.0.jar -Algorithm SHA256
-java -jar .\black-box-0.5.0.jar --spring.profiles.active=offline
+Get-FileHash .\black-box-0.6.0.jar -Algorithm SHA256
+java -jar .\black-box-0.6.0.jar --spring.profiles.active=offline
 ```
 
 ## Build from source
@@ -77,15 +77,14 @@ java -jar .\black-box-0.5.0.jar --spring.profiles.active=offline
 git clone https://github.com/nathanmauro/black-box.git
 cd black-box
 ./mvnw -q -DskipTests package
-java -jar target/black-box-0.5.0.jar --spring.profiles.active=offline
+java -jar target/black-box-0.6.0.jar --spring.profiles.active=offline
 ```
 
 Or use the wrapper CLI (`./scripts/blackbox start --offline`, `./scripts/blackbox init`,
 `./scripts/blackbox export-adr`). The `offline` profile disables external summary scripts, local
-model calls, memory/Ask embeddings, Elasticsearch, and continuation synthesis in a single flag
-(equivalent to setting `SBA_SUMMARY_BACKEND=local`, `SBA_LOCAL_AI_ENABLED=false`,
-`SBA_MEMORY_EMBEDDING_ENABLED=false`, `SBA_ASK_EMBEDDING_ENABLED=false`, and
-`SBA_ELASTICSEARCH_ENABLED=false`).
+model calls, memory/Ask embeddings, and continuation synthesis in a single flag (equivalent to
+setting `SBA_SUMMARY_BACKEND=local`, `SBA_LOCAL_AI_ENABLED=false`,
+`SBA_MEMORY_EMBEDDING_ENABLED=false`, and `SBA_ASK_EMBEDDING_ENABLED=false`).
 
 Run `./mvnw test` for the backend suite. Never run `./mvnw package` in a checkout whose JAR a running
 service is using: packaging replaces the file under the live process.
@@ -100,7 +99,7 @@ From a source checkout:
 ```
 
 The quickstart checks prerequisites, builds the JAR, starts a server on a throwaway demo database,
-seeds a short cross-agent story, and prints a recall result. Model calls and Elasticsearch are
+seeds a short cross-agent story, and prints a recall result. Model and embedding calls are
 disabled for the demo, and it never touches an existing database. On macOS it opens the UI in your
 browser; elsewhere it prints the URL. `./scripts/demo.sh` is the same demo without the prerequisite
 report. Both leave the demo server running and print its PID so you can stop it; set
@@ -113,8 +112,8 @@ is not a promise that nothing leaves the machine.
 
 - **One-flag offline mode (`--spring.profiles.active=offline` or `./scripts/blackbox start --offline`).**
   Activating the `offline` profile switches summaries to compacted transcripts (`local`
-  with `SBA_LOCAL_AI_ENABLED=false`) and disables memory embeddings, Ask embeddings, Elasticsearch,
-  and continuation synthesis.
+  with `SBA_LOCAL_AI_ENABLED=false`) and disables memory embeddings, Ask embeddings, and
+  continuation synthesis.
 - **Builds since 0.5.0 disable model-generated summaries by default.** A terminal event
   (`SessionEnd`, `Stop`, or `SubagentStop`) can save a qualifying handoff as the session summary.
   Set `SBA_SUMMARY_BACKEND=external` to opt into a summary command. The bundled
@@ -127,12 +126,19 @@ is not a promise that nothing leaves the machine.
   goes there. Set **both** `SBA_SUMMARY_BACKEND=local` and `SBA_LOCAL_AI_ENABLED=false` to disable
   summary model calls and use a compacted transcript. Disabling local AI has no effect on an
   external summary command. `SBA_MEMORY_EMBEDDING_ENABLED=false` disables memory embeddings, and
-  recall stays lexical. Disable Ask embeddings separately with `SBA_ASK_EMBEDDING_ENABLED=false`.
-- **Optional integrations send what you configure them to send**, such as an Elasticsearch index,
-  Ask embeddings (`SBA_ASK_EMBEDDING_URL`), an authenticated HTTPS deployment, or the
-  [ChatGPT gateway](chatgpt-mcp.md).
+  recall and Ask stay lexical. Ask embeds questions through the same memory embedding endpoint;
+  `SBA_ASK_EMBEDDING_ENABLED=false` keeps Ask lexical even while recall uses embeddings.
+- **Ask answer synthesis sends recorded event text to `SBA_LOCAL_AI_BASE_URL`.** Since 0.6.0 Ask
+  cites any recorded event (prompts, tool output, every project) and posts the question with each
+  citation's title, source path and a snippet of up to 480 characters (6 citations by default) to
+  that chat endpoint. Nothing leaves the machine with the default `localhost` URL; a remote URL
+  receives those snippets. `SBA_LOCAL_AI_ENABLED=false` turns synthesis off and Ask returns
+  citations only.
+- **Optional integrations send what you configure them to send**, such as an authenticated HTTPS
+  deployment or the [ChatGPT gateway](chatgpt-mcp.md).
 
-Capture, browsing, lineage, and lexical recall work with no model and no Elasticsearch. The full
+Capture, browsing, lineage, search, lexical recall, and Ask retrieval work with no model and no
+external service. The full
 variable list is in [Operations: configuration](operations.md#configuration).
 
 ## Security defaults

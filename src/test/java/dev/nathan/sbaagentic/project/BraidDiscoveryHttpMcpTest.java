@@ -43,7 +43,6 @@ class BraidDiscoveryHttpMcpTest {
     private int requestId;
 
     protected List<String> databaseArguments() throws Exception {
-
         return List.of("--spring.datasource.url=jdbc:sqlite:" + temp.resolve("discovery.db"));
     }
 
@@ -60,7 +59,6 @@ class BraidDiscoveryHttpMcpTest {
                 "--sba.editor.enabled=false",
                 "--sba.local-ai.enabled=false",
                 "--sba.summary.backend=local",
-                "--sba.elasticsearch.enabled=false",
                 "--sba.memory.embedding.enabled=false",
                 "--sba.ask.embedding-enabled=false",
                 "--sba.ingestion.redact-enabled=false",
@@ -106,7 +104,6 @@ class BraidDiscoveryHttpMcpTest {
     }
 
     protected List<String> indexNames() {
-
         return jdbc.queryForList("SELECT name FROM sqlite_master WHERE type='index'", String.class);
     }
 
@@ -508,7 +505,6 @@ class BraidDiscoveryHttpMcpTest {
     }
 
     private String marker() {
-
         return "braid-" + UUID.randomUUID();
     }
 
@@ -519,7 +515,6 @@ class BraidDiscoveryHttpMcpTest {
     }
 
     private String seed(String project) throws Exception {
-
         return http(
                         "/api/events",
                         Map.of(
@@ -559,7 +554,6 @@ class BraidDiscoveryHttpMcpTest {
     }
 
     private Object manifest() {
-
         return List.of(
                 jdbc.queryForList("SELECT * FROM session_melds ORDER BY id"),
                 jdbc.queryForList("SELECT * FROM session_meld_inputs ORDER BY meld_id,input_order"),
@@ -567,7 +561,6 @@ class BraidDiscoveryHttpMcpTest {
     }
 
     private JsonNode find(Map<String, Object> args) throws Exception {
-
         return call(args).json();
     }
 

@@ -62,7 +62,6 @@ class EvidenceHttpMcpTest {
                         "--sba.editor.enabled=false",
                         "--sba.local-ai.enabled=false",
                         "--sba.summary.backend=local",
-                        "--sba.elasticsearch.enabled=false",
                         "--sba.memory.embedding.enabled=false",
                         "--sba.ask.embedding-enabled=false",
                         "--sba.transcript.claude-roots[0]=" + temp.resolve("unavailable"),
@@ -85,12 +84,10 @@ class EvidenceHttpMcpTest {
     }
 
     protected Map<String, Object> databaseProperties() throws Exception {
-
         return Map.of("spring.datasource.url", "jdbc:sqlite:" + temp.resolve("evidence.db"));
     }
 
     protected String[] databaseProfiles() {
-
         return new String[0];
     }
 
@@ -306,7 +303,6 @@ class EvidenceHttpMcpTest {
     }
 
     private Map<String, Object> baseArgs() {
-
         return new LinkedHashMap<>(
                 Map.of("source", "manual", "clientSessionId", UUID.randomUUID().toString()));
     }
@@ -319,37 +315,30 @@ class EvidenceHttpMcpTest {
     }
 
     private Map<String, Object> row(String id) {
-
         return jdbc.queryForMap("SELECT * FROM agent_events WHERE id=?", id);
     }
 
     private long count(String table) {
-
         return jdbc.queryForObject("SELECT count(*) FROM " + table, Long.class);
     }
 
     private static String encode(String text) {
-
         return URLEncoder.encode(text, StandardCharsets.UTF_8);
     }
 
     private Response capture(String transport, String kind, Map<String, Object> args) throws Exception {
-
         return transport.equals("mcp")
                 ? rpc("tools/call", Map.of("name", "capture" + kind, "arguments", args))
                 : http("POST", kind.equals("Idea") ? "/api/ideas" : "/api/evidence", args);
     }
 
     private JsonNode tool(String name, Map<String, Object> args) throws Exception {
-
         return success(rpc("tools/call", Map.of("name", name, "arguments", args)), "mcp");
     }
 
     private JsonNode success(Response response, String transport) throws Exception {
         assertThat(response.status()).isEqualTo(200);
-        if (transport.equals("http"))
-
-            return response.body();
+        if (transport.equals("http")) return response.body();
 
         assertThat(response.body().path("isError").asBoolean())
                 .as(response.body().toString())

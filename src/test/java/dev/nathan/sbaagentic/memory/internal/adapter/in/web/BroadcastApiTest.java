@@ -34,7 +34,6 @@ import org.springframework.test.web.servlet.RequestBuilder;
 @SpringBootTest(
         properties = {
             "sba.local-ai.enabled=false",
-            "sba.elasticsearch.enabled=false",
             "sba.judge.api-key=fixtureBroadcastActorCanary",
             "fixture.audit-secret=growKey7",
             "sba.memory.embedding.enabled=false"

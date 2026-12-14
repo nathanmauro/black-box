@@ -159,7 +159,7 @@ Allow for API calls, transfer overages, retained snapshots/secrets, taxes, and i
 worker jobs. A budget alert is not a hard spending cap. Retire temporary compute separately; do not leave both as permanent infrastructure.
 
 The container runs one non-root Java 21 process with a 512 MB maximum heap, bounded metaspace/code
-cache, 32 maximum HTTP threads, and four database connections. Model/embedding calls, Elasticsearch,
+cache, 32 maximum HTTP threads, and four database connections. Model/embedding calls,
 editor launches, and the external summary wrapper are disabled. The summary backend is explicitly
 local with its non-model fallback. The next 2 GB container tier is a substantial price increase;
 measure memory and latency before promising this size supports multiple active customers.

@@ -28,7 +28,7 @@ const runtimeEnvironment = Object.fromEntries(
     process.env[key] === undefined ? [] : [[key, process.env[key]]],
   ),
 );
-const server = spawn("java", ["-jar", path.join(root, "target/black-box-0.5.0.jar")], {
+const server = spawn("java", ["-jar", path.join(root, "target/black-box-0.6.0.jar")], {
   cwd: fixture,
   stdio: ["ignore", serverLog.fd, serverLog.fd],
   env: {
@@ -42,7 +42,6 @@ const server = spawn("java", ["-jar", path.join(root, "target/black-box-0.5.0.ja
     SBA_AUTH_PASSWORD: password,
     SBA_AUTH_API_TOKEN: apiToken,
     SBA_LOCAL_AI_ENABLED: "false",
-    SBA_ELASTICSEARCH_ENABLED: "false",
     SBA_SUMMARY_BACKEND: "local",
     SBA_MEMORY_EMBEDDING_ENABLED: "false",
     SBA_EDITOR_ENABLED: "false",

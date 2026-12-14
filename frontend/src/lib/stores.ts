@@ -41,13 +41,6 @@ export function createSearchResource(query: () => string, limit = 80) {
   return createResource(
     () => ({ q: query(), human: humanOnly() }),
     async ({ q, human }): Promise<SearchResponse> =>
-      q.trim()
-        ? search(q, limit, human)
-        : {
-            query: "",
-            local: [],
-            elastic: [],
-            elasticHealth: { enabled: false, available: false },
-          },
+      q.trim() ? search(q, limit, human) : { query: "", local: [] },
   );
 }

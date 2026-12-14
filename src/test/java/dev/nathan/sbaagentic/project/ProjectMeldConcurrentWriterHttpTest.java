@@ -60,7 +60,6 @@ class ProjectMeldConcurrentWriterHttpTest {
                         "--sba.editor.enabled=false",
                         "--sba.local-ai.enabled=false",
                         "--sba.summary.backend=local",
-                        "--sba.elasticsearch.enabled=false",
                         "--sba.memory.embedding.enabled=false",
                         "--sba.ask.embedding-enabled=false",
                         "--spring.main.banner-mode=off",
@@ -142,7 +141,6 @@ class ProjectMeldConcurrentWriterHttpTest {
     }
 
     private static Path database() {
-
         return tempDir.resolve("contention.db");
     }
 
@@ -178,7 +176,6 @@ class ProjectMeldConcurrentWriterHttpTest {
     }
 
     private int count(String table) {
-
         return jdbc.queryForObject("SELECT count(*) FROM " + table, Integer.class);
     }
 

@@ -25,7 +25,6 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
         properties = {
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
-            "sba.elasticsearch.enabled=false",
             "sba.ask.embedding-enabled=false",
             "sba.memory.embedding.enabled=false"
         })
@@ -100,7 +99,6 @@ class RestContractSnapshotTest {
         Set<String> mappings = new TreeSet<>();
         handlerMapping.getHandlerMethods().forEach((mapping, handler) -> {
             if (!handler.getBeanType().getPackageName().startsWith("dev.nathan.sbaagentic")) {
-
                 return;
             }
             Set<RequestMethod> methods = mapping.getMethodsCondition().getMethods();
@@ -130,7 +128,6 @@ class RestContractSnapshotTest {
         for (JsonNode row : matrix) {
             if (method.equals(row.path("method").asText())
                     && path.equals(row.path("path").asText())) {
-
                 return row;
             }
         }

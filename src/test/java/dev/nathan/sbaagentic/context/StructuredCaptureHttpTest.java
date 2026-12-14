@@ -31,7 +31,6 @@ import org.springframework.test.context.ContextConfiguration;
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
             "sba.local-ai.enabled=false",
-            "sba.elasticsearch.enabled=false",
             "sba.memory.embedding.enabled=false",
             "sba.summary.backend=local",
             "sba.ingestion.redact-enabled=true",
@@ -391,7 +390,6 @@ class StructuredCaptureHttpTest {
     }
 
     private Map<String, Object> ideaArguments(String key) {
-
         return new LinkedHashMap<>(Map.of(
                 "source",
                 "manual",
@@ -410,9 +408,7 @@ class StructuredCaptureHttpTest {
     }
 
     private JsonNode captureIdea(String transport, Map<String, Object> args) throws Exception {
-        if (transport.equals("mcp"))
-
-            return textJson(call("captureIdea", args));
+        if (transport.equals("mcp")) return textJson(call("captureIdea", args));
 
         var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/ideas"))
                 .timeout(Duration.ofSeconds(15))
@@ -575,7 +571,6 @@ class StructuredCaptureHttpTest {
     }
 
     private JsonNode call(String name, Map<String, Object> args) throws Exception {
-
         return rpc("tools/call", Map.of("name", name, "arguments", args));
     }
 

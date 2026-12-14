@@ -53,7 +53,6 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
             // memory throws SQLITE_LOCKED on writer collisions, ignoring busy_timeout.
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
-            "sba.elasticsearch.enabled=false",
             "sba.memory.embedding.enabled=false",
             "server.shutdown=immediate"
         })
@@ -93,7 +92,6 @@ class EventStreamTest {
         @Order(25)
         public void failAfterReadingCommit(EventRecorded recorded) {
             if (!recorded.event().clientSessionId().equals("stream-session")) {
-
                 return;
             }
             assertThat(TransactionSynchronizationManager.isActualTransactionActive())
@@ -394,9 +392,7 @@ class EventStreamTest {
         String line;
         while ((line = in.readLine()) != null) {
             out.append(line).append('\n');
-            if (line.contains(marker))
-
-                return out.toString();
+            if (line.contains(marker)) return out.toString();
         }
         throw new AssertionError("Missing SSE marker: " + marker);
     }

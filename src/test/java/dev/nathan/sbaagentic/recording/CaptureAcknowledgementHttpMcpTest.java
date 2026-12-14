@@ -58,7 +58,6 @@ class CaptureAcknowledgementHttpMcpTest {
                         "--sba.editor.enabled=false",
                         "--sba.local-ai.enabled=false",
                         "--sba.summary.backend=local",
-                        "--sba.elasticsearch.enabled=false",
                         "--sba.memory.embedding.enabled=false",
                         "--sba.ask.embedding-enabled=false",
                         "--sba.schema.retire-workflow=false",
@@ -193,7 +192,8 @@ class CaptureAcknowledgementHttpMcpTest {
 
     private void assertCanonicalIdentity(String client, JsonNode acknowledgement) {
         assertThat(acknowledgement.path("eventId").asText()).isNotBlank();
-        assertThat(acknowledgement.has("indexed")).isTrue();
+        assertThat(acknowledgement.path("eventType").asText()).isNotBlank();
+        assertThat(acknowledgement.has("indexed")).isFalse();
         assertThat(acknowledgement.has("replayed")).isFalse();
         assertThat(jdbc.queryForObject(
                         "SELECT count(*) FROM agent_events WHERE client_session_id=?", Integer.class, client))
@@ -226,12 +226,10 @@ class CaptureAcknowledgementHttpMcpTest {
     }
 
     private static String client() {
-
         return "ack-fixture-" + UUID.randomUUID();
     }
 
     private static Map<String, Object> decision(String client) {
-
         return Map.of(
                 "source",
                 "codex",
@@ -252,9 +250,7 @@ class CaptureAcknowledgementHttpMcpTest {
     }
 
     private void initializeMcp() throws Exception {
-        if (mcpSession != null)
-
-            return;
+        if (mcpSession != null) return;
 
         var initialized = rpc(
                 "initialize",
@@ -272,12 +268,10 @@ class CaptureAcknowledgementHttpMcpTest {
     }
 
     private JsonNode callDecision(Map<String, Object> arguments) throws Exception {
-
         return rpc("tools/call", Map.of("name", "captureDecision", "arguments", arguments));
     }
 
     private static boolean isToolError(JsonNode envelope) {
-
         return envelope.has("error") || envelope.path("result").path("isError").asBoolean();
     }
 

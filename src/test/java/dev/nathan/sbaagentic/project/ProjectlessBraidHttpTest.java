@@ -49,19 +49,15 @@ class ProjectlessBraidHttpTest {
     private boolean legacyPrepared;
 
     protected String schemaResource() {
-
         return "schema.sql";
     }
 
     protected Connection fixtureConnection() throws Exception {
-
         return DriverManager.getConnection("jdbc:sqlite:" + tempDir.resolve("braids.db"));
     }
 
     protected void prepareLegacyStorage() throws Exception {
-        if (legacyPrepared)
-
-            return;
+        if (legacyPrepared) return;
         try (Connection connection = fixtureConnection()) {
             var dataSource = new SingleConnectionDataSource(connection, true);
             String current = new ClassPathResource(schemaResource()).getContentAsString(StandardCharsets.UTF_8);
@@ -131,7 +127,6 @@ class ProjectlessBraidHttpTest {
                 "--sba.editor.enabled=false",
                 "--sba.local-ai.enabled=false",
                 "--sba.summary.backend=local",
-                "--sba.elasticsearch.enabled=false",
                 "--sba.memory.embedding.enabled=false",
                 "--sba.ask.embedding-enabled=false",
                 "--spring.main.banner-mode=off",
@@ -422,7 +417,6 @@ class ProjectlessBraidHttpTest {
     }
 
     protected int count(String table) {
-
         return jdbc.queryForObject("SELECT count(*) FROM " + table, Integer.class);
     }
 
@@ -456,7 +450,6 @@ class ProjectlessBraidHttpTest {
     }
 
     protected JsonNode seed(String project) throws Exception {
-
         return http(
                 "POST",
                 "/api/events",

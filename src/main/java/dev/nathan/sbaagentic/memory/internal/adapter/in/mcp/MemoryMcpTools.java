@@ -208,9 +208,8 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
                     Integer limit,
             @ToolParam(
                             required = false,
-                            description =
-                                    "true = match only the human's own turns, with harness boilerplate removed (local"
-                                            + " index only, no Elasticsearch). Omit or false to search everything.")
+                            description = "true = match only the human's own turns, with harness boilerplate removed."
+                                    + " Omit or false to search everything.")
                     Boolean humanOnly) {
         return memorySearch.search(query, clampLimit(limit), Boolean.TRUE.equals(humanOnly));
     }

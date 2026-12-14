@@ -32,7 +32,6 @@ import org.sqlite.SQLiteDataSource;
             // memory throws SQLITE_LOCKED on writer collisions, ignoring busy_timeout.
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
-            "sba.elasticsearch.enabled=false",
             "sba.memory.embedding.enabled=false"
         })
 class EventFtsIndexTest {
@@ -205,7 +204,6 @@ class EventFtsIndexTest {
     }
 
     private List<String> matchedEventIds(String term) {
-
         return jdbcTemplate.queryForList("""
                 SELECT e.id FROM agent_events e
                  WHERE e.rowid IN (SELECT rowid FROM event_fts WHERE event_fts MATCH ?)
@@ -213,7 +211,6 @@ class EventFtsIndexTest {
     }
 
     private static String uniqueTerm() {
-
         return "ftsterm" + UUID.randomUUID().toString().replace("-", "");
     }
 }

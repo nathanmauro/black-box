@@ -3,6 +3,7 @@ package dev.nathan.sbaagentic.web;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -37,7 +38,6 @@ import org.springframework.test.web.servlet.MockMvc;
             // memory throws SQLITE_LOCKED on writer collisions, ignoring busy_timeout.
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
-            "sba.elasticsearch.enabled=false",
             "sba.ask.embedding-enabled=false",
             "sba.memory.embedding.enabled=false",
             "sba.transcript.codex-roots[0]=${java.io.tmpdir}",
@@ -769,21 +769,57 @@ class AgenticControllerTest {
     class RecallAndSearch {
 
         @Test
-        void askStatusReportsConfiguredAskDependencies() throws Exception {
+        void askStatusReportsLocalAskComponents() throws Exception {
             mockMvc.perform(get("/api/ask/status"))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.memoryIndex").value("agent-memory"))
+                    .andExpect(jsonPath("$.lexical.available").value(true))
+                    .andExpect(jsonPath("$.lexical.detail").value("SQLite FTS5 bm25 over recorded events"))
+                    .andExpect(jsonPath("$.embeddings.enabled").value(false))
+                    .andExpect(jsonPath("$.vectors.available").value(true))
                     .andExpect(jsonPath("$.embeddingModel").value("nomic-embed-text"))
-                    .andExpect(jsonPath("$.retrievalMode").value("unavailable"));
+                    .andExpect(jsonPath("$.retrievalMode").value("lexical"))
+                    .andExpect(jsonPath("$.memoryIndex").doesNotExist())
+                    .andExpect(jsonPath("$.elasticsearch").doesNotExist());
         }
 
         @Test
-        void askRetrieveReturnsEmptyResultsWhenMemorySearchIsUnavailable() throws Exception {
-            mockMvc.perform(get("/api/ask/retrieve").param("q", "history"))
+        void askRetrieveReturnsEmptyResultsWhenNothingMatches() throws Exception {
+            mockMvc.perform(get("/api/ask/retrieve").param("q", "zqxunmatchedhistory"))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.query").value("history"))
-                    .andExpect(jsonPath("$.retrievalMode").value("unavailable"))
-                    .andExpect(jsonPath("$.results").isArray());
+                    .andExpect(jsonPath("$.query").value("zqxunmatchedhistory"))
+                    .andExpect(jsonPath("$.retrievalMode").value("lexical"))
+                    .andExpect(jsonPath("$.degraded").value(false))
+                    .andExpect(jsonPath("$.results").isArray())
+                    .andExpect(jsonPath("$.results.length()").value(0));
+        }
+
+        @Test
+        void askRetrieveRanksRecordedEventsAndCitesThem() throws Exception {
+            String sessionId = postEvent(
+                    "ask-ranking",
+                    "Decision",
+                    "assistant",
+                    "Keep the quokkaledger cache warm; quokkaledger reads dominate startup.",
+                    "2020-01-01T10:00:00Z");
+            postEvent(
+                    "ask-ranking",
+                    "Observation",
+                    "assistant",
+                    "The quokkaledger was mentioned once alongside unrelated deploy notes.",
+                    "2020-01-01T10:01:00Z");
+
+            mockMvc.perform(get("/api/ask/retrieve").param("q", "What did we decide about the quokkaledger cache?"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.retrievalMode").value("lexical"))
+                    .andExpect(jsonPath("$.results.length()").value(2))
+                    .andExpect(jsonPath("$.results[0].number").value(1))
+                    .andExpect(jsonPath("$.results[0].title").value(startsWith("Decision")))
+                    .andExpect(jsonPath("$.results[0].sessionId").value(sessionId))
+                    .andExpect(jsonPath("$.results[0].source").value("claude"))
+                    .andExpect(jsonPath("$.results[0].timestamp").value("2020-01-01T10:00:00Z"))
+                    .andExpect(jsonPath("$.results[0].snippet")
+                            .value("Keep the quokkaledger cache warm; quokkaledger reads dominate startup."))
+                    .andExpect(jsonPath("$.results[1].title").value(startsWith("Observation")));
         }
 
         @Test
@@ -803,14 +839,13 @@ class AgenticControllerTest {
         }
 
         /**
-         * With Elasticsearch off (SBA_ELASTICSEARCH_ENABLED=false, the test default), {@code _field_caps}
-         * is never consulted, so {@code /api/search/fields} must serve the curated fallback list so the
-         * query bar always has fields to autocomplete. Each entry carries
+         * {@code /api/search/fields} serves the curated field list so the query bar always has fields
+         * to autocomplete. Each entry carries
          * {@code {name,type,searchable,aggregatable}}: the keyword-family fields are aggregatable, the
          * analyzed {@code text}/{@code title} fields are searchable but not aggregatable.
          */
         @Test
-        void searchFieldsReturnsCuratedFallbackWhenElasticsearchOff() throws Exception {
+        void searchFieldsReturnsCuratedFieldList() throws Exception {
             mockMvc.perform(get("/api/search/fields"))
                     .andExpect(status().isOk())
                     // Keyword-family fields: searchable + aggregatable (value-enumerable).
@@ -833,13 +868,13 @@ class AgenticControllerTest {
         }
 
         /**
-         * With Elasticsearch off, {@code /api/search/values} falls back to the SQLite
+         * {@code /api/search/values} answers from the SQL
          * {@code DISTINCT ... LIKE 'prefix%'} path. Seeding a {@code claude}-sourced event and querying
          * {@code field=source&prefix=cl} must return the distinct, prefix-matching {@code source} value,
          * proving the case-insensitive prefix path returns real stored data (not the curated field list).
          */
         @Test
-        void searchValuesReturnsDistinctSqliteValuesWhenElasticsearchOff() throws Exception {
+        void searchValuesReturnsDistinctStoredValues() throws Exception {
             mockMvc.perform(post("/api/events")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("""
@@ -1399,7 +1434,6 @@ class AgenticControllerTest {
     private JsonNode projectByCanonicalKey(JsonNode projects, String canonicalKey) {
         for (JsonNode project : projects) {
             if (canonicalKey.equals(project.path("canonicalKey").asText())) {
-
                 return project;
             }
         }

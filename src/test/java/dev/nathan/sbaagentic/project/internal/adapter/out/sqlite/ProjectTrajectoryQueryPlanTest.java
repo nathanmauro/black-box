@@ -19,7 +19,6 @@ import org.springframework.test.context.ContextConfiguration;
         properties = {
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
-            "sba.elasticsearch.enabled=false",
             "sba.ask.embedding-enabled=false",
             "sba.memory.embedding.enabled=false"
         })
@@ -269,14 +268,12 @@ class ProjectTrajectoryQueryPlanTest {
     }
 
     private List<String> matchingIds(String predicate) {
-
         return jdbcTemplate.query(
                 "SELECT e.id FROM agent_events e WHERE " + predicate + " ORDER BY e.id",
                 (rs, rowNum) -> rs.getString("id"));
     }
 
     private List<String> explain(String sql, Object... args) {
-
         return jdbcTemplate.query("EXPLAIN QUERY PLAN " + sql, (rs, rowNum) -> rs.getString("detail"), args);
     }
 

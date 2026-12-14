@@ -61,7 +61,6 @@ class ContinuationApiTest {
                         "--sba.editor.enabled=false",
                         "--sba.local-ai.enabled=false",
                         "--sba.summary.backend=local",
-                        "--sba.elasticsearch.enabled=false",
                         "--sba.memory.embedding.enabled=false",
                         "--sba.ask.embedding-enabled=false",
                         "--sba.transcript.claude-roots[0]=" + temp.resolve("unavailable"),
@@ -74,12 +73,10 @@ class ContinuationApiTest {
     }
 
     protected Map<String, Object> databaseProperties() throws Exception {
-
         return Map.of("spring.datasource.url", "jdbc:sqlite:" + temp.resolve("continuation.db"));
     }
 
     protected String[] databaseProfiles() {
-
         return new String[0];
     }
 
@@ -333,7 +330,6 @@ class ContinuationApiTest {
     }
 
     private String project() {
-
         return "/fixture/continuation-" + UUID.randomUUID();
     }
 
@@ -389,7 +385,6 @@ class ContinuationApiTest {
     }
 
     private HttpResponse<String> post(String path, Object body) throws Exception {
-
         return send(HttpRequest.newBuilder(URI.create(base + path))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body)))
@@ -409,17 +404,14 @@ class ContinuationApiTest {
     }
 
     private HttpResponse<String> send(String path) throws Exception {
-
         return send(HttpRequest.newBuilder(URI.create(base + path)).GET().build());
     }
 
     private HttpResponse<String> send(HttpRequest request) throws Exception {
-
         return client.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
     private JsonNode json(HttpResponse<String> response) throws Exception {
-
         return mapper.readTree(response.body());
     }
 

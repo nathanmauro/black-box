@@ -1,7 +1,7 @@
 # Recall quality benchmark
 
 > **Audience and status:** maintainer regression harness. It runs fully offline: a throwaway
-> SQLite file, no Elasticsearch, no model server, no network. Scores come from a synthetic corpus
+> SQLite file, no model server, no network. Scores come from a synthetic corpus
 > and a deterministic stand-in embedder, so they track ranking regressions in Black Box's own
 > pipeline. They do not measure any real embedding model or predict quality on real history.
 

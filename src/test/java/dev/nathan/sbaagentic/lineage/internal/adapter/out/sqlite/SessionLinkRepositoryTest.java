@@ -18,12 +18,7 @@ import org.springframework.test.context.ContextConfiguration;
 
 @ContextConfiguration(initializers = TemporarySqliteDatabase.class)
 @SpringBootTest(
-        properties = {
-            "sba.local-ai.enabled=false",
-            "sba.summary.backend=local",
-            "sba.elasticsearch.enabled=false",
-            "sba.memory.embedding.enabled=false"
-        })
+        properties = {"sba.local-ai.enabled=false", "sba.summary.backend=local", "sba.memory.embedding.enabled=false"})
 class SessionLinkRepositoryTest {
 
     @Autowired

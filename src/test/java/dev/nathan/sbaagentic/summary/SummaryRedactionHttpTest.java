@@ -95,7 +95,6 @@ class SummaryRedactionHttpTest {
                         "--sba.local-ai.enabled=false",
                         "--sba.summary.backend=external",
                         "--sba.summary.external-command=/bin/sh " + summarizer,
-                        "--sba.elasticsearch.enabled=false",
                         "--sba.memory.embedding.enabled=false",
                         "--sba.ask.embedding-enabled=false",
                         "--spring.main.banner-mode=off",
@@ -415,7 +414,6 @@ class SummaryRedactionHttpTest {
     }
 
     private String sessionId(String clientSessionId) {
-
         return jdbc.queryForObject(
                 "SELECT id FROM agent_sessions WHERE client_session_id = ?", String.class, clientSessionId);
     }
@@ -424,7 +422,6 @@ class SummaryRedactionHttpTest {
         JsonNode projects = http.getForObject(base + "/api/projects", JsonNode.class);
         for (JsonNode project : projects) {
             if (cwd.equals(project.path("canonicalKey").asText())) {
-
                 return project.path("projectKey").asText();
             }
         }

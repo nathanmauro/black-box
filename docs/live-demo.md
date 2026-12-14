@@ -57,7 +57,7 @@ between runs, and Act 4 shortens long failure lines to 120 characters.
   more JSON bytes than its budget. When the budget runs out, later items are dropped, and a budget
   too small for the first item returns no items with `truncated: true`.
 - Seeded events carry the time of the run, because captures cannot be backdated.
-- Elasticsearch, summaries, the judge and authentication are off.
+- Summaries, the judge and authentication are off.
 
 ## Isolation
 

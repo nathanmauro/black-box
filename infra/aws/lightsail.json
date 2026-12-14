@@ -266,10 +266,6 @@
                       "Value": "false"
                     },
                     {
-                      "Variable": "SBA_ELASTICSEARCH_ENABLED",
-                      "Value": "false"
-                    },
-                    {
                       "Variable": "SBA_LOCAL_AI_ENABLED",
                       "Value": "false"
                     },

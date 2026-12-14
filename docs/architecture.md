@@ -56,7 +56,6 @@ flowchart LR
     end
 
     DB[("Canonical relational store (SQLite default)<br/>agent_sessions · agent_events<br/>memory_embeddings<br/>session_links · project_aliases")]
-    ES["Optional Elasticsearch<br/>secondary event index"]
     EXTERNAL["Opt-in external summary wrapper<br/>Codex CLI vendor path"]
     LOCAL["Opt-in local summary backend<br/>OpenAI-compatible server"]
     EDITOR["Allowlisted local editor / Finder CLI<br/>fixed argv, never a shell"]
@@ -77,14 +76,13 @@ flowchart LR
     LINEAGE -. "parent and link hints" .-> BROADCAST
     BROADCAST --> STREAM
     STREAM -. "refresh" .-> AGENTS & UI
-    MEMORY -. "new event mirror when enabled" .-> ES
     DB -. "when SBA_SUMMARY_BACKEND=external" .-> EXTERNAL
     DB -. "when SBA_SUMMARY_BACKEND=local" .-> LOCAL
 ```
 
 The selected relational database remains authoritative if an SSE client disconnects, a broadcast
-fails, Elasticsearch is offline, or a model backend is unavailable. Optional indexes and stream
-updates do not replace stored events or links.
+fails, or a model backend is unavailable. Stream updates do not replace stored events or links, and
+every search surface reads the canonical tables.
 
 ## Java module graph
 
@@ -115,14 +113,12 @@ Arrows point from a consumer to the public API it imports. No module may import 
 `EventRecorded` after its persistence transaction commits. The lineage listener reacts through that
 public event API, before the platform broadcaster enriches `session.updated` with link hints.
 Committed capture and summary notifications run their listeners synchronously in order. A failed
-listener is logged, and later listeners still run. Capture acknowledgements include the search
-index outcome from that call.
+listener is logged, and later listeners still run.
 Automatic event and session-summary embeddings pause for 30 seconds when the model server is
 unavailable or fails to return a vector. The next eligible capture probes for recovery. Skipped
 vectors can be rebuilt with `embeddings-backfill --apply`. Explicit backfill and interactive
 recall can contact the provider during the pause.
-Recording never imports lineage. SSE is a hint and Elasticsearch is rebuildable; neither is
-canonical evidence. See `EventIngestService.ingest`, `SubagentLinkListener`, and `EventBroadcaster`.
+Recording never imports lineage. SSE is a hint, not canonical evidence. See `EventIngestService.ingest`, `SubagentLinkListener`, and `EventBroadcaster`.
 The stable package rules and contributor guidance live in
 [`docs/architecture/package-conventions.md`](architecture/package-conventions.md).
 
@@ -233,7 +229,9 @@ remain a continuity read model with their existing identity-curation controls.
   identity, redacts returned text, and never persists the enrichment.
 - **Memory.** Captures and recalls decisions, Handoffs, observations, ideas, and evidence by repo, topic, semantic
   paraphrase, or direct event id; fuses lexical SQLite recall with local vector recall when memory
-  embeddings are available; searches SQLite events and optionally combines Elasticsearch hits.
+  embeddings are available; searches events in the canonical database (SQLite FTS5 when ready,
+  otherwise a per-term LIKE scan). Ask retrieval ranks every recorded event with FTS5 `bm25()` and
+  fuses that, by reciprocal rank, with vector kNN over the embedded structured intent.
   Semantic recall returns structured intent events (`Decision`, `Handoff`, `Observation`, `Idea`, `Evidence`)
   only. `GET /api/ideas` lists ideas collapsed to the latest capture per `ideaKey`.
   Non-empty session summaries are stored in the memory embedding index for backfill and future
@@ -253,7 +251,9 @@ remain a continuity read model with their existing identity-curation controls.
 - **Project.** Resolves conservative logical project identity, derives grouped project views, and
   builds bounded meld artifacts from recorded sessions.
 - **Summary.** Owns session finalization, local/external summary providers, and transcript exports.
-- **Ask.** Owns retrieval orchestration, query embedding, and grounded answer synthesis.
+- **Ask.** Owns retrieval orchestration (lexical plus vector, fused by reciprocal rank through the
+  memory module's public retrieval API) and grounded answer synthesis. Questions are embedded with
+  the memory embedding client, so query and stored vectors share one model and prefix.
 - **Lineage.** Owns session links, subagent relationships, child counts, and session DAG projection.
 - **SolidJS web UI.** Reads the same REST surfaces for Activity, Recall, search, and supporting
   views, including the read-oriented Projects workspace and its explicit identity-curation controls.
@@ -270,8 +270,7 @@ remain a continuity read model with their existing identity-curation controls.
 SQLite is the default canonical store. The optional PostgreSQL profile owns a separate canonical
 database; it does not synchronize SQLite history or provide safe multiple API replicas. See the
 [PostgreSQL backend guide](postgres-backend.md). SQLite-specific tables and indexing behavior below
-apply to the default backend. Elasticsearch is disabled by default and is only a secondary index
-for new events.
+apply to the default backend.
 
 SQLite runs in WAL mode and admits one writer at a time. The application's transaction manager
 begins every read-write transaction `IMMEDIATE`, taking the writer lock before its first read, so a

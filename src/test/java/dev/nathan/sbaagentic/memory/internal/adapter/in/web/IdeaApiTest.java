@@ -33,12 +33,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 /** End-to-end coverage of the Idea capture kind's REST surface on an isolated temp database. */
 @ContextConfiguration(initializers = TemporarySqliteDatabase.class)
-@SpringBootTest(
-        properties = {
-            "sba.local-ai.enabled=false",
-            "sba.elasticsearch.enabled=false",
-            "sba.memory.embedding.enabled=false"
-        })
+@SpringBootTest(properties = {"sba.local-ai.enabled=false", "sba.memory.embedding.enabled=false"})
 @AutoConfigureMockMvc
 class IdeaApiTest {
 
@@ -403,7 +398,6 @@ class IdeaApiTest {
     }
 
     private IngestResponse capture(String repo, String title, String origin, String status, Integer legs) {
-
         return captureOperations.captureIdea(new CaptureIdeaRequest(
                 "codex",
                 "codex-ideas",
@@ -432,12 +426,10 @@ class IdeaApiTest {
     }
 
     private static MockHttpServletRequestBuilder postJson(String path, String json) {
-
         return post(path).contentType(MediaType.APPLICATION_JSON).content(json);
     }
 
     private JsonNode json(org.springframework.test.web.servlet.ResultActions actions) throws Exception {
-
         return objectMapper.readTree(actions.andReturn().getResponse().getContentAsString());
     }
 
@@ -452,7 +444,6 @@ class IdeaApiTest {
     }
 
     private String sessionCwd(String clientSessionId) {
-
         return jdbcTemplate.queryForObject(
                 "SELECT cwd FROM agent_sessions WHERE source = 'claude' AND client_session_id = ?",
                 String.class,
@@ -466,7 +457,6 @@ class IdeaApiTest {
     }
 
     private static String uniqueRepo(String label) {
-
         return "/tmp/idea-api-" + label + "-" + UUID.randomUUID();
     }
 }

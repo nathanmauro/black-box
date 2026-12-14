@@ -18,12 +18,7 @@ import org.springframework.test.context.ContextConfiguration;
 
 @ContextConfiguration(initializers = TemporarySqliteDatabase.class)
 @SpringBootTest(
-        properties = {
-            "sba.local-ai.enabled=false",
-            "sba.summary.backend=local",
-            "sba.elasticsearch.enabled=false",
-            "sba.memory.embedding.enabled=false"
-        })
+        properties = {"sba.local-ai.enabled=false", "sba.summary.backend=local", "sba.memory.embedding.enabled=false"})
 class SubagentLinkListenerTest {
 
     private static final String PARENT_KEY = "parent-client-session";
@@ -100,7 +95,6 @@ class SubagentLinkListenerTest {
 
     private IngestResponse ingest(
             String clientSessionId, String eventType, String role, String text, Map<String, Object> metadata) {
-
         return recorder.ingest(new EventIngestRequest(
                 "claude",
                 clientSessionId,
@@ -117,7 +111,6 @@ class SubagentLinkListenerTest {
     }
 
     private List<Map<String, Object>> linkRows() {
-
         return jdbcTemplate.queryForList("SELECT parent_session_id, child_session_id, link_type FROM session_links");
     }
 }

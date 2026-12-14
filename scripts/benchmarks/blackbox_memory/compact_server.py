@@ -364,7 +364,7 @@ class PrivateCompactServer:
                 "--spring.datasource.url=jdbc:sqlite:" + str(self.db),
                 "--sba.ingestion.redact-enabled=false", "--sba.ingestion.max-text-length=65536",
                 "--sba.summary.backend=local", "--sba.local-ai.enabled=false",
-                "--sba.local-ai.base-url=http://127.0.0.1:9", "--sba.elasticsearch.enabled=false",
+                "--sba.local-ai.base-url=http://127.0.0.1:9",
                 "--sba.memory.embedding.enabled=false", "--sba.memory.embedding.base-url=http://127.0.0.1:9",
                 "--sba.ask.embedding-enabled=false", "--sba.ask.embedding-base-url=http://127.0.0.1:9",
                 "--sba.judge.enabled=false", "--sba.editor.enabled=false", "--sba.storage.retire-workflow=false",

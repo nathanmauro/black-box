@@ -17,7 +17,7 @@ In CI the harness owns its child processes. To use an existing service manager, 
 mvn -q -DskipTests package
 out="$(mktemp -d)/checkpoints"
 python3 scripts/benchmarks/runtime_envelope/wal.py \
-  --jar target/black-box-0.5.0.jar --output "$out"
+  --jar target/black-box-0.6.0.jar --output "$out"
 ```
 
 Each of four server lifetimes starts with an empty database and twelve warmup commands. The

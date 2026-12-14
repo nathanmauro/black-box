@@ -27,7 +27,6 @@ class CliHelpProcessTest {
     Path tempDir;
 
     static Stream<Arguments> helpCommands() {
-
         return Stream.of(
                 Arguments.of(List.of("--help"), true),
                 Arguments.of(List.of("-h"), true),
@@ -81,7 +80,6 @@ class CliHelpProcessTest {
     }
 
     static Stream<List<String>> rejectedCommands() {
-
         return Stream.of(List.of("unknown", "--help"), List.of("runner", "--help"), List.of("help", "runner"));
     }
 
@@ -120,7 +118,6 @@ class CliHelpProcessTest {
                     "--sba.editor.enabled=false",
                     "--sba.local-ai.enabled=false",
                     "--sba.summary.backend=local",
-                    "--sba.elasticsearch.enabled=false",
                     "--sba.memory.embedding.enabled=false",
                     "--sba.ask.embedding-enabled=false",
                     "--sba.exports.targets[0].enabled=false",
@@ -156,7 +153,6 @@ class CliHelpProcessTest {
     }
 
     private String absoluteClasspath() {
-
         return Arrays.stream(System.getProperty("java.class.path").split(File.pathSeparator))
                 .map(path -> Path.of(path).toAbsolutePath().toString())
                 .collect(Collectors.joining(File.pathSeparator));

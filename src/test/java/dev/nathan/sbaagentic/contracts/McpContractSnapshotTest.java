@@ -33,7 +33,6 @@ import org.springframework.test.context.ContextConfiguration;
         properties = {
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
-            "sba.elasticsearch.enabled=false",
             "sba.ask.embedding-enabled=false",
             "sba.memory.embedding.enabled=false"
         })

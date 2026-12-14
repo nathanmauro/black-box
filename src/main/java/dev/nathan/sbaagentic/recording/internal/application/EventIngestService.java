@@ -51,9 +51,9 @@ public class EventIngestService implements EventRecorder {
         Instant observedAt = normalized.observedAt() == null ? Instant.now() : normalized.observedAt();
         TitleCandidate title = titleFor(normalized);
 
-        // The selected relational store is canonical: persist first, then fan out to optional indexes.
-        // Indexing runs outside the transaction so an external search backend can never hold the
-        // database connection open or fail the canonical write.
+        // The selected relational store is canonical: persist first, then fan out to optional
+        // subscribers outside the transaction so none of them can hold the connection open or
+        // fail the canonical write.
         RecordingStore.Persisted persisted =
                 repository.persistEvent(normalized, observedAt, title.value(), title.rank());
         EventRecorded recorded = new EventRecorded(persisted.session(), persisted.event());
@@ -69,8 +69,7 @@ public class EventIngestService implements EventRecorder {
                 recorded.event().sessionId(),
                 recorded.event().source(),
                 recorded.event().clientSessionId(),
-                recorded.event().eventType(),
-                recorded.indexed());
+                recorded.event().eventType());
     }
 
     @Override
@@ -98,8 +97,7 @@ public class EventIngestService implements EventRecorder {
                 recorded.event().sessionId(),
                 recorded.event().source(),
                 recorded.event().clientSessionId(),
-                recorded.event().eventType(),
-                recorded.indexed());
+                recorded.event().eventType());
     }
 
     @Override
@@ -142,7 +140,6 @@ public class EventIngestService implements EventRecorder {
     }
 
     private static boolean isFinalEvent(String eventType) {
-
         return FINAL_EVENT_TYPES.contains(EventTypes.normalize(eventType));
     }
 
@@ -180,7 +177,6 @@ public class EventIngestService implements EventRecorder {
     private String normalizeRole(String role, String eventType, String text) {
         String normalizedRole = blankToNull(role);
         if (normalizedRole == null || !normalizedRole.equalsIgnoreCase("agent")) {
-
             return normalizedRole;
         }
 
@@ -193,14 +189,12 @@ public class EventIngestService implements EventRecorder {
     }
 
     private String normalizeEventType(String eventType) {
-
         return EventTypes.normalize(eventType);
     }
 
     @SuppressWarnings("unchecked")
     private Map<String, Object> redactMetadata(Map<String, Object> metadata) {
         if (metadata == null) {
-
             return Map.of();
         }
 
@@ -211,29 +205,24 @@ public class EventIngestService implements EventRecorder {
         // A human turn leads the session: it outranks fallback, tool, text, and explicit titles.
         var humanText = HumanTurns.extract(request.eventType(), request.text());
         if (humanText.isPresent()) {
-
             return new TitleCandidate(Titles.sanitize(Titles.firstLine(humanText.get())), TitleRank.HUMAN);
         }
         Object title = request.metadata().get("title");
         if (title instanceof String value && !value.isBlank()) {
-
             return new TitleCandidate(Titles.sanitize(value), TitleRank.EXPLICIT);
         }
         // Harness boilerplate (<system-reminder>, task notifications, ...) must not become a title;
         // a blank remainder falls through to the tool/fallback rules.
         String cleaned = request.text() == null ? null : HumanTurns.stripBoilerplate(request.text());
         if (cleaned != null && !cleaned.isBlank()) {
-
             return new TitleCandidate(Titles.sanitize(Titles.firstLine(cleaned)), TitleRank.TEXT);
         }
         if (request.toolName() != null && !request.toolName().isBlank()) {
-
             return new TitleCandidate(
                     Titles.sanitize(request.toolName() + " via " + request.eventType()), TitleRank.TOOL);
         }
         Object agentType = request.metadata().get("agentType");
         if (agentType instanceof String type && !type.isBlank()) {
-
             return new TitleCandidate(Titles.sanitize(type), TitleRank.FALLBACK);
         }
 
@@ -242,12 +231,10 @@ public class EventIngestService implements EventRecorder {
 
     private String truncate(String value) {
         if (value == null) {
-
             return null;
         }
         int max = properties.getMaxTextLength();
         if (value.length() <= max) {
-
             return value;
         }
 
@@ -264,7 +251,6 @@ public class EventIngestService implements EventRecorder {
     private record TitleCandidate(String value, int rank) {}
 
     private static String blankToNull(String value) {
-
         return value == null || value.isBlank() ? null : value;
     }
 }

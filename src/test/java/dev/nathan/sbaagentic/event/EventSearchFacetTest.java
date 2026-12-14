@@ -16,7 +16,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ContextConfiguration;
 
 /**
- * Proves the SQLite search path honours {@code field:value} facets without Elasticsearch, while
+ * Proves the SQLite search path honours {@code field:value} facets, while
  * leaving plain free-text search behaviour unchanged.
  */
 @ContextConfiguration(initializers = TemporarySqliteDatabase.class)
@@ -26,7 +26,6 @@ import org.springframework.test.context.ContextConfiguration;
             // memory throws SQLITE_LOCKED on writer collisions, ignoring busy_timeout.
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
-            "sba.elasticsearch.enabled=false",
             "sba.memory.embedding.enabled=false"
         })
 class EventSearchFacetTest {
@@ -41,7 +40,6 @@ class EventSearchFacetTest {
     ProjectAliasService projectAliasService;
 
     private String seedDecisionFromCodex() {
-
         return ingestService
                 .ingest(new EventIngestRequest(
                         "codex",
@@ -60,7 +58,6 @@ class EventSearchFacetTest {
     }
 
     private String seedToolFromClaude() {
-
         return ingestService
                 .ingest(new EventIngestRequest(
                         "claude",
@@ -275,7 +272,6 @@ class EventSearchFacetTest {
     }
 
     private String seed(String source, String clientSessionId, String eventType, String text, String cwd) {
-
         return ingestService
                 .ingest(new EventIngestRequest(
                         source,

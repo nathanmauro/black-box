@@ -78,7 +78,6 @@ public class SbaCli implements ApplicationRunner {
         }
         List<String> positional = args.getNonOptionArgs();
         if (positional.isEmpty()) {
-
             return;
         }
 
@@ -100,7 +99,6 @@ public class SbaCli implements ApplicationRunner {
         writeJson(Map.of(
                 "storage", repository.stats(),
                 "localAi", localAiClient.health(),
-                "elasticsearch", searchService.elasticHealth(),
                 "health", doctorHealth.snapshot()));
     }
 
@@ -167,7 +165,6 @@ public class SbaCli implements ApplicationRunner {
             return values.getFirst();
         }
         if (consoleAttached) {
-
             return null;
         }
         // A quiet open pipe is not EOF. Bound allocation while waiting for the producer to finish.
@@ -230,7 +227,6 @@ public class SbaCli implements ApplicationRunner {
     }
 
     private static int optionInt(ApplicationArguments args, String name, int defaultValue) {
-
         return Integer.parseInt(option(args, name, Integer.toString(defaultValue)));
     }
 }

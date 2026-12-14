@@ -52,7 +52,6 @@ class IdempotentCaptureHttpTest {
                         "--sba.editor.enabled=false",
                         "--sba.local-ai.enabled=false",
                         "--sba.summary.backend=local",
-                        "--sba.elasticsearch.enabled=false",
                         "--sba.memory.embedding.enabled=false",
                         "--sba.ask.embedding-enabled=false",
                         "--spring.main.banner-mode=off",
@@ -343,7 +342,8 @@ class IdempotentCaptureHttpTest {
         assertThat(second.getStatusCode().value()).isEqualTo(200);
         assertThat(first.getBody().path("eventId").asText())
                 .isNotEqualTo(second.getBody().path("eventId").asText());
-        assertThat(first.getBody().has("indexed")).isTrue();
+        assertThat(first.getBody().has("eventType")).isTrue();
+        assertThat(first.getBody().has("indexed")).isFalse();
         assertThat(first.getBody().has("captureId")).isFalse();
         assertThat(first.getBody().has("replayed")).isFalse();
         assertThat(jdbc.queryForObject(
@@ -377,7 +377,6 @@ class IdempotentCaptureHttpTest {
     }
 
     private static Map<String, Object> event(String clientSessionId) {
-
         return new LinkedHashMap<>(Map.of(
                 "source",
                 "codex",
@@ -390,7 +389,6 @@ class IdempotentCaptureHttpTest {
     }
 
     private static Map<String, Object> envelope(String captureId, Map<String, Object> event) {
-
         return Map.of("captureId", captureId, "event", event);
     }
 

@@ -72,7 +72,7 @@ class StructuredCaptureServiceTest {
     void captureProjectionNormalizesBeforeCappingAndPreservesMetadata(
             String scenario, List<ProjectionPath> suppliedPaths, String firstLine, Map<String, Object> firstMetadata) {
         when(recorder.ingest(any(EventIngestRequest.class)))
-                .thenReturn(new IngestResponse("event-1", "session-1", "codex", "client-1", "Projection", false));
+                .thenReturn(new IngestResponse("event-1", "session-1", "codex", "client-1", "Projection"));
 
         StructuredCaptureService service =
                 new StructuredCaptureService(recorder, new RedactionService(new IngestionProperties()));
@@ -152,7 +152,7 @@ class StructuredCaptureServiceTest {
     @DisplayName("An omitted basis leaves the first path available as a headline")
     void captureProjectionWithoutBasisLeavesPathRenderAsHeadlineFallback() {
         when(recorder.ingest(any(EventIngestRequest.class)))
-                .thenReturn(new IngestResponse("event-3", "session-1", "codex", "client-3", "Projection", false));
+                .thenReturn(new IngestResponse("event-3", "session-1", "codex", "client-3", "Projection"));
 
         StructuredCaptureService service =
                 new StructuredCaptureService(recorder, new RedactionService(new IngestionProperties()));
@@ -172,7 +172,7 @@ class StructuredCaptureServiceTest {
     @Test
     void captureIdeaStoresEveryFieldAndRendersReadableText() {
         when(recorder.ingest(any(EventIngestRequest.class)))
-                .thenReturn(new IngestResponse("event-1", "session-1", "claude", "client-1", "Idea", false));
+                .thenReturn(new IngestResponse("event-1", "session-1", "claude", "client-1", "Idea"));
 
         new StructuredCaptureService(recorder, new RedactionService(new IngestionProperties()))
                 .captureIdea(new CaptureIdeaRequest(
@@ -236,7 +236,7 @@ class StructuredCaptureServiceTest {
     @Test
     void captureIdeaDefaultsStatusAndKeepsExplicitIdeaKeyAndMigrationSource() {
         when(recorder.ingest(any(EventIngestRequest.class)))
-                .thenReturn(new IngestResponse("event-2", "session-1", "codex", "client-1", "Idea", false));
+                .thenReturn(new IngestResponse("event-2", "session-1", "codex", "client-1", "Idea"));
 
         new StructuredCaptureService(recorder, new RedactionService(new IngestionProperties()))
                 .captureIdea(
@@ -354,7 +354,7 @@ class StructuredCaptureServiceTest {
     @Test
     void captureIdeaDerivesTheDefaultKeyFromTheRedactedTitle() {
         when(recorder.ingest(any(EventIngestRequest.class)))
-                .thenReturn(new IngestResponse("event-4", "session-1", "codex", "client-1", "Idea", false));
+                .thenReturn(new IngestResponse("event-4", "session-1", "codex", "client-1", "Idea"));
         StructuredCaptureService service =
                 new StructuredCaptureService(recorder, new RedactionService(new IngestionProperties()));
         String githubToken = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8";
@@ -410,7 +410,7 @@ class StructuredCaptureServiceTest {
     @Test
     void captureIdeaKeepsAnExplicitObservedAtAndDefaultsToNow() {
         when(recorder.ingest(any(EventIngestRequest.class)))
-                .thenReturn(new IngestResponse("event-5", "session-1", "codex", "client-1", "Idea", false));
+                .thenReturn(new IngestResponse("event-5", "session-1", "codex", "client-1", "Idea"));
         StructuredCaptureService service =
                 new StructuredCaptureService(recorder, new RedactionService(new IngestionProperties()));
         java.time.Instant then = java.time.Instant.parse("2026-09-20T10:15:30.123Z");
@@ -428,7 +428,7 @@ class StructuredCaptureServiceTest {
     @Test
     void captureIdeaAcceptsLegsAtBothBounds() {
         when(recorder.ingest(any(EventIngestRequest.class)))
-                .thenReturn(new IngestResponse("event-3", "session-1", "codex", "client-1", "Idea", false));
+                .thenReturn(new IngestResponse("event-3", "session-1", "codex", "client-1", "Idea"));
         StructuredCaptureService service =
                 new StructuredCaptureService(recorder, new RedactionService(new IngestionProperties()));
 
@@ -441,7 +441,7 @@ class StructuredCaptureServiceTest {
     @Test
     void captureEvidenceValidatesAndRendersMetadata() {
         when(recorder.ingest(any(EventIngestRequest.class)))
-                .thenReturn(new IngestResponse("evidence-1", "session-1", "codex", "client-1", "Evidence", false));
+                .thenReturn(new IngestResponse("evidence-1", "session-1", "codex", "client-1", "Evidence"));
         StructuredCaptureService service =
                 new StructuredCaptureService(recorder, new RedactionService(new IngestionProperties()));
         CaptureEvidenceRequest valid = new CaptureEvidenceRequest(
@@ -481,7 +481,7 @@ class StructuredCaptureServiceTest {
     @Test
     void emptyEvidenceListsAndBlankObservedAtAreAbsent() {
         when(recorder.ingest(any(EventIngestRequest.class)))
-                .thenReturn(new IngestResponse("evidence-2", "session-1", "codex", "client-1", "Evidence", false));
+                .thenReturn(new IngestResponse("evidence-2", "session-1", "codex", "client-1", "Evidence"));
         StructuredCaptureService service =
                 new StructuredCaptureService(recorder, new RedactionService(new IngestionProperties()));
         service.captureEvidence(new CaptureEvidenceRequest(
@@ -551,7 +551,6 @@ class StructuredCaptureServiceTest {
     }
 
     private static CaptureIdeaRequest idea(String origin, String status, Integer legs) {
-
         return new CaptureIdeaRequest(
                 "codex",
                 "client-1",

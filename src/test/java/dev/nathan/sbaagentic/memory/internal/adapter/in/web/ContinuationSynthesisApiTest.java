@@ -29,7 +29,6 @@ import org.springframework.test.web.servlet.MockMvc;
             "sba.local-ai.enabled=true",
             "sba.local-ai.timeout=1s",
             "sba.summary.backend=local",
-            "sba.elasticsearch.enabled=false",
             "sba.memory.embedding.enabled=false",
             "sba.ask.embedding-enabled=false",
         })

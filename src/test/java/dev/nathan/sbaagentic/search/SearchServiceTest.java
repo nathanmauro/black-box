@@ -6,17 +6,14 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
-import dev.nathan.sbaagentic.memory.ElasticHealth;
 import dev.nathan.sbaagentic.memory.MemoryEventReader;
 import dev.nathan.sbaagentic.memory.PaletteSearchHit;
 import dev.nathan.sbaagentic.memory.SearchResponse;
 import dev.nathan.sbaagentic.memory.internal.application.SearchService;
-import dev.nathan.sbaagentic.memory.internal.application.port.SearchIndex;
 import dev.nathan.sbaagentic.project.ProjectScopeOperations;
 import dev.nathan.sbaagentic.recording.AgentEvent;
 import java.util.List;
@@ -43,70 +40,50 @@ class SearchServiceTest {
     }
 
     @Test
-    void paletteSkipsBothElasticSearchAndHealth() {
-        var elastic = mock(SearchIndex.class);
-        var service = new SearchService(mock(MemoryEventReader.class), elastic, mock(ProjectScopeOperations.class));
-        service.paletteHits("plain", 8, false);
-        service.paletteHits("kind:Decision", 8, true);
-        verifyNoMoreInteractions(elastic);
-    }
-
-    @Test
-    void suppressesElasticsearchForExactGroupedProjectScopeAndNegativeFacets() {
+    void answersEveryQueryShapeFromTheCanonicalReader() {
         MemoryEventReader repository = mock(MemoryEventReader.class);
-        SearchIndex elastic = mock(SearchIndex.class);
         ProjectScopeOperations projectScopes = mock(ProjectScopeOperations.class);
         when(projectScopes.scopesFor(anyString())).thenReturn(List.of("/project"));
+        AgentEvent event = mock(AgentEvent.class);
         when(repository.searchEvents(anyString(), anyList(), anyInt(), anyBoolean()))
-                .thenReturn(List.<AgentEvent>of());
-        when(elastic.health()).thenReturn(new ElasticHealth(true, true, "sba-agentic-events", "reachable"));
-        SearchService service = new SearchService(repository, elastic, projectScopes);
+                .thenReturn(List.of(event));
+        SearchService service = new SearchService(repository, projectScopes);
 
-        SearchResponse exact =
-                service.search("kind:Decision project_exact:\"/Users/sample/Developer/proj/sba-agentic\"", 25);
-        SearchResponse grouped = service.search("project_group:\"/Users/sample/Developer/proj/sba-agentic\"", 25);
-        SearchResponse negative = service.search("NOT kind:PostToolUse project:sba-agentic", 25);
-        SearchResponse session = service.search("session:abc failing", 25);
-        SearchResponse timed = service.search("since:2026-08-01 deploy", 25);
+        SearchResponse plain = service.search("recall bug", 10);
+        SearchResponse grouped = service.search("project_group:\"/work/sba-agentic\"", 25);
+        SearchResponse human = service.search("deploy", 500, true);
 
-        assertThat(exact.elastic()).isEmpty();
-        assertThat(grouped.elastic()).isEmpty();
-        assertThat(negative.elastic()).isEmpty();
-        assertThat(session.elastic()).isEmpty();
-        assertThat(timed.elastic()).isEmpty();
-        verify(repository)
-                .searchEvents(
-                        "kind:Decision project_exact:\"/Users/sample/Developer/proj/sba-agentic\"",
-                        List.of(),
-                        25,
-                        false);
-        verify(repository)
-                .searchEvents(
-                        "project_group:\"/Users/sample/Developer/proj/sba-agentic\"", List.of("/project"), 25, false);
-        verify(repository).searchEvents("NOT kind:PostToolUse project:sba-agentic", List.of(), 25, false);
-        verify(repository).searchEvents("session:abc failing", List.of(), 25, false);
-        verify(repository).searchEvents("since:2026-08-01 deploy", List.of(), 25, false);
-        verify(elastic, times(5)).health();
-        verifyNoMoreInteractions(elastic);
+        assertThat(plain.query()).isEqualTo("recall bug");
+        assertThat(plain.local()).containsExactly(event);
+        assertThat(grouped.local()).containsExactly(event);
+        assertThat(human.local()).containsExactly(event);
+        verify(repository).searchEvents("recall bug", List.of(), 10, false);
+        verify(repository).searchEvents("project_group:\"/work/sba-agentic\"", List.of("/project"), 25, false);
+        verify(repository).searchEvents("deploy", List.of(), 100, true);
+        verifyNoMoreInteractions(repository);
     }
 
     @Test
-    void keepsElasticsearchForPlainSearchQueries() {
+    void servesTheCuratedFieldListAndStoredValues() {
         MemoryEventReader repository = mock(MemoryEventReader.class);
-        SearchIndex elastic = mock(SearchIndex.class);
-        ProjectScopeOperations projectScopes = mock(ProjectScopeOperations.class);
-        when(repository.searchEvents(anyString(), anyList(), anyInt(), anyBoolean()))
-                .thenReturn(List.<AgentEvent>of());
-        when(elastic.search("recall bug", 10)).thenReturn(List.of(Map.of("id", "event-1")));
-        when(elastic.health()).thenReturn(new ElasticHealth(true, true, "sba-agentic-events", "reachable"));
-        SearchService service = new SearchService(repository, elastic, projectScopes);
+        when(repository.distinctFieldValues("source", "cl", 50)).thenReturn(List.of("claude"));
+        SearchService service = new SearchService(repository, mock(ProjectScopeOperations.class));
 
-        SearchResponse response = service.search("recall bug", 10);
-
-        assertThat(response.elastic()).containsExactly(Map.of("id", "event-1"));
-        verify(repository).searchEvents("recall bug", List.of(), 10, false);
-        verify(elastic).search("recall bug", 10);
-        verify(elastic).health();
-        verifyNoMoreInteractions(elastic);
+        assertThat(service.fields())
+                .extracting(field -> field.get("name"))
+                .containsExactly(
+                        "source",
+                        "eventType",
+                        "toolName",
+                        "cwd",
+                        "clientSessionId",
+                        "sessionId",
+                        "turnId",
+                        "title",
+                        "text");
+        assertThat(service.fields().getLast())
+                .isEqualTo(Map.of("name", "text", "type", "text", "searchable", true, "aggregatable", false));
+        assertThat(service.fieldValues("source", "cl", 500)).containsExactly("claude");
+        assertThat(service.fieldValues(" ", "cl", 5)).isEmpty();
     }
 }

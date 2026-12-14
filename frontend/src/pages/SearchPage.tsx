@@ -136,12 +136,12 @@ export default function SearchPage(props: SearchPageProps = {}) {
       : emptySearchResponse(),
   );
 
-  // Ask mode is offered only when the backend reports the dependency is reachable.
+  // Ask mode is offered only when the backend reports a way to retrieve or answer.
   const [askReady] = createResource(async () => {
     try {
       const status = await askStatus();
 
-      return Boolean(status.chat?.available || status.elasticsearch?.available);
+      return Boolean(status.chat?.available || status.lexical?.available);
     } catch {
       return false;
     }
@@ -452,7 +452,6 @@ export default function SearchPage(props: SearchPageProps = {}) {
                 <p class="result-summary">
                   {filtered().length.toLocaleString()} events · {sessionCount().toLocaleString()}{" "}
                   sessions
-                  <Show when={response()?.elasticHealth?.available}> · elastic</Show>
                 </p>
 
                 <Show when={structured().length}>
@@ -499,7 +498,7 @@ export default function SearchPage(props: SearchPageProps = {}) {
 }
 
 function emptySearchResponse(): SearchResponse {
-  return { query: "", local: [], elastic: [], elasticHealth: {} };
+  return { query: "", local: [] };
 }
 
 function searchErrorMessage(error: unknown): string {

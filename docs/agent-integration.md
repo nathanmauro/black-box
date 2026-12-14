@@ -267,7 +267,7 @@ The result is stored beside the event, never in place of it:
 - `humanOnly=true` (default `false`) narrows `GET /api/events`, `/api/events/facets`,
   `/api/sessions` (only sessions with a human turn), `/api/sessions/{id}/events`,
   `/api/sessions/{id}/transcript` (recorded human turns only; transcript-file messages are not
-  classified) and `/api/search` (local index only; Elasticsearch is skipped). MCP
+  classified) and `/api/search`. MCP
   `recentSessions` and `searchSessions` take the same `humanOnly` argument. By default
   `recentSessions` returns three IDs with title and first-human-turn excerpts. Pass
   `{"id":"<session-id>"}` to fetch one complete record or `{"detail":"full","limit":5}`
@@ -336,7 +336,7 @@ strings and metadata; HTTP headers and MCP framing add bytes. This differs from 
 before its source reference is dropped. Invalid requests return compact diagnostics (HTTP 400;
 MCP callers inspect `status`, which is not `ok`).
 
-Each hit has the same fields for canonical and indexed results: `eventId`, `sessionId`,
+Each hit carries `eventId`, `sessionId`,
 `clientSessionId`, `source`, `eventType`, `role`, `observedAt`, `excerpt`, `excerptTruncated`,
 `backends`, `provenance`, `sourceReference`, and observer-similarity fields. Excerpts contain at
 most 600 Unicode code points. They are captured text, not generated summaries; a match may be in
@@ -350,19 +350,15 @@ tool input, tool output and metadata that the index stores. Source and event-typ
 as substrings. Until the index is ready, or if a full-text query fails, search falls back to
 substring scans of the full stored values, which can be slow on a large ledger.
 
-Check `coverage` for each backend: `searched`, `disabled`, `unavailable`, or `skipped_filters`.
-Candidate counts describe only the bounded pool, not all matches. Each backend reads at most
-200 candidates; `candidateLimitReached=true` means coverage may be incomplete. Results alternate
-between backend orders without treating scores as comparable. The same canonical event appearing
-in both arms is listed once, using canonical fields. Indexed-only hits remain unresolved and are
-never presented as verified canonical sources. `truncated` and `omittedItems` report presentation
-limits separately from candidate exhaustion.
+`coverage.local` reports the canonical search: its status (`searched`), the candidate count and
+`candidateLimitReached`. Candidate counts describe only the bounded pool, not all matches. The
+search reads at most 200 candidates; `candidateLimitReached=true` means coverage may be incomplete.
+Every hit comes from the canonical database (`backends: ["local"]`). `truncated` and
+`omittedItems` report presentation limits separately from candidate exhaustion.
 
 Supported query operators include `source:`, `kind:`, `tool:`, `project:`, `session:`, `since:`,
 `until:` and `last:`. The compact response exposes `appliedFilters`, one request time and the server
-clock timezone. All recognized filters use canonical storage only until equivalent index filtering
-exists. Legacy raw search retains its older behavior, including fuzzy index treatment of some
-positive facets. `until:2026-08-18` includes all of that day in the server timezone; strictly before
+clock timezone. `until:2026-08-18` includes all of that day in the server timezone; strictly before
 that date uses `until:2026-08-17`. An exact `until:` timestamp is inclusive. Canonical feed, session transcript pagination, local
 legacy/compact search and recall compare UTC timestamps at nanosecond precision, including whole-second
 and fractional values. Event timestamps remain unchanged in storage and responses; pagination retains
@@ -376,8 +372,8 @@ These are explicitly **similar observer text with unknown origin**, not proven c
 and user messages are not grouped. `similarCount` counts members in the candidate pool;
 `similarEventIds` previews up to five additional member IDs and `similarMembersTruncated` indicates
 more. Set `groupSimilar=false`, increase `limit`, or narrow by time/session to inspect members;
-a group is not an exhaustive corpus inventory. Long excerpts and indexed-only excerpts are not
-grouped because their completeness is unknown. A source outside the 200-candidate pool may still
+a group is not an exhaustive corpus inventory. Long excerpts are not grouped because their
+completeness is unknown. A source outside the 200-candidate pool may still
 be missing: narrow the query instead of inferring that no source exists.
 
 Follow `sourceReference.eventPath` for the canonical recorded event or `browsePath` for its owning
@@ -413,7 +409,7 @@ GET /api/search/compact?mode=canonical&term=backend&term=%22engine%20A%22&projec
   the cursor, so later pages do not drift.
 - Results are ordered newest first by observed time, then event ID, with no global candidate cap.
   `limit` must be 1–50 (default 10) and `maxBytes` follows the legacy budget rules. There is no
-  total count, Elasticsearch participation or similarity grouping.
+  total count or similarity grouping.
 - The page reports `hasMore` and `nextBefore` (null when exhausted). Pass `nextBefore` as `before`
   with the same `term`, `projectExact` and `sessionId` values; repeating `until` is optional but must
   match. Malformed cursors return `invalid_cursor`; a cursor reused with other filters returns
@@ -548,7 +544,7 @@ backups retain the content they held before this protection.
 
 ## Recall scope and limits
 
-Core lexical recall needs no model or Elasticsearch. Semantic recall covers Decisions, Handoffs,
+Core lexical recall needs no model. Semantic recall covers Decisions, Handoffs,
 Observations, Ideas, and Evidence only. Projections can be recalled lexically; session-summary vectors are stored
 for future retrieval but summaries are not returned by recall. The full event corpus is not
 semantically indexed. An unavailable embedder or vector store leaves lexical results available.

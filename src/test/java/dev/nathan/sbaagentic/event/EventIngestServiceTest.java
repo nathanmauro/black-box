@@ -25,7 +25,6 @@ import org.springframework.test.context.ContextConfiguration;
             // path, so contention waits instead of erroring. ${random.uuid} keeps runs fresh.
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
-            "sba.elasticsearch.enabled=false",
             "sba.memory.embedding.enabled=false"
         })
 class EventIngestServiceTest {

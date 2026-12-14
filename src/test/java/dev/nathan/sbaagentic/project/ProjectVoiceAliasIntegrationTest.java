@@ -28,7 +28,6 @@ import org.springframework.test.web.servlet.MockMvc;
             "sba.projects.voice.canonical.scope=${user.home}/Documents/Codex/2026-09-15/realtime-voice-chat",
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
-            "sba.elasticsearch.enabled=false",
             "sba.memory.embedding.enabled=false"
         })
 @AutoConfigureMockMvc
@@ -159,9 +158,7 @@ class ProjectVoiceAliasIntegrationTest {
 
     private static JsonNode find(JsonNode projects, String key) {
         for (JsonNode project : projects) {
-            if (key.equals(project.path("canonicalKey").asText()))
-
-                return project;
+            if (key.equals(project.path("canonicalKey").asText())) return project;
         }
         throw new AssertionError("Missing project " + key);
     }

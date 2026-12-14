@@ -18,7 +18,6 @@ import dev.nathan.sbaagentic.memory.internal.adapter.in.mcp.MemoryMcpTools;
 import dev.nathan.sbaagentic.memory.internal.adapter.out.sqlite.MemorySqlQueryAdapter;
 import dev.nathan.sbaagentic.memory.internal.application.CompactSearchService;
 import dev.nathan.sbaagentic.memory.internal.application.ContextService;
-import dev.nathan.sbaagentic.memory.internal.application.port.SearchIndex;
 import dev.nathan.sbaagentic.memory.internal.application.port.TextEmbedder;
 import dev.nathan.sbaagentic.project.ProjectScopeOperations;
 import dev.nathan.sbaagentic.query.SqlInstant;
@@ -119,7 +118,6 @@ final class RecallQualityReplay {
     private final TextEmbedder offline = mock(TextEmbedder.class);
     private final ToolCallback tool;
     private final ToolCallback search;
-    private final SearchIndex secondary = mock(SearchIndex.class);
 
     private RecallQualityReplay(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
@@ -127,7 +125,7 @@ final class RecallQualityReplay {
         var reader = new MemorySqlQueryAdapter(jdbc, JSON, clock);
         var recall = new ContextService(reader, offline, null, new MemoryRecallProperties());
         var catalog = new RecordingSqlStore(jdbc, JSON, clock, null);
-        var compact = new CompactSearchService(reader, secondary, mock(ProjectScopeOperations.class), clock);
+        var compact = new CompactSearchService(reader, mock(ProjectScopeOperations.class), clock);
         search = new CompactSearchMcpTools(compact).get()[0];
         tool = Arrays.stream(new MemoryMcpTools(catalog, recall, null, null, null, null).get())
                 .filter(t -> t.getToolDefinition().name().equals("recallContext"))
@@ -170,7 +168,6 @@ final class RecallQualityReplay {
             }
             require(original.isEmpty());
             verify(replay.offline, never()).embedQuery(anyString());
-            verify(replay.secondary, never()).searchCompact(anyString(), org.mockito.ArgumentMatchers.anyInt());
 
             return report;
         }
@@ -342,9 +339,7 @@ final class RecallQualityReplay {
     }
 
     private void fetch(List<String> ids, Grade grade) throws Exception {
-        if (ids.isEmpty())
-
-            return;
+        if (ids.isEmpty()) return;
 
         String body = tool.call(JSON.writeValueAsString(Map.of("ids", ids)));
         JsonNode fetched = JSON.readTree(body);

@@ -29,7 +29,6 @@ import org.springframework.test.web.servlet.MockMvc;
             "sba.storage.retire-workflow=true",
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
-            "sba.elasticsearch.enabled=false",
             "sba.ask.embedding-enabled=false",
             "sba.memory.embedding.enabled=false"
         })
@@ -61,8 +60,8 @@ class RetiredWorkflowUpgradeApiTest {
                 TIMESTAMP);
         jdbc.update(
                 "INSERT INTO agent_events"
-                    + " (id,session_id,source,client_session_id,event_type,role,text,metadata_json,observed_at) VALUES"
-                    + " ('completion-handoff','legacy-parent','codex','completion-client','Handoff','assistant',?,?,?)",
+                        + " (id,session_id,source,client_session_id,event_type,role,text,metadata_json,observed_at) VALUES"
+                        + " ('completion-handoff','legacy-parent','codex','completion-client','Handoff','assistant',?,?,?)",
                 "Verified task completion\n\nOpen loops:\n- Review output\n\nNext: Continue",
                 METADATA,
                 TIMESTAMP);

@@ -244,7 +244,6 @@ class LocalRefApiTest {
                 "--server.port=0",
                 "--server.address=127.0.0.1",
                 "--logging.level.root=WARN",
-                "--sba.elasticsearch.enabled=false",
                 "--sba.summary.backend=none",
                 "--SBA_AUTH_ENABLED=true",
                 "--SBA_AUTH_PASSWORD=" + UUID.randomUUID(),

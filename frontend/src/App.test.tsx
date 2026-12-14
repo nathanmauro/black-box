@@ -24,8 +24,6 @@ vi.mock("./lib/api", async (importOriginal) => {
     search: vi.fn(async () => ({
       query: "",
       local: [],
-      elastic: [],
-      elasticHealth: {},
     })),
   };
 });

@@ -25,7 +25,6 @@ import org.springframework.test.context.DynamicPropertySource;
         properties = {
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
-            "sba.elasticsearch.enabled=false",
             "sba.memory.embedding.enabled=false",
             "server.shutdown=immediate",
             "SBA_AUTH_ENABLED=true"
@@ -72,7 +71,6 @@ class SecureAuthenticationCookiesHttpTest {
     }
 
     private static String encode(String value) {
-
         return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 }

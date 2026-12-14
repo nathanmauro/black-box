@@ -91,7 +91,6 @@ class ConfiguredSecretMaskingHttpTest {
                 "--sba.auth.enabled=false",
                 "--sba.editor.enabled=false",
                 "--sba.local-ai.enabled=false",
-                "--sba.elasticsearch.enabled=false",
                 "--sba.memory.embedding.enabled=false",
                 "--sba.ask.embedding-enabled=false",
                 // The service's own credentials, as a property and as an environment-style name.
@@ -227,7 +226,6 @@ class ConfiguredSecretMaskingHttpTest {
     }
 
     private static String identifier(String name) {
-
         return "\"" + name.replace("\"", "\"\"") + "\"";
     }
 
@@ -342,7 +340,6 @@ class ConfiguredSecretMaskingHttpTest {
         JsonNode projects = http.getForObject(base + "/api/projects", JsonNode.class);
         for (JsonNode project : projects) {
             if (cwd.equals(project.path("canonicalKey").asText())) {
-
                 return project.path("projectKey").asText();
             }
         }
@@ -371,7 +368,6 @@ class ConfiguredSecretMaskingHttpTest {
     }
 
     private int ftsHits(String eventId, String match) {
-
         return jdbc.queryForObject(
                 "SELECT count(*) FROM event_fts JOIN agent_events e ON e.rowid = event_fts.rowid"
                         + " WHERE event_fts MATCH ? AND e.id = ?",

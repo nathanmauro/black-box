@@ -13,7 +13,6 @@ import dev.nathan.sbaagentic.memory.internal.application.port.CompactEventReader
 import dev.nathan.sbaagentic.memory.internal.application.port.CompactEventReader.Candidate;
 import dev.nathan.sbaagentic.memory.internal.application.port.CompactEventReader.PageQuery;
 import dev.nathan.sbaagentic.memory.internal.application.port.CompactEventReader.PageRow;
-import dev.nathan.sbaagentic.memory.internal.application.port.SearchIndex;
 import dev.nathan.sbaagentic.project.ProjectScopeOperations;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -28,17 +27,14 @@ import org.mockito.ArgumentCaptor;
 
 class CompactSearchServiceTest {
     private final CompactEventReader events = mock(CompactEventReader.class);
-    private final SearchIndex index = mock(SearchIndex.class);
     private final ProjectScopeOperations projects = mock(ProjectScopeOperations.class);
     private final CompactSearchService service = new CompactSearchService(
-            events, index, projects, Clock.fixed(Instant.parse("2026-03-09T12:00:00Z"), ZoneId.of("America/New_York")));
+            events, projects, Clock.fixed(Instant.parse("2026-03-09T12:00:00Z"), ZoneId.of("America/New_York")));
 
     @BeforeEach
     void defaults() {
         when(events.searchCompact(any(), anyList(), anyInt(), any(), nullable(String.class)))
                 .thenReturn(List.of());
-        when(index.searchCompact(anyString(), anyInt()))
-                .thenReturn(new SearchIndex.CompactResults("disabled", List.of()));
     }
 
     @Test
@@ -61,24 +57,21 @@ class CompactSearchServiceTest {
     }
 
     @Test
-    void canonicalCopyWinsWithoutMergingIndependentDecisions() {
+    void canonicalRowsStayDistinctWithoutMergingIndependentDecisions() {
         var first = candidate("a", "Same decision");
         var second = candidate("b", "Same decision");
         when(events.searchCompact(any(), anyList(), anyInt(), any(), nullable(String.class)))
-                .thenReturn(List.of(first, second));
-        when(index.searchCompact(anyString(), anyInt()))
-                .thenReturn(new SearchIndex.CompactResults(
-                        "searched", List.of(candidate("a", "STALE"), candidate("c", "Indexed only"))));
+                .thenReturn(List.of(first, second, candidate("a", "Duplicate row")));
         var result = service.search("fixture", 50, null, null, true);
-        assertThat(result.items()).extracting(hit -> hit.eventId()).containsExactly("a", "b", "c");
-        assertThat(result.items().getFirst().backends()).containsExactly("local", "elastic");
+        assertThat(result.items()).extracting(hit -> hit.eventId()).containsExactly("a", "b");
+        assertThat(result.items()).allSatisfy(hit -> assertThat(hit.backends()).containsExactly("local"));
         assertThat(result.items().getFirst().excerpt()).isEqualTo("Same decision");
-        assertThat(result.items().getLast().sourceReference().status()).isEqualTo("unresolved");
-        assertThat(result.items().getLast().sourceReference().eventPath()).isNull();
+        assertThat(result.items().getFirst().sourceReference().status()).isEqualTo("recorded_event");
+        assertThat(result.coverage()).containsOnlyKeys("local");
     }
 
     @Test
-    void allRecognizedFiltersSuppressIndexAndResolveOneDstClock() {
+    void allRecognizedFiltersResolveOneDstClock() {
         for (String query : List.of(
                 "source:codex",
                 "kind:Decision",
@@ -89,9 +82,9 @@ class CompactSearchServiceTest {
                 "last:7d",
                 "NOT source:claude")) {
             var result = service.search(query, null, null, null, null);
-            assertThat(result.coverage().get("elastic").status()).isEqualTo("skipped_filters");
+            assertThat(result.status()).isEqualTo("ok");
+            assertThat(result.coverage()).containsOnlyKeys("local");
         }
-        verifyNoInteractions(index);
         var dst = service.search("since:2026-03-08 until:2026-03-08", null, null, null, null);
         assertThat(dst.appliedFilters())
                 .containsEntry("sinceInclusive", "2026-03-08T05:00:00Z")
@@ -128,7 +121,7 @@ class CompactSearchServiceTest {
                 "NOT last:7d")) {
             assertThat(service.search(query, null, null, null, null).status()).isEqualTo("invalid_query");
         }
-        verifyNoInteractions(events, index);
+        verifyNoInteractions(events);
         for (String query : List.of("\"before:2026-08-18\"", "https://example.invalid", "/repo/file:12")) {
             assertThat(service.search(query, null, null, null, null).status()).isEqualTo("ok");
         }
@@ -140,16 +133,14 @@ class CompactSearchServiceTest {
         assertThat(result.status()).isEqualTo("invalid_request");
         assertThat(CompactSearchJson.write(result).getBytes(StandardCharsets.UTF_8).length)
                 .isLessThanOrEqualTo(2048);
-        verifyNoInteractions(events, index);
+        verifyNoInteractions(events);
     }
 
     @Test
-    void indexFailureIsDifferentFromEmptyAndCandidateCapIsExplicit() {
-        when(index.searchCompact(anyString(), anyInt()))
-                .thenReturn(new SearchIndex.CompactResults("unavailable", List.of()));
+    void emptyResultReportsLocalCoverageAndAnExplicitCandidateCap() {
         var empty = service.search("fixture", null, null, null, null);
         assertThat(empty.count()).isZero();
-        assertThat(empty.coverage().get("elastic").status()).isEqualTo("unavailable");
+        assertThat(empty.coverage().get("local").status()).isEqualTo("searched");
         assertThat(empty.coverage().get("local").candidateLimitReached()).isFalse();
     }
 
@@ -218,7 +209,7 @@ class CompactSearchServiceTest {
                 new CompactPageRequest(List.of("a"), null, null, null, "not-a-cursor", null, null))) {
             assertThat(service.searchPage(request).status()).isNotEqualTo("ok");
         }
-        verifyNoInteractions(events, index);
+        verifyNoInteractions(events);
     }
 
     @Test
@@ -233,11 +224,9 @@ class CompactSearchServiceTest {
                 .containsEntry("until", "2026-08-17T00:00:00Z");
         assertThat(page.hasMore()).isFalse();
         assertThat(page.nextBefore()).isNull();
-        verifyNoInteractions(index);
     }
 
     private static Candidate candidate(String id, String text) {
-
         return new Candidate(id, "session", "client", "manual", "Decision", "assistant", "2026-08-17T00:00:00Z", text);
     }
 }

@@ -20,7 +20,6 @@ class AskProviderPrivacyTest {
     private static final String MARKER = "synthetic-provider-diagnostic-17";
     private HttpServer server;
     private LocalAskSynthesizer chat;
-    private OllamaEmbeddingClient embeddings;
 
     @BeforeEach
     void setUp() throws IOException {
@@ -39,12 +38,7 @@ class AskProviderPrivacyTest {
         models.setEnabled(true);
         models.setBaseUrl(url);
         models.setTimeout(Duration.ofSeconds(2));
-        var ask = new AskProperties();
-        ask.setEmbeddingEnabled(true);
-        ask.setEmbeddingBaseUrl(url);
-        ask.setEmbeddingTimeout(Duration.ofSeconds(2));
-        chat = new LocalAskSynthesizer(models, ask);
-        embeddings = new OllamaEmbeddingClient(ask);
+        chat = new LocalAskSynthesizer(models, new AskProperties());
     }
 
     @AfterEach
@@ -64,17 +58,11 @@ class AskProviderPrivacyTest {
     }
 
     private void assertSafeFailure(String diagnostic) {
-        for (var status : List.of(chat.status(), embeddings.status())) {
-            assertThat(status.enabled()).isTrue();
-            assertThat(status.available()).isFalse();
-            assertThat(status.detail()).contains(diagnostic).doesNotContain(MARKER);
-        }
+        var status = chat.status();
+        assertThat(status.enabled()).isTrue();
+        assertThat(status.available()).isFalse();
+        assertThat(status.detail()).contains(diagnostic).doesNotContain(MARKER);
         assertThatThrownBy(() -> chat.synthesize("ordinary question", List.of()))
-                .isInstanceOf(AskDependencyUnavailable.class)
-                .hasMessageContaining(diagnostic)
-                .hasMessageNotContaining(MARKER)
-                .hasNoCause();
-        assertThatThrownBy(() -> embeddings.embed("ordinary question"))
                 .isInstanceOf(AskDependencyUnavailable.class)
                 .hasMessageContaining(diagnostic)
                 .hasMessageNotContaining(MARKER)

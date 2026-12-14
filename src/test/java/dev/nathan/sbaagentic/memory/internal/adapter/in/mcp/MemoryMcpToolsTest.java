@@ -305,8 +305,7 @@ class MemoryMcpToolsTest {
 
     @Test
     void searchSessionsWithoutLimitDefaultsToTen() {
-        when(memorySearch.search("jar swap", 10, false))
-                .thenReturn(new SearchResponse("jar swap", List.of(), List.of(), null));
+        when(memorySearch.search("jar swap", 10, false)).thenReturn(new SearchResponse("jar swap", List.of()));
 
         callback("searchSessions").call("{\"query\":\"jar swap\"}");
 
@@ -315,8 +314,7 @@ class MemoryMcpToolsTest {
 
     @Test
     void searchSessionsPassesHumanOnly() {
-        when(memorySearch.search("jar swap", 3, true))
-                .thenReturn(new SearchResponse("jar swap", List.of(), List.of(), null));
+        when(memorySearch.search("jar swap", 3, true)).thenReturn(new SearchResponse("jar swap", List.of()));
 
         callback("searchSessions").call("{\"query\":\"jar swap\",\"limit\":3,\"humanOnly\":true}");
 
@@ -329,7 +327,7 @@ class MemoryMcpToolsTest {
     void captureDecisionPreservesOptionalConfidence(
             String scenario, String arguments, String decision, Double confidence) {
         when(captureOperations.captureDecision(any(CaptureDecisionRequest.class)))
-                .thenReturn(new IngestResponse("e1", "s1", "claude", "c1", "Decision", false));
+                .thenReturn(new IngestResponse("e1", "s1", "claude", "c1", "Decision"));
 
         String result = callback("captureDecision").call(arguments);
 
@@ -355,7 +353,7 @@ class MemoryMcpToolsTest {
     @Test
     void captureProjectionDelegatesStructuredPaths() {
         when(captureOperations.captureProjection(any(CaptureProjectionRequest.class)))
-                .thenReturn(new IngestResponse("e3", "s1", "codex", "c1", "Projection", false));
+                .thenReturn(new IngestResponse("e3", "s1", "codex", "c1", "Projection"));
 
         String result = callback("captureProjection").call("""
             {"source":"codex","clientSessionId":"c1","repo":"/tmp/repo",
@@ -383,7 +381,7 @@ class MemoryMcpToolsTest {
     @Test
     void captureEvidenceAndRecallIdeaAreRegistered() {
         when(captureOperations.captureEvidence(any(CaptureEvidenceRequest.class)))
-                .thenReturn(new IngestResponse("evidence-1", "session-1", "codex", "c1", "Evidence", false));
+                .thenReturn(new IngestResponse("evidence-1", "session-1", "codex", "c1", "Evidence"));
         String result = callback("captureEvidence").call("""
             {"source":"codex","clientSessionId":"c1","claim":"Command found zero matches",
              "sourceRef":"rg run","supports":["idea:sample"],
@@ -400,7 +398,7 @@ class MemoryMcpToolsTest {
     @Test
     void captureIdeaDelegatesEveryField() {
         when(captureOperations.captureIdea(any(CaptureIdeaRequest.class)))
-                .thenReturn(new IngestResponse("e4", "s1", "claude", "c1", "Idea", false));
+                .thenReturn(new IngestResponse("e4", "s1", "claude", "c1", "Idea"));
 
         String result = callback("captureIdea").call("""
             {"source":"claude","clientSessionId":"c1","repo":"/tmp/repo",
@@ -435,7 +433,7 @@ class MemoryMcpToolsTest {
     @Test
     void captureIdeaToleratesOmittedOptionalFields() {
         when(captureOperations.captureIdea(any(CaptureIdeaRequest.class)))
-                .thenReturn(new IngestResponse("e5", "s1", "codex", "c1", "Idea", false));
+                .thenReturn(new IngestResponse("e5", "s1", "codex", "c1", "Idea"));
 
         callback("captureIdea").call("""
             {"source":"codex","clientSessionId":"c1","title":"Evidence kind",

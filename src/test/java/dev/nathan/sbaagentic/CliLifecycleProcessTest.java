@@ -42,7 +42,6 @@ class CliLifecycleProcessTest {
     Path tempDir;
 
     static Stream<List<String>> readCommands() {
-
         return Stream.of(
                 List.of("sessions"), List.of("search", "fixture"), List.of("doctor"), List.of("embeddings-backfill"));
     }
@@ -60,7 +59,7 @@ class CliLifecycleProcessTest {
             assertThat(json.path("apply").asBoolean()).isFalse();
         if (args.getFirst().equals("doctor")) {
             assertThat(json.path("localAi").path("enabled").asBoolean()).isFalse();
-            assertThat(json.path("elasticsearch").path("enabled").asBoolean()).isFalse();
+            assertThat(json.has("elasticsearch")).isFalse();
         }
     }
 
@@ -194,7 +193,6 @@ class CliLifecycleProcessTest {
                 "--sba.editor.enabled=false",
                 "--sba.local-ai.enabled=false",
                 "--sba.summary.backend=local",
-                "--sba.elasticsearch.enabled=false",
                 "--sba.memory.embedding.enabled=false",
                 "--sba.ask.embedding-enabled=false",
                 "--sba.exports.targets[0].enabled=false",
@@ -251,7 +249,6 @@ class CliLifecycleProcessTest {
     }
 
     private int eventCount(Fixture fixture) throws Exception {
-
         return Integer.parseInt(scalar(fixture, "SELECT count(*) FROM agent_events"));
     }
 
@@ -284,13 +281,11 @@ class CliLifecycleProcessTest {
 
                 @Override
                 public AgentSession summarizeFinished(String sessionId) {
-
                     return summarize(sessionId);
                 }
 
                 @Override
                 public AgentSession summarize(String source, String clientSessionId) {
-
                     return summarize(clientSessionId);
                 }
 

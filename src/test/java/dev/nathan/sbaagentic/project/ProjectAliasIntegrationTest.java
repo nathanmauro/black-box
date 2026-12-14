@@ -50,7 +50,6 @@ import org.springframework.transaction.support.TransactionTemplate;
             // memory throws SQLITE_LOCKED on writer collisions, ignoring busy_timeout.
             "sba.local-ai.enabled=false",
             "sba.summary.backend=local",
-            "sba.elasticsearch.enabled=false",
             "sba.memory.embedding.enabled=false"
         })
 @AutoConfigureMockMvc
@@ -594,7 +593,6 @@ class ProjectAliasIntegrationTest {
 
     private org.springframework.test.web.servlet.ResultActions putAlias(String alias, String canonical)
             throws Exception {
-
         return mockMvc.perform(put("/api/project-aliases")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(Map.of(
@@ -624,7 +622,6 @@ class ProjectAliasIntegrationTest {
                 .getContentAsString());
         for (JsonNode project : projects) {
             if (canonicalKey.equals(project.path("canonicalKey").asText())) {
-
                 return project;
             }
         }
@@ -634,7 +631,6 @@ class ProjectAliasIntegrationTest {
     private static JsonNode scope(JsonNode project, String canonicalKey) {
         for (JsonNode scope : project.path("scopes")) {
             if (canonicalKey.equals(scope.path("canonicalKey").asText())) {
-
                 return scope;
             }
         }
@@ -642,7 +638,6 @@ class ProjectAliasIntegrationTest {
     }
 
     private String aliasSource(String aliasKey) {
-
         return jdbcTemplate.queryForObject(
                 "SELECT source FROM project_aliases WHERE alias_key = ?", String.class, aliasKey);
     }
@@ -676,14 +671,12 @@ class ProjectAliasIntegrationTest {
         ready.countDown();
         try {
             if (!start.await(5, TimeUnit.SECONDS)) {
-
                 return new AssertionError("Timed out waiting to start concurrent alias write");
             }
             operation.run();
 
             return null;
         } catch (Throwable failure) {
-
             return failure;
         }
     }
@@ -694,7 +687,6 @@ class ProjectAliasIntegrationTest {
     }
 
     private static String uniqueKey() {
-
         return UUID.randomUUID().toString().replace("-", "");
     }
 }

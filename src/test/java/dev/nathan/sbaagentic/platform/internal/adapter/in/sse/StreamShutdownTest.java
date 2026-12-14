@@ -127,7 +127,6 @@ class StreamShutdownTest {
                         "--sba.editor.enabled=false",
                         "--sba.local-ai.enabled=false",
                         "--sba.summary.backend=local",
-                        "--sba.elasticsearch.enabled=false",
                         "--sba.memory.embedding.enabled=false",
                         "--sba.ask.embedding-enabled=false",
                         "--sba.exports.targets[0].enabled=false",
@@ -162,7 +161,6 @@ class StreamShutdownTest {
     }
 
     private static String base(ServletWebServerApplicationContext app) {
-
         return "http://127.0.0.1:" + app.getWebServer().getPort();
     }
 
@@ -202,9 +200,7 @@ class StreamShutdownTest {
             if (line.startsWith("id:")) id = line.substring(3);
             if (line.startsWith("data:")) {
                 JsonNode data = json.readTree(line.substring(5));
-                if (eventId.equals(data.path("id").asText()))
-
-                    return id;
+                if (eventId.equals(data.path("id").asText())) return id;
             }
         }
         throw new AssertionError("Stream ended before event " + eventId);
@@ -228,9 +224,7 @@ class StreamShutdownTest {
         String line;
         while ((line = input.readLine()) != null) {
             frames.append(line).append('\n');
-            if (line.contains(marker))
-
-                return frames.toString();
+            if (line.contains(marker)) return frames.toString();
         }
         throw new AssertionError("Stream ended before " + marker + ":\n" + frames);
     }

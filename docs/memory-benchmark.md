@@ -92,7 +92,7 @@ three tiny projects this is a modest distractor test, not a large-corpus retriev
 
 The server is built from a copy of `pom.xml` and `src/` in a temporary directory. Its container uses
 fresh SQLite in its writable layer, an automatically assigned loopback-only host port, and disabled
-Elasticsearch, local AI, memory embeddings, Ask embeddings, and editor integration. Summary backend
+local AI, memory embeddings, Ask embeddings, and editor integration. Summary backend
 is `local` with local AI disabled. Only structured Decision/Handoff capture is used; no transcript
 ingest, session-stop, summarization, or runner operation is invoked.
 

@@ -291,7 +291,7 @@ python3 -B -m unittest discover -s scripts/storage -p 'test_blackbox_offsite_bac
 - Gateway receipts, publisher delivery ledgers, and other companion databases are separate stores.
 - Credentials, passfiles, model configuration, extension binaries, and deployment configuration
   require their own protected recovery process.
-- Elasticsearch and model summaries are supporting systems, not substitutes for canonical records.
+- Embeddings and model summaries are supporting systems, not substitutes for canonical records.
 
 A database snapshot alone does not prove a lossless cutover to event-backed transcripts. Preserve
 original evidence until measured capture completeness and the owner's accepted loss budget support
