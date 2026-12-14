@@ -4,7 +4,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nathan.sbaagentic.TemporarySqliteDatabase;
 import dev.nathan.sbaagentic.project.ProjectTimelineBlock;
+import dev.nathan.sbaagentic.project.internal.application.port.ProjectCatalogStore.CountedSession;
+import dev.nathan.sbaagentic.project.internal.application.port.ProjectCatalogStore.StorylineSlice;
+import dev.nathan.sbaagentic.project.internal.application.port.ProjectCatalogStore.TimelineSlice;
+import dev.nathan.sbaagentic.project.internal.domain.ProjectTimelineCursor;
+import dev.nathan.sbaagentic.query.SqlInstant;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,6 +46,11 @@ class ProjectTimelineQueryPlanTest {
               OR lower(coalesce(e.event_type, '')) LIKE '%fail%'
             )
             """;
+
+    /** Opcodes that read a table row; a DeferredSeek alone does not. */
+    private static final Set<String> ROW_READS = Set.of("Column", "Rowid", "SeekRowid", "NotExists", "FinishSeek");
+
+    private static final String TIE = "2026-08-06T00:00:00Z";
 
     private static final String ROOT = "/tmp/black-box-timeline-plan-root";
     private static final String ALIAS_ONE = "/tmp/black-box-timeline-plan-alias-one";
@@ -319,6 +334,125 @@ class ProjectTimelineQueryPlanTest {
                 ProjectRepository.timelineBlocksForSessionSql(3), ROOT, ALIAS_ONE, ALIAS_TWO, ROOT_SESSION, 50));
     }
 
+    @Test
+    void deferredPagesKeepTheFullTimelineOrderAcrossBatchesTiesPrecisionAndMelds() {
+        // Newest first: non-storyline rows fill whole candidate batches before any storyline row.
+        for (int i = 0; i < 200; i++) {
+            String time = "2026-08-07T00:00:%02d.%dZ".formatted(i % 60, i);
+            insertEvent("noise-" + i, ROOT_SESSION, "UserPromptSubmit", "user", null, null, null, time);
+        }
+        // One timestamp shared by more rows than a batch holds, across sessions, with gaps and a meld.
+        for (int i = 0; i < 150; i++) {
+            String session = i % 3 == 0 ? ALIAS_ONE_SESSION : ROOT_SESSION;
+            String role = i % 4 == 0 ? "user" : "assistant";
+            insertEvent("tie-%03d".formatted(i), session, "Message", role, "Tied", null, null, TIE);
+        }
+        jdbcTemplate.update("""
+                INSERT INTO agent_events (id, session_id, source, client_session_id, event_type, observed_at)
+                VALUES (NULL, ?, 'codex', ?, 'Decision', ?)
+                """, ROOT_SESSION, ROOT_SESSION, TIE);
+        // Its id sorts below the tied events, so only its source type ranks it first.
+        insertMeld("a-tie-meld", ALIAS_ONE, "Tied synthesis", TIE);
+        // Whole, millisecond and nanosecond encodings of one second sort by instant, not text.
+        insertEvent("second-whole", ROOT_SESSION, "Decision", null, null, null, null, "2026-08-06T00:00:01Z");
+        insertEvent("second-half", ALIAS_TWO_SESSION, "Decision", null, null, null, null, "2026-08-06T00:00:01.5Z");
+        insertEvent("second-nano", ROOT_SESSION, "Decision", null, null, null, null, "2026-08-06T00:00:01.000000001Z");
+        insertMeld("second-quarter", ROOT, "Quarter synthesis", "2026-08-06T00:00:01.250Z");
+        List<String> expected = fullTimelineOrder();
+
+        assertThat(expected).contains("raw_event/null", "saved_meld/a-tie-meld").doesNotContain("raw_event/tie-000");
+        for (int limit : List.of(1, 3, 50, 250)) {
+            assertThat(pageThrough(limit)).as("limit %d", limit).containsExactlyElementsOf(expected);
+        }
+    }
+
+    @Test
+    void deferredCandidateKeysReadOnlyTheSessionChronologyIndex() {
+        String key = SqlInstant.key(Instant.parse("2026-08-05T10:06:00Z"));
+        Object[] scopes = {ROOT, ALIAS_ONE, ALIAS_TWO, 50};
+        Object[] bounded = {ROOT, ALIAS_ONE, ALIAS_TWO, key, key, "raw_event", "1large-tool-metadata", 50};
+
+        for (Object[] args : List.of(scopes, bounded)) {
+            String sql = DeferredTimelinePage.candidateKeysSql(3, args.length > scopes.length);
+            assertThat(explain(sql, args))
+                    .anyMatch(detail -> detail.contains("SEARCH e USING INDEX idx_agent_events_session_chronology_v1")
+                            && detail.contains("session_id=?"))
+                    .noneMatch(detail -> detail.startsWith("SCAN e"));
+            assertReadsNoEventRows(sql, args);
+        }
+        List<String> batch = jdbcTemplate.query(
+                DeferredTimelinePage.candidateSql(3, true),
+                (rs, row) -> rs.getString("seek_id") + ":" + rs.getInt("storyline"),
+                bounded);
+        assertThat(batch)
+                .containsExactly(
+                        "1assistant-null-text:0",
+                        "1assistant-empty:0",
+                        "1assistant-whitespace:0",
+                        "1assistant-text:1",
+                        "1metadata-decision:1",
+                        "1typed-decision:1");
+    }
+
+    @Test
+    void perSessionCountsAddUpToTheProjectCountInBatchesAndSlices() {
+        List<String> sessions = repository.timelineCountSessions(ROOT).stream()
+                .map(CountedSession::id)
+                .toList();
+        Map<String, Long> batched = repository.countStorylineEvents(sessions);
+        long events = batched.values().stream().mapToLong(Long::longValue).sum();
+
+        assertThat(sessions).containsExactlyInAnyOrder(ROOT_SESSION, ALIAS_ONE_SESSION, ALIAS_TWO_SESSION);
+        assertThat(events + repository.countSavedMelds(ROOT)).isEqualTo(repository.countTimelineBlocks(ROOT));
+        assertThat(repository.countStorylineEvents(List.of())).isEmpty();
+        for (String session : sessions) {
+            assertThat(repository.countSessionEvents(sessions))
+                    .containsEntry(
+                            session,
+                            jdbcTemplate.queryForObject(
+                                    "SELECT COUNT(*) FROM agent_events WHERE session_id = ?", Long.class, session));
+        }
+        for (String session : sessions) {
+            for (int size : List.of(1, 2, 7, 50)) {
+                assertThat(sliced(session, size))
+                        .as("%s in slices of %d", session, size)
+                        .isEqualTo(batched.getOrDefault(session, 0L));
+            }
+        }
+    }
+
+    @Test
+    void sessionEventCountsReadOnlyTheSessionIndex() {
+        String sql = ProjectRepository.SESSION_EVENTS_SQL.formatted("?, ?", "1 = 1");
+
+        assertThat(explain(sql, ROOT_SESSION, ALIAS_ONE_SESSION))
+                .anyMatch(detail -> detail.contains("SEARCH e USING COVERING INDEX idx_agent_events_session_")
+                        && detail.contains("session_id=?"))
+                .noneMatch(detail -> detail.startsWith("SCAN e"));
+    }
+
+    @Test
+    void storylineSlicesKeyTheirEventsFromTheSessionIndexAlone() {
+        List<String> plan = explain(ProjectRepository.STORYLINE_SLICE_SQL, ROOT_SESSION, Long.MIN_VALUE, 50);
+
+        assertThat(plan)
+                .anyMatch(detail -> detail.contains("SEARCH e USING COVERING INDEX idx_agent_events_session_observed")
+                        && detail.contains("session_id=?"))
+                .noneMatch(detail -> detail.startsWith("SCAN e"));
+    }
+
+    private long sliced(String session, int size) {
+        long storyline = 0;
+        Long after = null;
+        do {
+            StorylineSlice slice = repository.countStorylineSlice(session, after, size);
+            storyline += slice.storyline();
+            after = slice.resumeAfter();
+        } while (after != null);
+
+        return storyline;
+    }
+
     private void insertSession(String sessionId, String title, String cwd, int eventCount) {
         jdbcTemplate.update(
                 """
@@ -383,7 +517,6 @@ class ProjectTimelineQueryPlanTest {
     }
 
     private List<String> matchingIds(String predicate) {
-
         return jdbcTemplate.query(
                 "SELECT e.id FROM agent_events e WHERE " + predicate + " ORDER BY e.id",
                 (rs, rowNum) -> rs.getString("id"));
@@ -400,7 +533,6 @@ class ProjectTimelineQueryPlanTest {
 
     private Integer predicateResult(
             String predicate, String eventType, String role, String eventText, String toolName, String metadataJson) {
-
         return jdbcTemplate.queryForObject(
                 """
                 SELECT %s AS matched
@@ -413,13 +545,76 @@ class ProjectTimelineQueryPlanTest {
     }
 
     private List<String> queryIds(String sql, Object... args) {
-
         return jdbcTemplate.query(sql, (rs, rowNum) -> rs.getString("id"), args);
     }
 
     private List<String> explain(String sql, Object... args) {
-
         return jdbcTemplate.query("EXPLAIN QUERY PLAN " + sql, (rs, rowNum) -> rs.getString("detail"), args);
+    }
+
+    /** Every storyline event and meld of ROOT in the legacy timeline order, as source/id keys. */
+    private List<String> fullTimelineOrder() {
+        String time = ProjectSqlDialect.SQLITE.sortableInstant("observed_at");
+        String sql = """
+                SELECT source_type || '/' || coalesce(id, 'null') AS id
+                  FROM (
+                        SELECT 'raw_event' AS source_type, e.id, e.observed_at,
+                               coalesce('1' || e.id, '0' || printf('%%016x', e.rowid)) AS seek_id
+                          FROM agent_events e
+                          JOIN agent_sessions s ON s.id = e.session_id
+                         WHERE s.cwd IN (?, ?, ?)
+                           AND %s
+                        UNION ALL
+                        SELECT 'saved_meld', m.id, m.created_at,
+                               coalesce('1' || m.id, '0' || printf('%%016x', m.rowid))
+                          FROM session_melds m
+                         WHERE m.project_key IN (?, ?, ?)
+                       )
+                 ORDER BY %s DESC, source_type DESC, seek_id COLLATE BINARY DESC
+                """.formatted(ProjectRepository.STORYLINE_PREDICATE, time);
+
+        return queryIds(sql, ROOT, ALIAS_ONE, ALIAS_TWO, ROOT, ALIAS_ONE, ALIAS_TWO);
+    }
+
+    private List<String> pageThrough(int limit) {
+        List<String> keys = new ArrayList<>();
+        ProjectTimelineCursor before = null;
+        do {
+            TimelineSlice page = repository.newestTimelineBlocks(ROOT, limit, before);
+            if (page.next() != null) {
+                assertThat(page.items()).hasSize(limit);
+            }
+            page.items().forEach(block -> keys.add(block.sourceType() + "/" + block.id()));
+            before = page.next() == null
+                    ? null
+                    : ProjectTimelineCursor.parse(page.next().encode(ROOT), ROOT);
+        } while (before != null);
+
+        return keys;
+    }
+
+    /** Fails if the program reads any agent_events row; deferred seeks that never resolve are free. */
+    private void assertReadsNoEventRows(String sql, Object... args) {
+        Integer table = jdbcTemplate.queryForObject(
+                "SELECT rootpage FROM sqlite_schema WHERE type = 'table' AND name = 'agent_events'", Integer.class);
+        Integer index = jdbcTemplate.queryForObject(
+                "SELECT rootpage FROM sqlite_schema WHERE name = 'idx_agent_events_session_chronology_v1'",
+                Integer.class);
+        List<Map<String, Object>> program = jdbcTemplate.queryForList("EXPLAIN " + sql, args);
+        Set<Integer> tableCursors = new HashSet<>();
+        Set<Integer> indexCursors = new HashSet<>();
+        for (Map<String, Object> op : program) {
+            if ("OpenRead".equals(op.get("opcode"))) {
+                int root = ((Number) op.get("p2")).intValue();
+                if (root == table) tableCursors.add(((Number) op.get("p1")).intValue());
+                if (root == index) indexCursors.add(((Number) op.get("p1")).intValue());
+            }
+        }
+
+        assertThat(indexCursors).isNotEmpty();
+        assertThat(program)
+                .noneMatch(op -> ROW_READS.contains(String.valueOf(op.get("opcode")))
+                        && tableCursors.contains(((Number) op.get("p1")).intValue()));
     }
 
     private static String withOldStorylinePredicate(String sql) {
@@ -429,7 +624,6 @@ class ProjectTimelineQueryPlanTest {
     }
 
     private static String largeMetadata() {
-
         return "{\"payload\":\"" + "x".repeat(256 * 1024) + "\"}";
     }
 
@@ -442,7 +636,6 @@ class ProjectTimelineQueryPlanTest {
     }
 
     private static ProjectTimelineBlock block(List<ProjectTimelineBlock> blocks, String id) {
-
         return blocks.stream()
                 .filter(block -> id.equals(block.id()))
                 .findFirst()
@@ -450,7 +643,6 @@ class ProjectTimelineQueryPlanTest {
     }
 
     private static List<String> ids(List<ProjectTimelineBlock> blocks) {
-
         return blocks.stream().map(ProjectTimelineBlock::id).toList();
     }
 }

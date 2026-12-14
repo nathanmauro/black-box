@@ -58,6 +58,8 @@ public class ProjectService implements ProjectOperations {
         String canonical = aliasService.resolve(ProjectKeyCodec.decode(projectKey));
         ProjectTimelineCursor cursor = ProjectTimelineCursor.parse(before, canonical);
         int pageSize = Math.clamp(limit, 1, 250);
+        // Only the first page carries a count; it runs beside the page's own reads.
+        var pendingCount = cursor == null ? timelineCounts.start(canonical) : null;
         var page = repository.newestTimelineBlocks(canonical, pageSize, cursor);
         String next = page.next() == null ? null : page.next().encode(canonical);
 
@@ -66,9 +68,7 @@ public class ProjectService implements ProjectOperations {
                 canonical,
                 ProjectKeyCodec.labelFor(canonical),
                 pageSize,
-                cursor == null
-                        ? timelineCounts.count(canonical, () -> repository.countTimelineBlocks(canonical))
-                        : null,
+                pendingCount == null ? null : timelineCounts.await(pendingCount),
                 page.items(),
                 next);
     }

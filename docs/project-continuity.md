@@ -16,8 +16,9 @@ blocks** follows the last displayed block. A newer capture can appear on the nex
 shifting an older page you are reading.
 
 `GET /api/projects/{projectKey}/timeline/page` returns newest-first blocks and their total count.
-Pass its opaque `nextBefore` as `before` to read the next page. The continuation omits the count
-or returns it as null. Equal instants are ordered by source type and then identifier, both descending.
+The count waits at most about a second; while a large project is still being counted it is the
+last count or null, and a later load returns it. Pass its opaque `nextBefore` as `before` to read
+the next page. The continuation omits the count or returns it as null. Equal instants are ordered by source type and then identifier, both descending.
 The original `/timeline?limit=…&offset=…` endpoint retains its ascending order.
 
 ## Reading a long session

@@ -79,7 +79,7 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
      * with the session ids instead of evaluating the canonical-key CASE per event row; the live DB
      * holds ~275k events and the per-row shape costs seconds. %s is the scope placeholder list.
      */
-    private static final String SESSION_SCOPED_EVENT_FILTER = """
+    static final String SESSION_SCOPED_EVENT_FILTER = """
             e.session_id IN (
               SELECT s.id
                 FROM agent_sessions s
@@ -113,6 +113,37 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
             """;
 
     /**
+     * Events per session that match a predicate. With the trivial predicate SQLite reads only a
+     * session index. The first %s is the session id placeholder list, the second the predicate.
+     */
+    static final String SESSION_EVENTS_SQL = """
+            SELECT e.session_id, COUNT(*) AS events
+              FROM agent_events e
+             WHERE e.session_id IN (%s)
+               AND %s
+             GROUP BY e.session_id
+            """;
+
+    /**
+     * One slice of a session's storyline count: the next events in rowid order, keyed from the
+     * session index alone. Without INDEXED BY, SQLite may walk the whole table in rowid order.
+     */
+    static final String STORYLINE_SLICE_SQL = """
+            SELECT COUNT(*) AS examined,
+                   COALESCE(SUM(%s), 0) AS storyline,
+                   MAX(c.rid) AS last_rid
+              FROM (
+                SELECT e.rowid AS rid
+                  FROM agent_events e INDEXED BY idx_agent_events_session_observed
+                 WHERE e.session_id = ?
+                   AND e.rowid > ?
+                 ORDER BY e.rowid
+                 LIMIT ?
+              ) c
+              JOIN agent_events e ON e.rowid = c.rid
+            """.formatted(STORYLINE_PREDICATE);
+
+    /**
      * SQLite lazily evaluates CASE branches. The bare LIKE guard is ASCII-case-insensitive under
      * the default pragma and every full kind-marker match implies it; instr() is case-sensitive and
      * would incorrectly reject mixed-case metadata keys.
@@ -137,6 +168,7 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
     private final ProjectSqlDialect dialect;
     private final ObjectMapper objectMapper;
     private final ProjectScopeOperations aliasService;
+    private final DeferredTimelinePage deferredPages;
 
     public ProjectRepository(
             JdbcTemplate jdbcTemplate, ObjectMapper objectMapper, ProjectScopeOperations aliasService) {
@@ -153,6 +185,7 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
         this.aliasService = aliasService;
+        this.deferredPages = new DeferredTimelinePage(jdbcTemplate, this::mapTimelineBlock);
     }
 
     public List<ProjectSummary> summaries() {
@@ -323,6 +356,84 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                         placeholders(scopeCount));
     }
 
+    public List<CountedSession> timelineCountSessions(String canonicalKey) {
+        List<String> scopes = aliasService.scopesFor(canonicalKey);
+
+        return jdbcTemplate.query(
+                """
+                SELECT s.id, s.last_seen_at, s.event_count
+                  FROM agent_sessions s
+                 WHERE %s IN (%s)
+                """.formatted(SESSION_CANONICAL_KEY_SQL, placeholders(scopes.size())),
+                (rs, row) -> new CountedSession(
+                        rs.getString("id"), Instant.parse(rs.getString("last_seen_at")), rs.getLong("event_count")),
+                scopes.toArray());
+    }
+
+    public Map<String, Long> countSessionEvents(List<String> sessionIds) {
+        return countPerSession(SESSION_EVENTS_SQL.formatted(placeholders(sessionIds.size()), "1 = 1"), sessionIds);
+    }
+
+    public long countSavedMelds(String canonicalKey) {
+        List<String> scopes = aliasService.scopesFor(canonicalKey);
+        Long count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM session_melds m WHERE m.project_key IN (" + placeholders(scopes.size()) + ")",
+                Long.class,
+                scopes.toArray());
+
+        return count == null ? 0 : count;
+    }
+
+    public Map<String, Long> countStorylineEvents(List<String> sessionIds) {
+        return countPerSession(
+                SESSION_EVENTS_SQL.formatted(placeholders(sessionIds.size()), dialect.predicate(STORYLINE_PREDICATE)),
+                sessionIds);
+    }
+
+    private Map<String, Long> countPerSession(String sql, List<String> sessionIds) {
+        if (sessionIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Long> counts = new HashMap<>();
+        jdbcTemplate.query(
+                sql,
+                rs -> {
+                    counts.put(rs.getString("session_id"), rs.getLong("events"));
+                },
+                sessionIds.toArray());
+
+        return counts;
+    }
+
+    /**
+     * On SQLite a slice is the session's next events in rowid order, read from the session index
+     * alone, so only the slice's rows are tested. PostgreSQL has no per-read budget and counts the
+     * whole session in one read.
+     */
+    public StorylineSlice countStorylineSlice(String sessionId, Long after, int size) {
+        if (dialect == ProjectSqlDialect.POSTGRES) {
+            Long count = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM agent_events e WHERE e.session_id = ? AND "
+                            + dialect.predicate(STORYLINE_PREDICATE),
+                    Long.class,
+                    sessionId);
+
+            return new StorylineSlice(count == null ? 0 : count, null);
+        }
+
+        return jdbcTemplate.queryForObject(
+                STORYLINE_SLICE_SQL,
+                (rs, row) -> {
+                    long examined = rs.getLong("examined");
+                    Long resumeAfter = examined < size ? null : rs.getLong("last_rid");
+
+                    return new StorylineSlice(rs.getLong("storyline"), resumeAfter);
+                },
+                sessionId,
+                after == null ? Long.MIN_VALUE : after,
+                size);
+    }
+
     public List<ProjectTimelineBlock> timelineBlocks(String canonicalKey, int limit, int offset) {
         List<String> scopes = aliasService.scopesFor(canonicalKey);
         List<Object> args = new ArrayList<>(scopes);
@@ -343,10 +454,31 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                 + dialect.sortableInstant("observed_at") + " ASC LIMIT ? OFFSET ?";
     }
 
-    private record TimelineCandidate(ProjectTimelineBlock block, String seekId) {}
+    record TimelineCandidate(ProjectTimelineBlock block, String seekId) {}
+
+    /** The rows of one page, newest first, and whether older rows follow them. */
+    record TimelineWindow(List<TimelineCandidate> rows, boolean more) {}
 
     public TimelineSlice newestTimelineBlocks(String canonicalKey, int limit, ProjectTimelineCursor before) {
         List<String> scopes = aliasService.scopesFor(canonicalKey);
+        TimelineWindow window = dialect == ProjectSqlDialect.SQLITE
+                ? deferredPages.newest(scopes, limit, before)
+                : newestPostgresWindow(scopes, limit, before);
+        ProjectTimelineCursor next = null;
+        if (window.more()) {
+            TimelineCandidate last = window.rows().getLast();
+            next = new ProjectTimelineCursor(
+                    last.block().observedAt(), last.block().sourceType(), last.seekId());
+        }
+
+        return new TimelineSlice(
+                withMeldSources(
+                        window.rows().stream().map(TimelineCandidate::block).toList()),
+                next);
+    }
+
+    /** PostgreSQL plans the payload sort itself; the raw-time window only bounds its input. */
+    private TimelineWindow newestPostgresWindow(List<String> scopes, int limit, ProjectTimelineCursor before) {
         String upper = before == null ? null : wholeSecond(before.observedAt());
         String floor = candidateWindowFloor(upper, limit * 16);
         List<TimelineCandidate> page = newestBlocks(scopes, limit + 1, before, upper, floor);
@@ -354,16 +486,11 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
         if (floor != null && page.size() <= limit) {
             page = newestBlocks(scopes, limit + 1, before, upper, null);
         }
-        ProjectTimelineCursor next = null;
         if (page.size() > limit) {
-            page = page.subList(0, limit);
-            TimelineCandidate last = page.getLast();
-            next = new ProjectTimelineCursor(
-                    last.block().observedAt(), last.block().sourceType(), last.seekId());
+            return new TimelineWindow(page.subList(0, limit), true);
         }
 
-        return new TimelineSlice(
-                withMeldSources(page.stream().map(TimelineCandidate::block).toList()), next);
+        return new TimelineWindow(page, false);
     }
 
     /** Use the existing raw-time index to bound payload sorting for dense projects. */
@@ -504,12 +631,16 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
 
     // Old SQLite rows can have NULL text primary keys. Keep them visible and individually seekable.
     private static String seekIdColumn(ProjectSqlDialect dialect, String alias) {
-        String identified = "'1' || " + alias + ".id";
         if (dialect == ProjectSqlDialect.SQLITE) {
-            return "COALESCE(" + identified + ", '0' || printf('%016x', " + alias + ".rowid)) AS seek_id,";
+            return seekId(alias) + " AS seek_id,";
         }
 
-        return identified + " AS seek_id,";
+        return "'1' || " + alias + ".id AS seek_id,";
+    }
+
+    /** The SQLite seek id of an event or meld row, ordered with COLLATE BINARY. */
+    static String seekId(String alias) {
+        return "COALESCE('1' || " + alias + ".id, '0' || printf('%016x', " + alias + ".rowid))";
     }
 
     public List<ProjectTimelineBlock> timelineBlocksForSession(String canonicalKey, String sessionId, int limit) {

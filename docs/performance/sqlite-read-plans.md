@@ -49,3 +49,36 @@ them. Degraded answers (`busy`, `timeout`, `backfill`) are never cached.
 | --- | --- | --- |
 | `/api/events/facets` | 5 s timeout | 0.36 s, then 3 ms from the snapshot |
 | `/api/events/facets?meaningful=true` | 5 s timeout | timeout until the no-tool rows are cached, then 0.8 s, then cached |
+
+## Project timeline pages
+
+`GET /api/projects/{key}/timeline/page` used to sort every candidate row of the project together
+with its payload columns, then count the project's storyline rows in one read. On a cold ledger
+both exceeded the 2 s read budget for a 64,000-event project and the page returned 503.
+
+- The page orders the project's events by keys from `idx_agent_events_session_chronology_v1`
+  alone, tests the storyline predicate on a batch of the newest keys, widens the batch until one
+  page plus one row survives, merges saved melds, and only then reads the payloads it returns.
+- The count is a sum of per-session counts (`TimelineCountSnapshots`): small sessions in batches
+  of up to 5,000 events per read, a longer session in slices of 5,000 events keyed from
+  `idx_agent_events_session_observed`. A session's count is cached once it has been quiet for
+  5 minutes and reused while its last-seen time and its event count in the session index are
+  unchanged. Later counts therefore read the session index (index-only, up to 50,000 entries
+  per read) and reread only active or changed sessions.
+- The first page starts the count before reading its rows and waits for it until 1 s after the
+  request began. A count still running finishes in the background, and the page carries the last
+  exact count (at most 30 minutes old) or null.
+
+| Request | Before | After |
+| --- | --- | --- |
+| First page, 76,000-block project (aliases included) | 503, 503, 2.08 s, then 0.5 s | 1.05 s, 1.01 s (count null), then 0.06-0.09 s with the count |
+| First page, 113,000-block project | not measured | 1.01 s, 1.01 s (count null), 0.81 s (count), then 0.07 s |
+| Second page (`before`) | not measured | 0.04-0.08 s |
+
+The legacy offset endpoint still counts the whole project in one read. On the same clone, after
+the first pages had run, `/timeline?limit=1` for the 113,000-block project returned 503 twice
+before the rows it needed were cached.
+
+A partial index over storyline rows (`WHERE <storyline predicate>`) would make both the page and
+the count index-only. It is left as a rebuild-time option: building it reads every event payload
+once, which belongs in a planned rebuild or migration window rather than at startup.

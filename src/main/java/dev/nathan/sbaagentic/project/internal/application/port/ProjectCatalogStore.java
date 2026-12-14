@@ -27,6 +27,31 @@ public interface ProjectCatalogStore {
 
     long countTimelineBlocks(String canonicalKey);
 
+    /** A project session with the event count its session row records. */
+    record CountedSession(String id, Instant lastSeenAt, long eventCount) {}
+
+    List<CountedSession> timelineCountSessions(String canonicalKey);
+
+    /**
+     * Events per session counted from the session index, without reading event rows. Unlike the
+     * recorded count it changes with every stored or removed event, however it was written.
+     */
+    Map<String, Long> countSessionEvents(List<String> sessionIds);
+
+    long countSavedMelds(String canonicalKey);
+
+    /** Storyline events per session, in one read; sessions without any are absent. */
+    Map<String, Long> countStorylineEvents(List<String> sessionIds);
+
+    /** One slice of a session's storyline count; {@code resumeAfter} is null once it is done. */
+    record StorylineSlice(long storyline, Long resumeAfter) {}
+
+    /**
+     * Counts the storyline events among the next {@code size} events of one session after the
+     * position {@code after} (null to begin), so a long session never needs one long read.
+     */
+    StorylineSlice countStorylineSlice(String sessionId, Long after, int size);
+
     List<ProjectTimelineBlock> timelineBlocks(String canonicalKey, int limit, int offset);
 
     record TimelineSlice(List<ProjectTimelineBlock> items, ProjectTimelineCursor next) {}
