@@ -19,6 +19,7 @@ import dev.nathan.sbaagentic.recording.EventFeedItem;
 import dev.nathan.sbaagentic.recording.EventFeedResponse;
 import dev.nathan.sbaagentic.recording.EventIngestRequest;
 import dev.nathan.sbaagentic.recording.EventTextExcerpt;
+import dev.nathan.sbaagentic.recording.EventTextIndex;
 import dev.nathan.sbaagentic.recording.EventTypes;
 import dev.nathan.sbaagentic.recording.HumanTurns;
 import dev.nathan.sbaagentic.recording.RecordingCatalog;
@@ -1485,9 +1486,10 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
             // instead sorts every match, and observed_at sits behind the JSON overflow pages, so a
             // common term read ~70k rows from disk (13.7 s cold on a 20 GB ledger, 0.14 s this way).
             // Counts still need every match, so they keep the rowid-driven plan.
-            String rowid = shape == QueryShape.FACETS ? "e.rowid" : "+e.rowid";
+            String match = EventFtsIndex.matchExpression(facets.freeTerms());
+            String rowid = shape == QueryShape.FACETS || fewTextMatches(match) ? "e.rowid" : "+e.rowid";
             sql.append("   AND ").append(rowid).append(" IN (SELECT rowid FROM event_fts WHERE event_fts MATCH ?)\n");
-            args.add(EventFtsIndex.matchExpression(facets.freeTerms()));
+            args.add(match);
         } else {
             for (String term : facets.freeTerms()) {
                 String like = "%" + term.toLowerCase() + "%";
@@ -1663,6 +1665,17 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
                 + " IN ("
                 + placeholders
                 + "))";
+    }
+
+    /** A few matches are read directly; walking a cold time index for them took 2.8 s. */
+    private boolean fewTextMatches(String match) {
+        try {
+            Integer matches = jdbcTemplate.queryForObject(EventTextIndex.FEW_MATCHES_SQL, Integer.class, match);
+
+            return matches != null && matches <= EventTextIndex.FEW_MATCHES;
+        } catch (org.springframework.dao.DataAccessException countFailed) {
+            return false;
+        }
     }
 
     private static void appendInList(

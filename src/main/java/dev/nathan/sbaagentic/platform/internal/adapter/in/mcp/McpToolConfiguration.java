@@ -30,6 +30,7 @@ class McpToolConfiguration {
                 .flatMap(group -> Arrays.stream(group.get()))
                 .filter(callback -> !compact
                         || COMPACT_TOOLS.contains(callback.getToolDefinition().name()))
+                .map(DatabaseErrorSafeToolCallback::new)
                 .toArray(ToolCallback[]::new);
 
         return ToolCallbackProvider.from(callbacks);

@@ -44,17 +44,67 @@ class SearchQueryPlanTest {
     ObjectMapper objectMapper;
 
     @Test
-    void freeTextWalksTheChronologyIndexAndProbesTheMatchSet() {
+    void commonFreeTextWalksTheChronologyIndexAndProbesTheMatchSet() {
         String marker = "planprobe" + UUID.randomUUID().toString().substring(0, 8);
+        for (int i = 0; i <= EventTextIndex.FEW_MATCHES; i++) {
+            seed("/tmp/plan-probe", marker + " " + i);
+        }
+        CapturingJdbcTemplate jdbc = new CapturingJdbcTemplate(dataSource);
+
+        List<?> hits = adapter(jdbc).searchEvents("source:codex " + marker, List.of(), 20);
+
+        assertThat(hits).hasSize(20);
+        String plan = jdbc.lastPlan();
+        assertThat(plan).contains("idx_agent_events_chronology_v1").contains("event_fts");
+        assertThat(plan).doesNotContain("TEMP B-TREE");
+    }
+
+    @Test
+    void rareFreeTextReadsItsFewMatchesDirectly() {
+        String marker = "rareprobe" + UUID.randomUUID().toString().substring(0, 8);
         seed("/tmp/plan-probe", marker);
         CapturingJdbcTemplate jdbc = new CapturingJdbcTemplate(dataSource);
 
         List<?> hits = adapter(jdbc).searchEvents("source:codex " + marker, List.of(), 20);
 
         assertThat(hits).hasSize(1);
-        String plan = jdbc.lastPlan();
-        assertThat(plan).contains("idx_agent_events_chronology_v1").contains("event_fts");
-        assertThat(plan).doesNotContain("TEMP B-TREE");
+        assertThat(jdbc.lastPlan()).contains("INTEGER PRIMARY KEY").contains("event_fts");
+    }
+
+    @Test
+    void facetlessRareFreeTextProbesNameIndexesInsteadOfReadingEveryRow() {
+        String marker = "nameprobe" + UUID.randomUUID().toString().substring(0, 8);
+        seed("/tmp/plan-probe", marker);
+        CapturingJdbcTemplate jdbc = new CapturingJdbcTemplate(dataSource);
+
+        List<?> hits = adapter(jdbc).searchEvents(marker, List.of(), 20);
+
+        assertThat(hits).hasSize(1);
+        assertThat(jdbc.lastSql()).doesNotContain("LIKE");
+        assertThat(jdbc.lastPlan()).contains("INTEGER PRIMARY KEY");
+    }
+
+    @Test
+    void facetlessFreeTextStillMatchesSourceAndEventTypeNames() {
+        String marker = "Kindprobe" + UUID.randomUUID().toString().substring(0, 8);
+        recorder.ingest(new EventIngestRequest(
+                "codex",
+                "plan-" + UUID.randomUUID(),
+                null,
+                marker,
+                "assistant",
+                "no marker in the text",
+                "/tmp/plan-probe",
+                null,
+                null,
+                null,
+                Map.of(),
+                Instant.parse("2026-12-13T12:00:00Z")));
+        CapturingJdbcTemplate jdbc = new CapturingJdbcTemplate(dataSource);
+
+        List<?> hits = adapter(jdbc).searchEvents(marker.substring(1).toLowerCase(), List.of(), 20);
+
+        assertThat(hits).hasSize(1);
     }
 
     @Test
@@ -113,7 +163,6 @@ class SearchQueryPlanTest {
 
         @Override
         public boolean ready() {
-
             return true;
         }
 
@@ -139,6 +188,10 @@ class SearchQueryPlanTest {
             args.add(values);
 
             return super.query(statement, mapper, values);
+        }
+
+        String lastSql() {
+            return sql.get(sql.size() - 1);
         }
 
         String lastPlan() {

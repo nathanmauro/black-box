@@ -21,6 +21,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataAccessException;
@@ -64,8 +65,7 @@ public class MemorySqlQueryAdapter
      * disk. Semantics follow the Stream feed: token prefixes, with tool JSON and metadata clipped
      * as the index stores them, instead of raw substrings.
      */
-    private static final String TEXT_INDEX_MEMBER =
-            "+e.rowid IN (SELECT rowid FROM event_fts WHERE event_fts MATCH ?)";
+    private static final String TEXT_INDEX_MEMBER = "+e.rowid IN (SELECT rowid FROM event_fts WHERE event_fts MATCH ?)";
 
     private static final String RECALL_EVENT_COLUMNS = """
             e.id, e.session_id, e.source, e.client_session_id, e.turn_id, e.event_type,
@@ -187,8 +187,7 @@ public class MemorySqlQueryAdapter
                 .append(", ")
                 .append(observedTime.expression())
                 .append(" AS order_key, e.id AS cursor_id\n  FROM agent_events e\n");
-        boolean walkProject =
-                query.projectExact() != null && walksChronology(List.of(query.projectExact()), limit);
+        boolean walkProject = query.projectExact() != null && walksChronology(List.of(query.projectExact()), limit);
         if (walkProject) {
             sql.append("  JOIN agent_sessions s ON s.id = e.session_id\n");
         }
@@ -256,17 +255,12 @@ public class MemorySqlQueryAdapter
             String columns,
             boolean humanOnly,
             RowMapper<T> mapper) {
-        boolean textIndexed = !postgres
-                && !facets.freeTerms().isEmpty()
-                && textIndex != null
-                && textIndex.ready();
+        boolean textIndexed = !postgres && !facets.freeTerms().isEmpty() && textIndex != null && textIndex.ready();
         if (!textIndexed) {
-
             return searchProjection(
                     facets, projectScopes, limit, requestClock, excludeSession, columns, humanOnly, mapper, false);
         }
         try {
-
             return searchProjection(
                     facets, projectScopes, limit, requestClock, excludeSession, columns, humanOnly, mapper, true);
         } catch (DataAccessException ex) {
@@ -306,12 +300,7 @@ public class MemorySqlQueryAdapter
             for (String term : facets.freeTerms()) {
                 String like = "%" + term.toLowerCase() + "%";
                 if (textIndexed) {
-                    // FTS has no event_type or source column, so those two keep their substring test.
-                    sql.append("   AND (").append(TEXT_INDEX_MEMBER).append(" OR lower(coalesce(event_type, '')) LIKE ?")
-                            .append(" OR lower(coalesce(source, '')) LIKE ?)\n");
-                    args.add(EventTextIndex.matchExpression(List.of(term)));
-                    args.add(like);
-                    args.add(like);
+                    appendIndexedFreeTerm(sql, args, term);
                     continue;
                 }
                 sql.append("   AND (lower(coalesce(text, '')) LIKE ?")
@@ -397,8 +386,9 @@ public class MemorySqlQueryAdapter
         });
         // is:all is deliberately a no-op here: search has no meaningful filter to disable.
         if (textIndexed) {
-            sql.append("   AND ").append(TEXT_INDEX_MEMBER).append("\n");
-            args.add(EventTextIndex.matchExpression(facets.freeTerms()));
+            String match = EventTextIndex.matchExpression(facets.freeTerms());
+            sql.append("   AND ").append(textIndexMember(match)).append("\n");
+            args.add(match);
         }
         for (String term : textIndexed ? List.<String>of() : facets.freeTerms()) {
             String like = "%" + term.toLowerCase() + "%";
@@ -414,6 +404,71 @@ public class MemorySqlQueryAdapter
         args.add(limit);
 
         return jdbcTemplate.query(sql.toString(), mapper, args.toArray());
+    }
+
+    /**
+     * FTS has no event_type or source column, so a term also matches those names as a substring.
+     * The recorded names are few and lead their own indexes: match the term against them here and
+     * probe the indexes, instead of a per-row LIKE that read every row whenever the term was rare
+     * (a 503 at the 2 s read budget on a 20 GB ledger).
+     */
+    private void appendIndexedFreeTerm(StringBuilder sql, List<Object> args, String term) {
+        String needle = term.toLowerCase(Locale.ROOT);
+        String match = EventTextIndex.matchExpression(List.of(term));
+        List<String> types = matchingNames("event_type", needle);
+        List<String> sources = matchingNames("source", needle);
+        boolean onlyText = types.isEmpty() && sources.isEmpty();
+        sql.append("   AND (").append(onlyText ? textIndexMember(match) : TEXT_INDEX_MEMBER);
+        args.add(match);
+        appendNamedRows(sql, args, "event_type", types);
+        appendNamedRows(sql, args, "source", sources);
+        sql.append(")\n");
+    }
+
+    /**
+     * The FTS membership test, steered by how many rows match: a few are read directly, many are
+     * probed while walking the time index (see {@link EventTextIndex#FEW_MATCHES}).
+     */
+    private String textIndexMember(String match) {
+        Integer matches;
+        try {
+            matches = jdbcTemplate.queryForObject(EventTextIndex.FEW_MATCHES_SQL, Integer.class, match);
+        } catch (DataAccessException countFailed) {
+            matches = null;
+        }
+        boolean few = matches != null && matches <= EventTextIndex.FEW_MATCHES;
+
+        return few ? TEXT_INDEX_MEMBER.substring(1) : TEXT_INDEX_MEMBER;
+    }
+
+    private static void appendNamedRows(StringBuilder sql, List<Object> args, String column, List<String> names) {
+        if (names.isEmpty()) {
+            return;
+        }
+        sql.append(" OR +e.rowid IN (SELECT rowid FROM agent_events WHERE ")
+                .append(column)
+                .append(" IN (")
+                .append(String.join(", ", Collections.nCopies(names.size(), "?")))
+                .append("))");
+        args.addAll(names);
+    }
+
+    /** Distinct values of an indexed column, found by seeking from one value to the next. */
+    private List<String> matchingNames(String column, String needle) {
+        String sql = """
+                WITH RECURSIVE names(name) AS (
+                  SELECT min(%1$s) FROM agent_events
+                  UNION ALL
+                  SELECT (SELECT min(%1$s) FROM agent_events WHERE %1$s > names.name)
+                    FROM names
+                   WHERE names.name IS NOT NULL
+                )
+                SELECT name FROM names WHERE name IS NOT NULL
+                """.formatted(column);
+
+        return jdbcTemplate.queryForList(sql, String.class).stream()
+                .filter(name -> name.toLowerCase(Locale.ROOT).contains(needle))
+                .toList();
     }
 
     private static void appendExcludedSession(StringBuilder sql, List<Object> args, String excludeSession) {
@@ -736,7 +791,6 @@ public class MemorySqlQueryAdapter
 
     /** Whether a limited read of these projects should walk the chronology index; see {@link ProjectEventScan}. */
     private boolean walksChronology(List<String> canonicalCwds, int limit) {
-
         return ProjectEventScan.choose(jdbcTemplate, canonicalCwds, limit, postgres)
                 == ProjectEventScan.Plan.CHRONOLOGY;
     }
@@ -744,7 +798,6 @@ public class MemorySqlQueryAdapter
     /** The walk filters on the joined {@code agent_sessions s}; the session form needs no join. */
     private static String projectPredicate(int projectCount, boolean walkChronology) {
         if (!walkChronology) {
-
             return sessionsInProjects(projectCount);
         }
 
