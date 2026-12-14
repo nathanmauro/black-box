@@ -35,7 +35,8 @@ import org.springframework.stereotype.Component;
  * changed sessions and the project's saved melds.
  *
  * <p>The first page starts the count (or joins the one already running) before it reads its rows,
- * and waits for it until {@link #FIRST_PAGE_WAIT} after the request began. A count still running
+ * and waits for it until {@link #FIRST_PAGE_WAIT} after the request began, or only
+ * {@link #KNOWN_COUNT_WAIT} once a recent count exists. A count still running
  * then finishes in the background; the page carries the last exact count, at most
  * {@link #SERVE_STALE_FOR} old, or null. Sessions counted before a failure stay cached, so the
  * next count resumes rather than restarts.
@@ -44,6 +45,13 @@ import org.springframework.stereotype.Component;
 public class TimelineCountSnapshots {
 
     static final Duration FIRST_PAGE_WAIT = Duration.ofSeconds(1);
+
+    /**
+     * The wait once a count is known. A project that agents are writing to recounts its active
+     * sessions on every first page; without this the page waited the full second each load
+     * (stick-doctor, live, 1.05 s every load) only to fall back to the known count.
+     */
+    static final Duration KNOWN_COUNT_WAIT = Duration.ofMillis(150);
 
     static final Duration SERVE_STALE_FOR = Duration.ofMinutes(30);
 
@@ -86,7 +94,8 @@ public class TimelineCountSnapshots {
 
     /** Starts the project's count, or joins the one running, so it overlaps the page's own reads. */
     public PendingCount start(String canonicalKey) {
-        Instant deadline = clock.instant().plus(FIRST_PAGE_WAIT);
+        Duration wait = lastCount(canonicalKey) == null ? FIRST_PAGE_WAIT : KNOWN_COUNT_WAIT;
+        Instant deadline = clock.instant().plus(wait);
 
         return new PendingCount(canonicalKey, countInBackground(canonicalKey), deadline);
     }

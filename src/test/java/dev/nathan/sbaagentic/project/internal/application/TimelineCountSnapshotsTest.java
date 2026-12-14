@@ -200,6 +200,22 @@ class TimelineCountSnapshotsTest {
     }
 
     @Test
+    void aKnownCountShortensTheFirstPageWait() {
+        List<Runnable> queued = new ArrayList<>();
+        TimelineCountSnapshots counts = new TimelineCountSnapshots(store, clock, queued::add);
+        session("a", QUIET, 3, 2);
+
+        TimelineCountSnapshots.PendingCount unknown = counts.start(PROJECT);
+        queued.removeFirst().run();
+        TimelineCountSnapshots.PendingCount known = counts.start(PROJECT);
+
+        assertThat(unknown.deadline()).isEqualTo(clock.instant().plus(TimelineCountSnapshots.FIRST_PAGE_WAIT));
+        assertThat(known.deadline()).isEqualTo(clock.instant().plus(TimelineCountSnapshots.KNOWN_COUNT_WAIT));
+        clock.advance(TimelineCountSnapshots.KNOWN_COUNT_WAIT);
+        assertThat(counts.await(known)).isEqualTo(3L);
+    }
+
+    @Test
     void aStillRunningCountServesTheLastExactCountWhileItIsRecent() {
         List<Runnable> queued = new ArrayList<>();
         TimelineCountSnapshots counts = new TimelineCountSnapshots(store, clock, queued::add);
