@@ -22,9 +22,9 @@ Default to normal prose: concise, direct, professional, and complete.
   session-summary vectors for backfill/future retrieval, but recall does not return summaries
   today; the full event corpus is not semantically indexed. Do not claim streaming UI behavior or
   other roadmap items until they exist and are verified.
-- Avoid committing private machine state: local databases, `.codex` or `.claude` configs, IDE files,
-  hook payload dumps, credentials, env files, and absolute workstation paths unless clearly marked as
-  examples.
+- Never commit private machine state: local databases (such as `sba-agentic.db*`), `.codex` or
+  `.claude` configs, IDE files, hook payload dumps, credentials, env files, and absolute workstation
+  paths. The one exception is a path clearly marked as an example.
 - Preserve local-first behavior and the SQLite default. A PostgreSQL deployment owns its separate
   canonical database; selecting a profile does not synchronize history or permit multiple API
   replicas. Model-generated summaries are off by default. To enable model summaries,
@@ -198,8 +198,8 @@ Each doc below is the source of truth; this list only says where to look and wha
   ([agent integration](docs/agent-integration.md)), `./scripts/demo.sh`
   ([showcase](docs/showcase.md)), `./scripts/quickstart.sh` ([README](README.md)).
 - Local service: never package over a JAR a running service uses; build in an isolated checkout
-  and deploy the prebuilt JAR. Leave retired runner state alone unless a separate operator request
-  authorizes recovery or cleanup. [Operations](docs/operations.md).
+  and use the verified prebuilt deployment path in [Operations](docs/operations.md). Leave retired
+  runner state alone unless a separate operator request authorizes recovery or cleanup.
 - Architecture: feature-first Spring Modulith monolith under `dev.nathan.sbaagentic`, modules
   `recording`, `memory`, `lineage`, `project`, `summary`, `ask`, `query`, `platform`, each with a
   hexagonal `internal/` layout ([architecture](docs/architecture.md)).
