@@ -143,6 +143,10 @@ Modulith, with SolidJS/TypeScript compiled into the JAR:
   [project evolution and retired designs](docs/evolution.md), and the
   [resumption evaluation](docs/real-resumption-evaluation.md) (which separates measured checkpoint
   reconstruction from broader, unproven productivity claims).
+- **How often it gets used, from the author's transcripts:** from 2026-10-30 to 2026-12-13, 825
+  of 1,524 Claude Code sessions with at least 30 assistant lines called the handoff tool (54%) and
+  246 called `recallContext` (16%). These count call attempts, not confirmed writes or useful
+  recalls. Writing is the easy half.
 
 ## Develop and contribute
 
