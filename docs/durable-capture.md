@@ -219,9 +219,16 @@ if its input is unfinished, normalization exceeds the time budget, validation re
 jq is unavailable, or local permissions, contention, disk space, corruption, or quota prevent queue
 acceptance. Already accepted rows survive interrupted sends and ambiguous acknowledgements.
 Failure diagnostics contain fixed categories, never request bodies or raw exception messages.
-A damaged queue file reports `corrupt_database` instead of the generic `operation_deferred` and is
-left untouched; every later capture is lost until it is repaired. `VACUUM` on the queue database
-can often rebuild it in place with its accepted rows; check `PRAGMA integrity_check` afterwards.
+A damaged queue would lose every later capture, so the first enqueue or drain that meets SQLite
+corruption rebuilds it in place and retries once. Holding the sender lock and an exclusive SQLite
+lock, it confirms the damage with `PRAGMA quick_check`, keeps every row SQLite can still read, and
+copies a rebuilt queue over the file in one journaled write; an interrupted repair leaves the
+damaged file for the next attempt. The file is never renamed aside, because a hook that still has it
+open would write its rollback journal under the queue's name. The hook reports
+`corrupt_database_repaired`, writes a private `repair.json` marker, and `status` then includes
+`lastRepair` with the time and the number of rows kept. A file that is no longer a database at all
+needs Python 3.12 or later to reset; older Pythons, or a repair that finds the sender lock held,
+report `corrupt_database` and leave the file for the next hook.
 
 ## Verification
 
