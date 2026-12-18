@@ -29,6 +29,7 @@ MAX_DEPTH = 32
 MAX_ACK_BYTES = 4096
 DB_NAME = "outbox.sqlite3"
 LOCK_NAME = "sender.lock"
+REPAIR_NAME = "repair.json"
 REDACTED = "[REDACTED]"
 CLIPPED = " …[truncated]"
 SECRET_WORDS = ("apikey", "secret", "token", "passwd", "password", "authorization", "credential", "privatekey")
@@ -365,6 +366,213 @@ def sqlite_corruption(error):
     return str(error) in ("database disk image is malformed", "file is not a database")
 
 
+SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS captures (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                origin TEXT NOT NULL,
+                capture_id TEXT NOT NULL UNIQUE,
+                event_bytes BLOB NOT NULL,
+                sanitizer_version INTEGER NOT NULL,
+                created_at REAL NOT NULL,
+                logical_bytes INTEGER NOT NULL,
+                category TEXT NOT NULL DEFAULT 'pending' CHECK(category IN ('pending','retry','paused','rejected')),
+                attempts INTEGER NOT NULL DEFAULT 0,
+                reason TEXT
+            )""",
+    "CREATE INDEX IF NOT EXISTS capture_delivery ON captures(origin, category, id)",
+)
+CAPTURE_COLUMNS = ("id,origin,capture_id,event_bytes,sanitizer_version,created_at,logical_bytes,"
+                   "category,attempts,reason")
+
+
+def database_entry(directory_fd):
+    """Stat the queue database by name, or None when it is absent.
+
+    Never open it here. Closing any descriptor on the database releases every POSIX lock this
+    process holds on the file, SQLite's included, so a check during a busy COMMIT let a second
+    writer into an open transaction and corrupted the queue.
+    """
+    try:
+        info = os.stat(DB_NAME, dir_fd=directory_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return None
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1):
+        raise OutboxError("unsafe_file")
+    return info
+
+
+def contended(deadline, operation):
+    """Run one SQLite operation, retrying only verified busy/locked contention until the deadline."""
+    while True:
+        try:
+            return operation()
+        except sqlite3.OperationalError as error:
+            if not sqlite_contention(error):
+                raise
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise OutboxError("deadline") from None
+            time.sleep(min(0.025, remaining))
+
+
+def healthy(db):
+    try:
+        return db.execute("PRAGMA quick_check").fetchall() == [("ok",)]
+    except sqlite3.DatabaseError as error:
+        if not sqlite_corruption(error):
+            raise
+        return False
+
+
+def full_sync(db):
+    # SQLite reads the file header for this, which a file that is not a database lacks until reset.
+    try:
+        db.execute("PRAGMA synchronous=FULL")
+    except sqlite3.DatabaseError as error:
+        if not sqlite_corruption(error):
+            raise
+
+
+def salvage(db):
+    """Every row SQLite can still read, in queue order, stopping at the first damaged page."""
+    rows = []
+    cursor = db.cursor()
+    try:
+        for row in cursor.execute("SELECT " + CAPTURE_COLUMNS + " FROM captures ORDER BY id"):
+            rows.append(row)
+    except sqlite3.DatabaseError as error:
+        if not sqlite_corruption(error):
+            raise
+    finally:
+        cursor.close()
+    return rows
+
+
+def write_repair_marker(directory_fd, kept):
+    repaired_at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    marker = json.dumps({"repairedAt": repaired_at, "keptRows": kept}, sort_keys=True).encode("ascii")
+    descriptor = private_file(directory_fd, REPAIR_NAME, create=True, writable=True)
+    try:
+        os.ftruncate(descriptor, 0)
+        os.write(descriptor, marker)
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def read_repair_marker(directory_fd):
+    try:
+        descriptor = private_file(directory_fd, REPAIR_NAME)
+    except FileNotFoundError:
+        return None
+    try:
+        marker = json.loads(os.read(descriptor, MAX_ACK_BYTES).decode("ascii"))
+    except ValueError:
+        return None
+    finally:
+        os.close(descriptor)
+    if (not isinstance(marker, dict) or not isinstance(marker.get("repairedAt"), str)
+            or type(marker.get("keptRows")) is not int):
+        return None
+    return {"repairedAt": marker["repairedAt"][:32], "keptRows": marker["keptRows"]}
+
+
+def repair_queue(directory, deadline):
+    """Rebuild a damaged queue in place, keeping every row SQLite can still read.
+
+    The file is never renamed aside: a hook that still has it open would write its rollback
+    journal under the queue's name, and the fresh queue would replay that journal as its own.
+    Every write goes through SQLite's locks and journal, so an interrupted repair leaves the
+    damaged file as it was for the next attempt. Returns repaired, not_needed, busy or
+    unsupported.
+    """
+    path, directory_fd = open_private_directory(directory)
+    lock = None
+    db = None
+    try:
+        lock = private_file(directory_fd, LOCK_NAME, create=True, writable=True)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return "busy"
+        expected = database_entry(directory_fd)
+        if expected is None:
+            return "not_needed"
+        db = sqlite3.connect(str(path / DB_NAME), timeout=0, isolation_level=None)
+        current = database_entry(directory_fd)
+        if current is None or (current.st_dev, current.st_ino) != (expected.st_dev, expected.st_ino):
+            raise OutboxError("unsafe_file")
+        # In this locking mode the connection keeps every lock it takes until it closes, even past
+        # ROLLBACK. From the health check through the rebuild no other process can write, so no
+        # accepted capture lands unseen and is lost. A file that is not a database cannot be
+        # locked, or written by anyone; the reset below takes the lock for it.
+        db.execute("PRAGMA locking_mode=EXCLUSIVE")
+        full_sync(db)
+        try:
+            contended(deadline, lambda: db.execute("BEGIN EXCLUSIVE"))
+        except sqlite3.DatabaseError as error:
+            if not sqlite_corruption(error):
+                raise
+        if healthy(db):
+            return "not_needed"
+        rows = salvage(db)
+        if db.in_transaction:
+            # Nothing was written; the backup below needs no open transaction on its destination.
+            db.execute("ROLLBACK")
+        rebuilt = sqlite3.connect(":memory:", isolation_level=None)
+        try:
+            rebuilt.execute("BEGIN")
+            for statement in SCHEMA:
+                rebuilt.execute(statement)
+            rebuilt.execute("PRAGMA user_version=1")
+            rebuilt.executemany("INSERT OR IGNORE INTO captures (" + CAPTURE_COLUMNS + ") VALUES "
+                                "(?,?,?,?,?,?,?,?,?,?)", rows)
+            rebuilt.execute("COMMIT")
+            replace_contents(rebuilt, db, deadline)
+        finally:
+            rebuilt.close()
+        if not healthy(db):
+            raise OutboxError("repair_failed")
+        write_repair_marker(directory_fd, len(rows))
+        return "repaired"
+    except OutboxError as error:
+        if str(error) == "unsupported":
+            return "unsupported"
+        raise
+    finally:
+        if db is not None:
+            db.close()
+        if lock is not None:
+            os.close(lock)
+        os.close(directory_fd)
+
+
+def replace_contents(source, db, deadline):
+    """Copy the rebuilt queue over the damaged one in a single journaled write."""
+    def past_deadline(unused_status, unused_remaining, unused_total):
+        # Python's backup loop retries busy steps itself; this bounds it by the shared deadline.
+        if time.monotonic() >= deadline:
+            raise OutboxError("deadline")
+
+    try:
+        source.backup(db, progress=past_deadline, sleep=0.025)
+        return
+    except sqlite3.DatabaseError as error:
+        if not sqlite_corruption(error):
+            raise
+    # Not a database at all, so no row was readable. SQLite resets it in place, then the copy runs.
+    if not hasattr(db, "setconfig") or not hasattr(sqlite3, "SQLITE_DBCONFIG_RESET_DATABASE"):
+        raise OutboxError("unsupported")
+    db.setconfig(sqlite3.SQLITE_DBCONFIG_RESET_DATABASE, True)
+    try:
+        contended(deadline, lambda: db.execute("VACUUM"))
+    finally:
+        db.setconfig(sqlite3.SQLITE_DBCONFIG_RESET_DATABASE, False)
+    full_sync(db)
+    source.backup(db, progress=past_deadline, sleep=0.025)
+
+
 class Queue:
     def __init__(self, directory, deadline=None):
         self.deadline = deadline
@@ -390,19 +598,8 @@ class Queue:
             version = self.execute("PRAGMA user_version").fetchone()[0]
             if version not in (0, 1):
                 raise OutboxError("unsupported_database")
-            self.execute("""CREATE TABLE IF NOT EXISTS captures (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                origin TEXT NOT NULL,
-                capture_id TEXT NOT NULL UNIQUE,
-                event_bytes BLOB NOT NULL,
-                sanitizer_version INTEGER NOT NULL,
-                created_at REAL NOT NULL,
-                logical_bytes INTEGER NOT NULL,
-                category TEXT NOT NULL DEFAULT 'pending' CHECK(category IN ('pending','retry','paused','rejected')),
-                attempts INTEGER NOT NULL DEFAULT 0,
-                reason TEXT
-            )""")
-            self.execute("CREATE INDEX IF NOT EXISTS capture_delivery ON captures(origin, category, id)")
+            for statement in SCHEMA:
+                self.execute(statement)
             self.execute("PRAGMA user_version=1")
             self.execute("COMMIT")
             self.check_files()
@@ -430,16 +627,7 @@ class Queue:
                 self.check_files()
 
     def check_files(self):
-        # Never open the database here. Closing any descriptor on it releases every POSIX lock this
-        # process holds on the file, SQLite's included, so a check during a busy COMMIT let a second
-        # writer into an open transaction and corrupted the queue. Stat it by name instead.
-        try:
-            info = os.stat(DB_NAME, dir_fd=self.directory_fd, follow_symlinks=False)
-        except FileNotFoundError:
-            info = None
-        if info is not None and (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
-                                 or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1):
-            raise OutboxError("unsafe_file")
+        database_entry(self.directory_fd)
         # SQLite holds no locks on the journal, and the sender lock is flock()ed, not fcntl()ed.
         for name in (DB_NAME + "-journal", LOCK_NAME):
             try:
@@ -486,10 +674,14 @@ class Queue:
             FROM captures WHERE origin=? GROUP BY category""", (origin,)).fetchall()
         if any(row[0] not in ("pending", "retry", "paused", "rejected") for row in rows):
             raise OutboxError("invalid_database")
-        return {"origin": origin, "count": sum(row[1] for row in rows),
-                "logicalBytes": sum(row[2] for row in rows),
-                "oldestAgeSeconds": max([0] + [max(0, int(time.time() - row[3])) for row in rows]),
-                "categories": {row[0]: row[1] for row in rows}}
+        result = {"origin": origin, "count": sum(row[1] for row in rows),
+                  "logicalBytes": sum(row[2] for row in rows),
+                  "oldestAgeSeconds": max([0] + [max(0, int(time.time() - row[3])) for row in rows]),
+                  "categories": {row[0]: row[1] for row in rows}}
+        repair = read_repair_marker(self.directory_fd)
+        if repair is not None:
+            result["lastRepair"] = repair
+        return result
 
     def drain(self, origin, host, port, deadline, max_events, retry_paused=False):
         self.check_files()
@@ -682,15 +874,37 @@ def main(argv=None):
             if len(raw) > MAX_PAYLOAD:
                 raise OutboxError("capture_too_large")
             data = sanitize_event(json.loads(raw.decode("utf-8")))
-        queue = Queue(args.directory, deadline)
-        if args.command == "status":
-            print(json.dumps(queue.status(origin), sort_keys=True))
-        else:
-            if data is not None:
+        accepted = False
+
+        def run():
+            nonlocal queue, accepted
+            queue = Queue(args.directory, deadline)
+            if args.command == "status":
+                print(json.dumps(queue.status(origin), sort_keys=True))
+                return
+            if data is not None and not accepted:
                 queue.enqueue(origin, data)
+                accepted = True
             sent = queue.drain(origin, host, port, deadline, args.max_events, args.retry_paused)
             if args.command == "drain":
                 print(json.dumps({"sent": sent}))
+
+        try:
+            run()
+        except sqlite3.DatabaseError as error:
+            # A damaged queue drops every later capture until it is rebuilt: repair it once, then
+            # retry this command. Status stays read-only.
+            if args.command == "status" or not sqlite_corruption(error):
+                raise
+            if queue is not None:
+                queue.close()
+                queue = None
+            outcome = repair_queue(args.directory, deadline)
+            if outcome not in ("repaired", "not_needed"):
+                raise
+            if outcome == "repaired":
+                print("Black Box outbox: corrupt_database_repaired.", file=sys.stderr)
+            run()
     except OutboxError as error:
         # OutboxError values are fixed internal codes. Never include exception text from other
         # libraries: URLs, paths, SQL, requests, responses, and secrets can occur in those messages.

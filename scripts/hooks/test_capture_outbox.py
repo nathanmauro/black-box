@@ -33,6 +33,31 @@ outbox = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(outbox)
 
 
+# Python 3.12 added Connection.setconfig, which a file that is not a database needs to be reset.
+RESETS_NON_DATABASE = hasattr(sqlite3.Connection, "setconfig") and hasattr(
+    sqlite3, "SQLITE_DBCONFIG_RESET_DATABASE"
+)
+WRITE_PROBE = (
+    "import sqlite3, sys\n"
+    "other = sqlite3.connect(sys.argv[1], timeout=0, isolation_level=None)\n"
+    "try:\n"
+    "    other.execute('BEGIN IMMEDIATE')\n"
+    "except sqlite3.OperationalError:\n"
+    "    sys.exit(3)\n"
+)
+
+
+def other_process_can_write(database):
+    return subprocess.run([sys.executable, "-c", WRITE_PROBE, str(database)], timeout=10).returncode == 0
+
+
+def break_freelist(database):
+    """The live incident's damage: a freelist SQLite rejects while every row still reads."""
+    with open(database, "r+b") as handle:
+        handle.seek(32)
+        handle.write((0x7FFFFF00).to_bytes(4, "big") + (1).to_bytes(4, "big"))
+
+
 def event(client="fixture", text="Recover this result"):
     return {"source": "codex", "clientSessionId": client, "eventType": "Observation", "text": text}
 
@@ -1441,9 +1466,12 @@ class OutboxTest(unittest.TestCase):
         database.chmod(0o600)
         result = self.hook({"session_id": "corrupt", "hook_event_name": "Stop"})
         self.assertEqual(result.returncode, 0)
-        self.assertEqual(database.read_bytes(), b"corrupt sqlite fixture")
-        database.unlink()
-        self.directory.rmdir()
+        if RESETS_NON_DATABASE:
+            self.assertIn("corrupt_database_repaired", result.stderr)
+            self.assertEqual(len(self.rows()), 1)
+        else:
+            self.assertEqual(database.read_bytes(), b"corrupt sqlite fixture")
+        shutil.rmtree(self.directory)
         result = self.hook("x" * (outbox.MAX_PAYLOAD + 1))
         self.assertEqual(result.returncode, 0)
         self.assertFalse(self.directory.exists())
@@ -1683,38 +1711,130 @@ class OutboxTest(unittest.TestCase):
         # Closing any descriptor on the database releases this process's POSIX locks, SQLite's
         # included. A guard that opened it during a busy COMMIT let a second writer in mid-
         # transaction, which corrupted the live queue's freelist.
-        probe = (
-            "import sqlite3, sys\n"
-            "other = sqlite3.connect(sys.argv[1], timeout=0, isolation_level=None)\n"
-            "try:\n"
-            "    other.execute('BEGIN IMMEDIATE')\n"
-            "except sqlite3.OperationalError:\n"
-            "    sys.exit(3)\n"
-        )
-        database = str(self.directory / outbox.DB_NAME)
         queue = outbox.Queue(self.directory, time.monotonic() + 2)
         try:
             queue.execute("BEGIN IMMEDIATE")
             queue.check_files()
-            other = subprocess.run([sys.executable, "-c", probe, database], timeout=10)
-            self.assertEqual(other.returncode, 3, "another process took the held write lock")
+            self.assertFalse(
+                other_process_can_write(self.directory / outbox.DB_NAME),
+                "another process took the held write lock",
+            )
             queue.execute("ROLLBACK")
         finally:
             queue.close()
 
-    def test_corrupt_queue_file_is_named_instead_of_deferred(self):
+    def test_corruption_is_recognised_by_result_code(self):
         for code, expected in ((11, True), (26, True), (11 | (1 << 8), True), (5, False)):
             error = sqlite3.DatabaseError("fixture")
             error.sqlite_errorcode = code
             self.assertEqual(outbox.sqlite_corruption(error), expected)
+
+    def test_damaged_queue_is_rebuilt_in_place_with_every_readable_row(self):
+        kept = [self.seed("http://127.0.0.1:1", event(text="kept " + str(index))) for index in range(3)]
+        database = self.directory / outbox.DB_NAME
+        inode = database.stat().st_ino
+        break_freelist(database)
+
+        # A large capture needs new pages, so its enqueue meets the broken freelist.
+        result = self.cli("enqueue", event(text="x" * 20000))
+
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stderr, b"Black Box outbox: corrupt_database_repaired.\n")
+        rows = self.rows()
+        self.assertEqual([row["capture_id"] for row in rows[:3]], kept)
+        self.assertEqual(len(rows), 4)
+        self.assertEqual(database.stat().st_ino, inode, "the queue was replaced, not repaired")
+        with self.connection() as check:
+            self.assertEqual(check.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+        status = json.loads(self.cli("status").stdout)
+        self.assertEqual(status["lastRepair"]["keptRows"], 3)
+        marker = self.directory / outbox.REPAIR_NAME
+        self.assertEqual(stat.S_IMODE(marker.stat().st_mode), 0o600)
+
+    def test_file_that_is_not_a_database_is_reset_in_place(self):
         self.directory.mkdir(mode=0o700)
         database = self.directory / outbox.DB_NAME
         database.write_bytes(b"corrupt sqlite fixture")
         database.chmod(0o600)
+        inode = database.stat().st_ino
+
         result = self.cli("enqueue", event())
+
         self.assertEqual(result.returncode, 0)
+        if not RESETS_NON_DATABASE:
+            self.assertEqual(result.stderr, b"Black Box outbox: corrupt_database.\n")
+            self.assertEqual(database.read_bytes(), b"corrupt sqlite fixture")
+            return
+        self.assertEqual(result.stderr, b"Black Box outbox: corrupt_database_repaired.\n")
+        self.assertEqual(database.stat().st_ino, inode)
+        self.assertEqual(stat.S_IMODE(database.stat().st_mode), 0o600)
+        self.assertEqual(len(self.rows()), 1)
+        self.assertEqual(json.loads(self.cli("status").stdout)["lastRepair"]["keptRows"], 0)
+
+    def test_no_other_process_can_write_while_the_queue_is_rebuilt(self):
+        self.seed("http://127.0.0.1:1")
+        database = self.directory / outbox.DB_NAME
+        break_freelist(database)
+        writable = []
+        replace_contents = outbox.replace_contents
+
+        def probe_around(source, db, deadline):
+            writable.append(other_process_can_write(database))
+            replace_contents(source, db, deadline)
+            writable.append(other_process_can_write(database))
+
+        with patch.object(outbox, "replace_contents", side_effect=probe_around):
+            outcome = outbox.repair_queue(self.directory, time.monotonic() + 5)
+
+        self.assertEqual(outcome, "repaired")
+        self.assertEqual(writable, [False, False])
+        self.assertTrue(other_process_can_write(database))
+
+    def test_repair_waits_for_the_sender_lock_and_leaves_the_file(self):
+        self.directory.mkdir(mode=0o700)
+        database = self.directory / outbox.DB_NAME
+        database.write_bytes(b"corrupt sqlite fixture")
+        database.chmod(0o600)
+        lock = self.directory / outbox.LOCK_NAME
+        lock.touch()
+        lock.chmod(0o600)
+
+        with open(lock, "r+b") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            result = self.cli("enqueue", event())
+
         self.assertEqual(result.stderr, b"Black Box outbox: corrupt_database.\n")
         self.assertEqual(database.read_bytes(), b"corrupt sqlite fixture")
+        self.assertFalse((self.directory / outbox.REPAIR_NAME).exists())
+
+    def test_repair_never_resets_a_healthy_queue(self):
+        captured = self.seed("http://127.0.0.1:1")
+
+        self.assertEqual(outbox.repair_queue(self.directory, time.monotonic() + 2), "not_needed")
+
+        self.assertEqual([row["capture_id"] for row in self.rows()], [captured])
+        self.assertFalse((self.directory / outbox.REPAIR_NAME).exists())
+
+    def test_salvage_keeps_rows_read_before_a_damaged_page(self):
+        class DamagedCursor:
+            closed = False
+
+            def execute(self, unused_statement):
+                yield (1,)
+                yield (2,)
+                raise sqlite3.DatabaseError("database disk image is malformed")
+
+            def close(self):
+                self.closed = True
+
+        cursor = DamagedCursor()
+
+        class Database:
+            def cursor(self):
+                return cursor
+
+        self.assertEqual(outbox.salvage(Database()), [(1,), (2,)])
+        self.assertTrue(cursor.closed)
 
     def test_cli_sustained_lock_exhausts_one_deadline_without_acceptance(self):
         queue = outbox.Queue(self.directory)
