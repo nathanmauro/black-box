@@ -102,6 +102,9 @@ that same invocation deadline, with short waits and private-file checks before e
 commit keeps the original transaction and capture ID. Other database errors and unsafe files
 fail immediately; an exhausted deadline rolls back unaccepted work. Waiting never extends the
 hook supervisor's three-second budget, and a lock that outlasts it can still prevent acceptance.
+The guard checks the database file by name and never opens it: closing any descriptor on the
+database releases every POSIX lock the process holds on it, SQLite's included, which would let a
+second writer into an open transaction and corrupt the queue.
 
 SQLite may remove a rollback journal during a concurrent commit after the guard has opened it.
 If that descriptor is otherwise a private regular file but now has no links, the guard closes
@@ -216,6 +219,9 @@ if its input is unfinished, normalization exceeds the time budget, validation re
 jq is unavailable, or local permissions, contention, disk space, corruption, or quota prevent queue
 acceptance. Already accepted rows survive interrupted sends and ambiguous acknowledgements.
 Failure diagnostics contain fixed categories, never request bodies or raw exception messages.
+A damaged queue file reports `corrupt_database` instead of the generic `operation_deferred` and is
+left untouched; every later capture is lost until it is repaired. `VACUUM` on the queue database
+can often rebuild it in place with its accepted rows; check `PRAGMA integrity_check` afterwards.
 
 ## Verification
 
