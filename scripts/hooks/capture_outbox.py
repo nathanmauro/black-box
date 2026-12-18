@@ -356,6 +356,15 @@ def sqlite_contention(error):
     return str(error) in ("database is locked", "database table is locked", "database schema is locked: main")
 
 
+def sqlite_corruption(error):
+    """Name a damaged queue file so the hook log does not hide it as a generic deferral."""
+    code = getattr(error, "sqlite_errorcode", None)
+    if code is not None:
+        # CORRUPT (11) and NOTADB (26), with or without extended result bits.
+        return code & 0xff in (11, 26)
+    return str(error) in ("database disk image is malformed", "file is not a database")
+
+
 class Queue:
     def __init__(self, directory, deadline=None):
         self.deadline = deadline
@@ -421,7 +430,18 @@ class Queue:
                 self.check_files()
 
     def check_files(self):
-        for name in (DB_NAME, DB_NAME + "-journal", LOCK_NAME):
+        # Never open the database here. Closing any descriptor on it releases every POSIX lock this
+        # process holds on the file, SQLite's included, so a check during a busy COMMIT let a second
+        # writer into an open transaction and corrupted the queue. Stat it by name instead.
+        try:
+            info = os.stat(DB_NAME, dir_fd=self.directory_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            info = None
+        if info is not None and (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                                 or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1):
+            raise OutboxError("unsafe_file")
+        # SQLite holds no locks on the journal, and the sender lock is flock()ed, not fcntl()ed.
+        for name in (DB_NAME + "-journal", LOCK_NAME):
             try:
                 descriptor = private_file(self.directory_fd, name, deadline=self.deadline)
             except FileNotFoundError:
@@ -675,6 +695,9 @@ def main(argv=None):
         # OutboxError values are fixed internal codes. Never include exception text from other
         # libraries: URLs, paths, SQL, requests, responses, and secrets can occur in those messages.
         print("Black Box outbox: " + str(error) + ".", file=sys.stderr)
+    except sqlite3.DatabaseError as error:
+        code = "corrupt_database" if sqlite_corruption(error) else "operation_deferred"
+        print("Black Box outbox: " + code + ".", file=sys.stderr)
     except (Exception, KeyboardInterrupt):
         print("Black Box outbox: operation_deferred.", file=sys.stderr)
     finally:

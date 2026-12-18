@@ -1679,6 +1679,43 @@ class OutboxTest(unittest.TestCase):
             holder.close()
             queue.close()
 
+    def test_file_guards_keep_this_process_write_lock_mid_transaction(self):
+        # Closing any descriptor on the database releases this process's POSIX locks, SQLite's
+        # included. A guard that opened it during a busy COMMIT let a second writer in mid-
+        # transaction, which corrupted the live queue's freelist.
+        probe = (
+            "import sqlite3, sys\n"
+            "other = sqlite3.connect(sys.argv[1], timeout=0, isolation_level=None)\n"
+            "try:\n"
+            "    other.execute('BEGIN IMMEDIATE')\n"
+            "except sqlite3.OperationalError:\n"
+            "    sys.exit(3)\n"
+        )
+        database = str(self.directory / outbox.DB_NAME)
+        queue = outbox.Queue(self.directory, time.monotonic() + 2)
+        try:
+            queue.execute("BEGIN IMMEDIATE")
+            queue.check_files()
+            other = subprocess.run([sys.executable, "-c", probe, database], timeout=10)
+            self.assertEqual(other.returncode, 3, "another process took the held write lock")
+            queue.execute("ROLLBACK")
+        finally:
+            queue.close()
+
+    def test_corrupt_queue_file_is_named_instead_of_deferred(self):
+        for code, expected in ((11, True), (26, True), (11 | (1 << 8), True), (5, False)):
+            error = sqlite3.DatabaseError("fixture")
+            error.sqlite_errorcode = code
+            self.assertEqual(outbox.sqlite_corruption(error), expected)
+        self.directory.mkdir(mode=0o700)
+        database = self.directory / outbox.DB_NAME
+        database.write_bytes(b"corrupt sqlite fixture")
+        database.chmod(0o600)
+        result = self.cli("enqueue", event())
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stderr, b"Black Box outbox: corrupt_database.\n")
+        self.assertEqual(database.read_bytes(), b"corrupt sqlite fixture")
+
     def test_cli_sustained_lock_exhausts_one_deadline_without_acceptance(self):
         queue = outbox.Queue(self.directory)
         queue.close()
