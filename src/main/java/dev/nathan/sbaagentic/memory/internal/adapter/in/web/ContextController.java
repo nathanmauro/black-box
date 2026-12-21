@@ -6,6 +6,7 @@ import dev.nathan.sbaagentic.memory.RecallResult;
 import dev.nathan.sbaagentic.recording.CaptureDecisionRequest;
 import dev.nathan.sbaagentic.recording.CaptureHandoffRequest;
 import dev.nathan.sbaagentic.recording.CaptureProjectionRequest;
+import dev.nathan.sbaagentic.recording.HandoffCaptureResponse;
 import dev.nathan.sbaagentic.recording.IngestResponse;
 import dev.nathan.sbaagentic.recording.RecordingCaptureOperations;
 import jakarta.servlet.http.HttpServletResponse;
@@ -38,7 +39,7 @@ public class ContextController {
     }
 
     @PostMapping("/handoffs")
-    public IngestResponse captureHandoff(@Valid @RequestBody CaptureHandoffRequest request) {
+    public HandoffCaptureResponse captureHandoff(@Valid @RequestBody CaptureHandoffRequest request) {
 
         return captureOperations.captureHandoff(request);
     }

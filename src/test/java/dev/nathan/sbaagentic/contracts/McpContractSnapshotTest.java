@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.nathan.sbaagentic.TemporarySqliteDatabase;
 import dev.nathan.sbaagentic.memory.internal.adapter.in.mcp.CompactSearchMcpTools;
 import dev.nathan.sbaagentic.memory.internal.adapter.in.mcp.MemoryMcpTools;
+import dev.nathan.sbaagentic.memory.internal.adapter.in.mcp.OpenLoopMcpTools;
 import dev.nathan.sbaagentic.project.internal.adapter.in.mcp.ProjectMcpTools;
 import dev.nathan.sbaagentic.summary.internal.adapter.in.mcp.SummaryMcpTools;
 import java.io.IOException;
@@ -61,7 +62,7 @@ class McpContractSnapshotTest {
                 ? objectMapper.readTree(snapshot.toFile())
                 : objectMapper.readTree(new ClassPathResource("contracts/mcp-tools.json").getInputStream());
         assertThat(actual).isEqualTo(expected);
-        assertThat(callbackProvider.getToolCallbacks()).hasSize(16);
+        assertThat(callbackProvider.getToolCallbacks()).hasSize(17);
     }
 
     @Test
@@ -71,7 +72,11 @@ class McpContractSnapshotTest {
 
         List<String> annotatedNames = new ArrayList<>();
         for (Class<?> toolGroup : List.of(
-                CompactSearchMcpTools.class, MemoryMcpTools.class, SummaryMcpTools.class, ProjectMcpTools.class)) {
+                CompactSearchMcpTools.class,
+                MemoryMcpTools.class,
+                OpenLoopMcpTools.class,
+                SummaryMcpTools.class,
+                ProjectMcpTools.class)) {
             for (Method method : toolGroup.getDeclaredMethods()) {
                 Tool tool = method.getAnnotation(Tool.class);
                 if (tool == null) {
@@ -80,7 +85,7 @@ class McpContractSnapshotTest {
                 annotatedNames.add(method.getName());
             }
         }
-        assertThat(annotatedNames).hasSize(16);
+        assertThat(annotatedNames).hasSize(17);
     }
 
     private ArrayNode normalizedDefinitions() throws IOException {

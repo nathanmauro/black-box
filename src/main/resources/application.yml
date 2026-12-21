@@ -151,6 +151,15 @@ sba:
     default-ask-citations: ${SBA_ASK_DEFAULT_CITATIONS:6}
     default-retrieve-results: ${SBA_ASK_DEFAULT_RETRIEVE_RESULTS:10}
     answer-max-tokens: ${SBA_ASK_ANSWER_MAX_TOKENS:640}
+  handoffs:
+    # A new handoff carries forward every earlier open loop it neither repeats nor closes.
+    # See docs/agent-integration.md, "Open loops carry forward".
+    carry-forward: ${SBA_HANDOFF_CARRY_FORWARD:true}
+    # Regex found in the opening of a hook-filed checkpoint's contextSummary; blank means none.
+    checkpoint-pattern: ${SBA_HANDOFF_CHECKPOINT_PATTERN:}
+    # Optional regexes that limit carry-forward to matching client session ids or repo paths.
+    session-pattern: ${SBA_HANDOFF_CARRY_SESSION_PATTERN:}
+    repo-pattern: ${SBA_HANDOFF_CARRY_REPO_PATTERN:}
   retention:
     tool-output:
       # Trims old tool output to a preview that reloads from the agent's transcript; off by default.

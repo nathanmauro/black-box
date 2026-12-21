@@ -433,6 +433,13 @@ class WireContractFixtureTest {
                 entry("AskStatus", AskStatus.class),
                 entry("CaptureDecisionRequest", CaptureDecisionRequest.class),
                 entry("CaptureHandoffRequest", CaptureHandoffRequest.class),
+                entry("ClosedLoop", dev.nathan.sbaagentic.recording.ClosedLoop.class),
+                entry("HandoffCaptureResponse", dev.nathan.sbaagentic.recording.HandoffCaptureResponse.class),
+                entry(
+                        "HandoffCaptureResponse.CarriedLoop",
+                        dev.nathan.sbaagentic.recording.HandoffCaptureResponse.CarriedLoop.class),
+                entry("UnaccountedLoops", dev.nathan.sbaagentic.recording.UnaccountedLoops.class),
+                entry("UnaccountedLoops.Item", dev.nathan.sbaagentic.recording.UnaccountedLoops.Item.class),
                 entry("CaptureProjectionRequest", CaptureProjectionRequest.class),
                 entry("CaptureIdeaRequest", CaptureIdeaRequest.class),
                 entry("CaptureEvidenceRequest", CaptureEvidenceRequest.class),

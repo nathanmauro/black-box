@@ -10,8 +10,11 @@ import dev.nathan.sbaagentic.memory.MemoryRecallOperations;
 import dev.nathan.sbaagentic.memory.MemorySearchOperations;
 import dev.nathan.sbaagentic.platform.CliCommands;
 import dev.nathan.sbaagentic.platform.internal.application.DoctorHealthService;
+import dev.nathan.sbaagentic.recording.CaptureHandoffRequest;
 import dev.nathan.sbaagentic.recording.EventIngestRequest;
 import dev.nathan.sbaagentic.recording.EventRecorder;
+import dev.nathan.sbaagentic.recording.OpenLoopOperations;
+import dev.nathan.sbaagentic.recording.RecordingCaptureOperations;
 import dev.nathan.sbaagentic.recording.RecordingCatalog;
 import dev.nathan.sbaagentic.summary.SummaryModelOperations;
 import dev.nathan.sbaagentic.summary.SummaryOperations;
@@ -46,6 +49,8 @@ public class SbaCli implements ApplicationRunner {
     private final MemoryRecallOperations memoryRecallOperations;
 
     private final DoctorHealthService doctorHealth;
+    private final RecordingCaptureOperations captureOperations;
+    private final OpenLoopOperations openLoops;
 
     public SbaCli(
             EventRecorder ingestService,
@@ -57,6 +62,33 @@ public class SbaCli implements ApplicationRunner {
             ObjectMapper objectMapper,
             MemoryRecallOperations memoryRecallOperations,
             DoctorHealthService doctorHealth) {
+        this(
+                ingestService,
+                repository,
+                searchService,
+                memoryEmbeddingOperations,
+                summaryService,
+                localAiClient,
+                objectMapper,
+                memoryRecallOperations,
+                doctorHealth,
+                null,
+                null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public SbaCli(
+            EventRecorder ingestService,
+            RecordingCatalog repository,
+            MemorySearchOperations searchService,
+            MemoryEmbeddingOperations memoryEmbeddingOperations,
+            SummaryOperations summaryService,
+            SummaryModelOperations localAiClient,
+            ObjectMapper objectMapper,
+            MemoryRecallOperations memoryRecallOperations,
+            DoctorHealthService doctorHealth,
+            RecordingCaptureOperations captureOperations,
+            OpenLoopOperations openLoops) {
         this.ingestService = ingestService;
         this.repository = repository;
         this.searchService = searchService;
@@ -66,6 +98,8 @@ public class SbaCli implements ApplicationRunner {
         this.objectMapper = objectMapper;
         this.memoryRecallOperations = memoryRecallOperations;
         this.doctorHealth = doctorHealth;
+        this.captureOperations = captureOperations;
+        this.openLoops = openLoops;
     }
 
     @Override
@@ -86,6 +120,8 @@ public class SbaCli implements ApplicationRunner {
             case "sessions" -> sessions(args);
             case "search" -> search(args, positional);
             case "ingest" -> ingest(args);
+            case "handoff" -> handoff();
+            case "unaccounted" -> unaccounted(args);
             case "embeddings-backfill" -> embeddingsBackfill(args);
             case "summarize" -> summarize(positional);
             case "summarize-missing" -> summarizeMissing(args);
@@ -134,6 +170,28 @@ public class SbaCli implements ApplicationRunner {
                 Map.of("title", option(args, "title", "Manual capture")),
                 Instant.now());
         writeJson(ingestService.ingest(request));
+    }
+
+    private void handoff() throws IOException {
+        if (captureOperations == null) {
+            throw new IllegalStateException("handoff capture is not available in this process");
+        }
+        byte[] body = System.in.readNBytes(MAX_STDIN_BYTES + 1);
+        if (body.length > MAX_STDIN_BYTES) {
+            throw new IllegalArgumentException("stdin exceeds the 1048576-byte limit");
+        }
+        CaptureHandoffRequest request = objectMapper.readValue(body, CaptureHandoffRequest.class);
+        writeJson(captureOperations.captureHandoff(request));
+    }
+
+    private void unaccounted(ApplicationArguments args) throws IOException {
+        if (openLoops == null) {
+            throw new IllegalStateException("open-loop listing is not available in this process");
+        }
+        writeJson(openLoops.unaccounted(
+                option(args, "repo", null),
+                optionInt(args, "within-hours", OpenLoopOperations.DEFAULT_WITHIN_HOURS),
+                optionInt(args, "limit", OpenLoopOperations.DEFAULT_LIMIT)));
     }
 
     private static void validateIngestArguments(ApplicationArguments args) {

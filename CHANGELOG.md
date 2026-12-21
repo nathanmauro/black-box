@@ -18,6 +18,17 @@ All notable changes to this project will be documented in this file.
   digest that keeps two long keys apart.
 - The same hook no longer drops a tool result that carries an inline image. The image block's `source`
   object was checked as if it were the event's own source name; it is now redacted like other content.
+- Handoffs carry open loops forward. A new handoff that replaces its session's previous one (or
+  names another session's handoff by its short id) keeps every open loop the replaced handoff left
+  that it neither repeats nor closes, word for word and marked with where it came from. Loops leave
+  only through the new `closedLoops` field (`done` or `dropped`, optional note) on
+  `captureHandoff`, `POST /api/handoffs` and the new `handoff` CLI command. The reply now reports
+  `openLoops`, `carried`, `closed`, `unmatchedClosedLoops` and `replaces`.
+- `unaccountedLoops` (MCP), `GET /api/handoffs/unaccounted` and the `unaccounted` CLI command list
+  every open loop no handoff has closed, across sessions and projects, oldest first.
+- `SBA_HANDOFF_CHECKPOINT_PATTERN` marks hook-filed checkpoint handoffs, which never replace an
+  authored handoff. `SBA_HANDOFF_CARRY_FORWARD`, `SBA_HANDOFF_CARRY_SESSION_PATTERN` and
+  `SBA_HANDOFF_CARRY_REPO_PATTERN` switch carrying off or narrow it.
 
 ## [0.6.0] - 2026-12-14
 
