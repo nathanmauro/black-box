@@ -152,14 +152,16 @@ class ContextLoopTest {
         @Test
         @DisplayName("A handoff is recalled by default and can be resumed by its event ID")
         void handoffIsRecalledByDefaultAndCarriesOpenLoops() {
-            IngestResponse captured = captureOperations.captureHandoff(new CaptureHandoffRequest(
-                    "claude",
-                    "claude-7",
-                    "/tmp/checkout",
-                    "next-session",
-                    "Wired the payment intent flow",
-                    List.of("webhook signature check missing"),
-                    "Verify the Stripe webhook secret in staging"));
+            IngestResponse captured = captureOperations
+                    .captureHandoff(new CaptureHandoffRequest(
+                            "claude",
+                            "claude-7",
+                            "/tmp/checkout",
+                            "next-session",
+                            "Wired the payment intent flow",
+                            List.of("webhook signature check missing"),
+                            "Verify the Stripe webhook secret in staging"))
+                    .ingest();
 
             // Default kinds (decision + handoff) must surface the handoff.
             RecallResult recalled = contextService.recall("/tmp/checkout", 168, null);

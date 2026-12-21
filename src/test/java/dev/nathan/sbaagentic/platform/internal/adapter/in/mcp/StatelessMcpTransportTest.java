@@ -143,7 +143,7 @@ class StatelessMcpTransportTest {
     void compactCatalogRegistersOnlyTheNineSelectedOriginalBindings() throws Exception {
         var full = start();
         var fullDefinitions = definitions(full);
-        assertThat(fullDefinitions).hasSize(16);
+        assertThat(fullDefinitions).hasSize(17);
         full.close();
 
         var compact = start("--sba.mcp.compact-catalog=true");

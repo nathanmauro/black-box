@@ -27,6 +27,14 @@ public final class CliCommands {
                             + "      [--role=user] [--cwd=<path>] [--turn=<id>] [--tool=<name>] [--title=<title>]",
                     "Capture an event. Explicit --text bypasses stdin, including --text= for no text. Otherwise redirected stdin is read through EOF (UTF-8, at most 1 MiB); an attached console is not read. Cwd defaults to the working directory."),
             new Command(
+                    "handoff",
+                    "handoff < handoff.json",
+                    "Capture a handoff from a JSON body on stdin, the same fields as POST /api/handoffs, closedLoops included. Earlier open loops the handoff neither repeats nor closes are carried forward. Prefer the HTTP or MCP route while the service runs."),
+            new Command(
+                    "unaccounted",
+                    "unaccounted [--repo=<path>] [--within-hours=720] [--limit=50]",
+                    "List open loops no handoff has closed, across sessions and projects, oldest first."),
+            new Command(
                     "embeddings-backfill",
                     "embeddings-backfill [--apply] [--batch-size=100] [--progress-every=250]",
                     "Preview missing memory embeddings; --apply writes the backfill."),

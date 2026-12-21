@@ -7,7 +7,7 @@ public interface RecordingCaptureOperations {
 
     IngestResponse captureDecision(CaptureDecisionRequest request);
 
-    IngestResponse captureHandoff(CaptureHandoffRequest request);
+    HandoffCaptureResponse captureHandoff(CaptureHandoffRequest request);
 
     IngestResponse captureProjection(CaptureProjectionRequest request);
 

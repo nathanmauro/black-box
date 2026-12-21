@@ -2,6 +2,7 @@ package dev.nathan.sbaagentic.platform.internal.adapter.in.cli;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -16,8 +17,11 @@ import dev.nathan.sbaagentic.memory.MemorySearchOperations;
 import dev.nathan.sbaagentic.platform.CliCommands;
 import dev.nathan.sbaagentic.platform.internal.application.DoctorHealth;
 import dev.nathan.sbaagentic.platform.internal.application.DoctorHealthService;
+import dev.nathan.sbaagentic.recording.CaptureHandoffRequest;
 import dev.nathan.sbaagentic.recording.EventIngestRequest;
 import dev.nathan.sbaagentic.recording.EventRecorder;
+import dev.nathan.sbaagentic.recording.OpenLoopOperations;
+import dev.nathan.sbaagentic.recording.RecordingCaptureOperations;
 import dev.nathan.sbaagentic.recording.RecordingCatalog;
 import dev.nathan.sbaagentic.recording.StorageStats;
 import dev.nathan.sbaagentic.summary.AiHealth;
@@ -44,6 +48,8 @@ class SbaCliTest {
     private final SummaryModelOperations model = mock(SummaryModelOperations.class);
     private final ObjectMapper mapper = mock(ObjectMapper.class);
     private final DoctorHealthService doctor = mock(DoctorHealthService.class);
+    private final RecordingCaptureOperations captures = mock(RecordingCaptureOperations.class);
+    private final OpenLoopOperations openLoops = mock(OpenLoopOperations.class);
     private final SbaCli cli = new SbaCli(
             recorder,
             catalog,
@@ -53,7 +59,9 @@ class SbaCliTest {
             model,
             mapper,
             mock(MemoryRecallOperations.class),
-            doctor);
+            doctor,
+            captures,
+            openLoops);
 
     // init reads ~/.claude and ~/.codex; point it here so the test never depends on the real home.
     @TempDir
@@ -94,6 +102,25 @@ class SbaCliTest {
             case "ingest" -> {
                 cli.run(new DefaultApplicationArguments(command, "--text=fixture"));
                 verify(recorder).ingest(any(EventIngestRequest.class));
+            }
+            case "handoff" -> {
+                CaptureHandoffRequest request =
+                        new CaptureHandoffRequest("manual", "fixture", "/repo", null, "summary", null, null);
+                when(mapper.readValue(any(byte[].class), eq(CaptureHandoffRequest.class)))
+                        .thenReturn(request);
+                java.io.InputStream stdin = System.in;
+                try {
+                    System.setIn(
+                            new java.io.ByteArrayInputStream("{}".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                    cli.run(new DefaultApplicationArguments(command));
+                } finally {
+                    System.setIn(stdin);
+                }
+                verify(captures).captureHandoff(request);
+            }
+            case "unaccounted" -> {
+                cli.run(new DefaultApplicationArguments(command, "--repo=/repo"));
+                verify(openLoops).unaccounted("/repo", 720, 50);
             }
             case "embeddings-backfill" -> {
                 cli.run(new DefaultApplicationArguments(command));

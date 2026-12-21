@@ -20,6 +20,8 @@ import dev.nathan.sbaagentic.recording.CaptureEvidenceRequest;
 import dev.nathan.sbaagentic.recording.CaptureHandoffRequest;
 import dev.nathan.sbaagentic.recording.CaptureIdeaRequest;
 import dev.nathan.sbaagentic.recording.CaptureProjectionRequest;
+import dev.nathan.sbaagentic.recording.ClosedLoop;
+import dev.nathan.sbaagentic.recording.HandoffCaptureResponse;
 import dev.nathan.sbaagentic.recording.IngestResponse;
 import dev.nathan.sbaagentic.recording.LaneListing;
 import dev.nathan.sbaagentic.recording.ProjectionPath;
@@ -473,19 +475,46 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
     @Tool(
             description = "Leave a handoff for whoever picks this work up next — another agent, another "
                     + "tool, or a future you. The open loops and next action are what a fresh agent recalls to "
-                    + "continue without losing the thread.")
-    public IngestResponse captureHandoff(
+                    + "continue without losing the thread. A new handoff replaces your session's previous one, "
+                    + "and every open loop the previous one left that you neither repeat nor close is carried "
+                    + "forward automatically, word for word. A loop leaves only when you close it: list it in "
+                    + "closedLoops with outcome done or dropped. Naming another session's handoff by the first "
+                    + "eight characters of its id in contextSummary takes that handoff's loops over too. The "
+                    + "reply lists what was carried and any close that matched no open loop.")
+    public HandoffCaptureResponse captureHandoff(
             @ToolParam(description = "Source client: claude, codex, or manual.") String source,
             @ToolParam(description = "Client session id or stable grouping key for your run.") String clientSessionId,
             @ToolParam(description = "Repo path this handoff is about (your working directory).") String repo,
             @ToolParam(description = "Who this is for, e.g. 'codex', 'next-session', or a teammate.") String toAgent,
             @ToolParam(description = "What was done and where things stand.") String contextSummary,
-            @ToolParam(description = "Open loops still outstanding.") List<String> openLoops,
+            @ToolParam(
+                            description = "Open loops still outstanding. Earlier loops you leave out are carried "
+                                    + "forward anyway; reword one by closing the old wording.")
+                    List<String> openLoops,
             @ToolParam(description = "The single most useful next action.") String nextAction,
             @ToolParam(required = false, description = "Exact current Git branch for bounded session-start state.")
-                    String branch) {
+                    String branch,
+            @ToolParam(
+                            required = false,
+                            description = "Earlier open loops this handoff closes. Each item: loop (the earlier "
+                                    + "wording; case and spacing may differ), outcome (done or dropped), optional "
+                                    + "note. Only a close removes a loop.")
+                    List<ClosedLoop> closedLoops) {
         return captureOperations.captureHandoff(new CaptureHandoffRequest(
-                source, clientSessionId, repo, toAgent, contextSummary, openLoops, nextAction, branch));
+                source, clientSessionId, repo, toAgent, contextSummary, openLoops, nextAction, branch, closedLoops));
+    }
+
+    public HandoffCaptureResponse captureHandoff(
+            String source,
+            String clientSessionId,
+            String repo,
+            String toAgent,
+            String contextSummary,
+            List<String> openLoops,
+            String nextAction,
+            String branch) {
+        return captureHandoff(
+                source, clientSessionId, repo, toAgent, contextSummary, openLoops, nextAction, branch, null);
     }
 
     @Tool(

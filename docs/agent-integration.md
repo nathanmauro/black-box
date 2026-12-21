@@ -33,7 +33,7 @@ Use `--apply` to write available targets.
 
 ### Memory tools
 
-The default server advertises all 16 tools below. To give clients a smaller discovery
+The default server advertises all 17 tools below. To give clients a smaller discovery
 response, set `SBA_MCP_COMPACT_CATALOG=true` on the Black Box server and reconnect clients
 after the server starts. Every client of that process sees the following nine tools.
 
@@ -52,7 +52,8 @@ in both responses. Client-specific prompt wrappers and caching affect actual mod
 | Tool                 | Purpose                                                                                                                 |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | `captureDecision`    | Preserve a choice, rationale, rejected alternatives, confidence, and open loops                                         |
-| `captureHandoff`     | Leave context, open loops, and one next action for another agent                                                        |
+| `captureHandoff`     | Leave context, open loops, and one next action for another agent; earlier open loops carry forward until closed          |
+| `unaccountedLoops`   | List every open loop no handoff has closed, across sessions and projects, oldest first                                  |
 | `captureObservation` | Record a concise fact or note                                                                                           |
 | `captureProjection`  | Capture one to five plausible future paths for the project graph                                                        |
 | `captureIdea`        | Capture an idea someone proposed that is not being acted on now (a human's aside or an agent's suggestion)              |
@@ -73,7 +74,8 @@ Handoffs require `contextSummary`, Observations require `text`, Projections requ
 path with a title, Ideas require `title`, `oneLiner`, and `origin`, and Evidence requires
 `claim` and `sourceRef`. Missing, null, or blank required fields return an MCP tool error naming the field and do not write an event. Correct the
 named field before retrying. Optional handoff fields such as recipient, open loops, and next action
-retain their existing behavior.
+retain their existing behavior; see [Open loops carry forward](#open-loops-carry-forward) for how a
+new handoff treats the loops its predecessor left.
 
 Decision confidence and confidence on retained Projection paths are optional. A supplied value must
 be finite and between `0.0` and `1.0`, inclusive; omission and `null` remain valid. Both REST and MCP
@@ -456,6 +458,39 @@ Two independent tools can help you gather that evidence. [Herd](https://github.c
 shows which sessions are live. [turnfold](https://github.com/nathanmauro/turnfold) reads commands
 and results from Claude Code and Codex transcripts. Choose the relevant facts for
 `captureHandoff` and keep sensitive terminal output out of shared records.
+
+## Open loops carry forward
+
+A session's newer handoff replaces its earlier one. So that a replacement never drops work silently,
+the server carries forward every open loop the replaced handoff left that the new one neither
+repeats nor closes. The agent does not have to restate anything; a loop leaves the chain only when
+a handoff closes it.
+
+- **What a handoff replaces.** The newest authored handoff from the same `clientSessionId`, and any
+  other session's current handoff whose id's first eight characters appear in the new
+  `contextSummary` (for example `Successor of handoff 6c2b5c08`). A checkpoint, a handoff whose
+  summary opening matches `SBA_HANDOFF_CHECKPOINT_PATTERN`, never replaces an authored handoff; it
+  replaces only an earlier checkpoint of a session that wrote no handoff itself. A later authored
+  handoff then carries forward from the authored handoff, so a checkpoint never breaks the chain.
+- **Closing.** Pass `closedLoops`: a list of `{loop, outcome, note}` where `outcome` is `done` or
+  `dropped`. A close matches an earlier loop after case and whitespace are folded; nothing fuzzier.
+  To reword a loop, state the new wording and close the old one. A close that matches nothing is
+  stored and returned in `unmatchedClosedLoops`; it removes nothing.
+- **Carried text.** A carried loop keeps its exact stored bytes, so readers that key on loop text
+  still match it. The handoff's metadata records `carriedLoops` (each with `from`, the first
+  `origin` and `since`), `repeatedLoops`, `closedLoops` and `replaces`, and its text lists the
+  carried loops under "Carried forward, not closed".
+- **Reply.** `POST /api/handoffs`, the MCP tool and the CLI return the event identity plus
+  `openLoops` (the full list now held), `carried`, `closed`, `unmatchedClosedLoops` and `replaces`.
+- **Unaccounted loops.** `unaccountedLoops` (MCP), `GET /api/handoffs/unaccounted` and the
+  `unaccounted` CLI command list the open loops on every session's current handoff, oldest first by
+  when each was first stated. Filters: `repo` (that path or below), `withinHours` (default 720) and
+  `limit` (default 50, at most 500); `total` counts all of them.
+
+`SBA_HANDOFF_CARRY_FORWARD=false` turns carrying off. `SBA_HANDOFF_CARRY_SESSION_PATTERN` and
+`SBA_HANDOFF_CARRY_REPO_PATTERN` limit it to client session ids or repo paths that fully match. The
+unaccounted listing covers every session either way. Carrying reads and writes under one in-process
+lock, which relies on the single API process the storage profiles already require.
 
 ## Project broadcasts
 

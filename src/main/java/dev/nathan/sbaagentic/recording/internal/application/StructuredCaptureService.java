@@ -9,12 +9,16 @@ import dev.nathan.sbaagentic.recording.EventIngestRequest;
 import dev.nathan.sbaagentic.recording.EventRecorder;
 import dev.nathan.sbaagentic.recording.EvidenceKind;
 import dev.nathan.sbaagentic.recording.EvidenceRefs;
+import dev.nathan.sbaagentic.recording.HandoffCaptureResponse;
 import dev.nathan.sbaagentic.recording.Ideas;
 import dev.nathan.sbaagentic.recording.IngestResponse;
 import dev.nathan.sbaagentic.recording.LaneListing;
 import dev.nathan.sbaagentic.recording.Lanes;
 import dev.nathan.sbaagentic.recording.ProjectionPath;
 import dev.nathan.sbaagentic.recording.RecordingCaptureOperations;
+import dev.nathan.sbaagentic.recording.internal.domain.HandoffLoops;
+import dev.nathan.sbaagentic.recording.internal.domain.HandoffLoops.Carry;
+import dev.nathan.sbaagentic.recording.internal.domain.HandoffLoops.Handoff;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -36,19 +40,32 @@ public class StructuredCaptureService implements RecordingCaptureOperations {
     private final EventRecorder recorder;
     private final RedactionService redaction;
     private final dev.nathan.sbaagentic.recording.ProjectScopeResolver projects;
+    private final HandoffCarryForward carryForward;
+
+    /** Reading a session's current handoff and writing its replacement happen as one step. */
+    private final Object handoffChain = new Object();
 
     public StructuredCaptureService(EventRecorder recorder, RedactionService redaction) {
         this(recorder, redaction, scope -> List.of(scope));
+    }
+
+    public StructuredCaptureService(
+            EventRecorder recorder,
+            RedactionService redaction,
+            dev.nathan.sbaagentic.recording.ProjectScopeResolver projects) {
+        this(recorder, redaction, projects, null);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
     public StructuredCaptureService(
             EventRecorder recorder,
             RedactionService redaction,
-            dev.nathan.sbaagentic.recording.ProjectScopeResolver projects) {
+            dev.nathan.sbaagentic.recording.ProjectScopeResolver projects,
+            HandoffCarryForward carryForward) {
         this.recorder = recorder;
         this.redaction = redaction;
         this.projects = projects;
+        this.carryForward = carryForward;
     }
 
     @Override
@@ -103,24 +120,68 @@ public class StructuredCaptureService implements RecordingCaptureOperations {
     }
 
     @Override
-    public IngestResponse captureHandoff(CaptureHandoffRequest request) {
+    public HandoffCaptureResponse captureHandoff(CaptureHandoffRequest request) {
         requireNotBlank("contextSummary", request.contextSummary());
-        Map<String, Object> metadata = new LinkedHashMap<>();
-        metadata.put("kind", KIND_HANDOFF);
-        metadata.put("contextSummary", request.contextSummary());
-        putIfPresent(metadata, "toAgent", request.toAgent());
-        putIfPresent(metadata, "openLoops", trimList(request.openLoops()));
-        putIfPresent(metadata, "nextAction", request.nextAction());
-        putIfPresent(metadata, "branch", request.branch());
-        putIfPresent(metadata, "repo", request.repo());
+        requireNotBlank("source", request.source());
+        requireNotBlank("clientSessionId", request.clientSessionId());
+        List<String> stated = trimList(request.openLoops());
 
-        return write(
-                request.source(),
-                request.clientSessionId(),
-                request.repo(),
-                "Handoff",
-                renderHandoff(request),
-                metadata);
+        synchronized (handoffChain) {
+            Carry carry = HandoffLoops.carry(
+                    predecessors(request),
+                    stated == null ? List.of() : stated,
+                    request.closedLoops(),
+                    redaction::redact);
+
+            Map<String, Object> metadata = new LinkedHashMap<>();
+            metadata.put("kind", KIND_HANDOFF);
+            metadata.put("contextSummary", request.contextSummary());
+            putIfPresent(metadata, "toAgent", request.toAgent());
+            putIfPresent(metadata, "openLoops", carry.openLoops().isEmpty() ? null : carry.openLoops());
+            putIfPresent(metadata, "nextAction", request.nextAction());
+            putIfPresent(metadata, "branch", request.branch());
+            putIfPresent(metadata, "repo", request.repo());
+            HandoffLoops.writeMetadata(metadata, carry);
+
+            IngestResponse ingest = write(
+                    request.source(),
+                    request.clientSessionId(),
+                    request.repo(),
+                    "Handoff",
+                    renderHandoff(request, stated, carry),
+                    metadata);
+
+            return new HandoffCaptureResponse(
+                    ingest.eventId(),
+                    ingest.sessionId(),
+                    ingest.source(),
+                    ingest.clientSessionId(),
+                    ingest.eventType(),
+                    carry.openLoops(),
+                    carry.carried().stream()
+                            .map(entry -> new HandoffCaptureResponse.CarriedLoop(
+                                    entry.loop(),
+                                    entry.from(),
+                                    entry.origin().eventId(),
+                                    entry.origin().since() == null
+                                            ? null
+                                            : entry.origin().since().toString()))
+                            .toList(),
+                    carry.closed().stream()
+                            .filter(HandoffLoops.Closed::matched)
+                            .map(entry -> entry.close().loop())
+                            .toList(),
+                    carry.unmatched(),
+                    carry.replaces());
+        }
+    }
+
+    private List<Handoff> predecessors(CaptureHandoffRequest request) {
+        if (carryForward == null || !carryForward.appliesTo(request.clientSessionId(), request.repo())) {
+            return List.of();
+        }
+
+        return carryForward.predecessors(request.clientSessionId(), request.contextSummary());
     }
 
     @Override
@@ -360,16 +421,43 @@ public class StructuredCaptureService implements RecordingCaptureOperations {
         return body.toString();
     }
 
-    private static String renderHandoff(CaptureHandoffRequest request) {
+    private static String renderHandoff(CaptureHandoffRequest request, List<String> stated, Carry carry) {
         StringBuilder body = new StringBuilder();
         if (notBlank(request.toAgent())) {
             body.append("Handoff to ").append(request.toAgent().strip()).append(": ");
         }
         body.append(request.contextSummary().strip());
-        appendList(body, "Open loops", request.openLoops());
+        appendList(body, "Open loops", stated);
+        if (!carry.carried().isEmpty()) {
+            List<String> carried = carry.carried().stream()
+                    .map(entry ->
+                            entry.loop() + " [from handoff " + shortId(entry.from()) + sinceLabel(entry.origin()) + "]")
+                    .toList();
+            appendList(body, "Carried forward, not closed", carried);
+        }
+        List<String> closed = carry.closed().stream()
+                .filter(HandoffLoops.Closed::matched)
+                .map(entry -> entry.close().loop() + " [" + entry.close().outcome()
+                        + (entry.close().note() == null
+                                ? ""
+                                : ": " + entry.close().note()) + "]")
+                .toList();
+        appendList(body, "Closed", closed);
         appendBlock(body, "Next", request.nextAction());
 
         return body.toString();
+    }
+
+    private static String shortId(String eventId) {
+        return eventId == null || eventId.length() <= HandoffLoops.SHORT_ID
+                ? String.valueOf(eventId)
+                : eventId.substring(0, HandoffLoops.SHORT_ID);
+    }
+
+    private static String sinceLabel(HandoffLoops.Origin origin) {
+        return origin.since() == null
+                ? ""
+                : ", open since " + origin.since().toString().substring(0, 10);
     }
 
     private static String renderProjection(CaptureProjectionRequest request, List<ProjectionPath> paths) {

@@ -15,6 +15,8 @@ class CliCommandsTest {
                         "sessions",
                         "search",
                         "ingest",
+                        "handoff",
+                        "unaccounted",
                         "embeddings-backfill",
                         "summarize",
                         "summarize-missing",

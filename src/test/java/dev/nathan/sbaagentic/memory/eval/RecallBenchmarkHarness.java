@@ -355,13 +355,14 @@ final class RecallBenchmarkHarness {
         if (item.kind() == Kind.HANDOFF) {
 
             return captures.captureHandoff(new CaptureHandoffRequest(
-                    SOURCE,
-                    item.clientSessionId(),
-                    item.repo(),
-                    "next-agent",
-                    item.text(),
-                    List.of(),
-                    item.topic().nextAction()));
+                            SOURCE,
+                            item.clientSessionId(),
+                            item.repo(),
+                            "next-agent",
+                            item.text(),
+                            List.of(),
+                            item.topic().nextAction()))
+                    .ingest();
         }
 
         return captures.captureObservation(SOURCE, item.clientSessionId(), item.repo(), item.text());
