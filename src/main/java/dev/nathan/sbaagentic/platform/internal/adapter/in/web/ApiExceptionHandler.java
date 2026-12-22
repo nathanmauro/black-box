@@ -1,5 +1,6 @@
 package dev.nathan.sbaagentic.platform.internal.adapter.in.web;
 
+import com.fasterxml.jackson.databind.exc.ValueInstantiationException;
 import dev.nathan.sbaagentic.lineage.LinkDomainException;
 import dev.nathan.sbaagentic.recording.CaptureIdConflictException;
 import dev.nathan.sbaagentic.recording.SqliteReadInterrupt;
@@ -37,7 +38,6 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(CaptureIdConflictException.class)
     public ResponseEntity<ApiError> handleCaptureIdConflict(CaptureIdConflictException ex) {
-
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(ApiError.of(HttpStatus.CONFLICT, "capture_id_conflict", ex.getMessage()));
     }
@@ -47,7 +47,6 @@ public class ApiExceptionHandler {
         public record ErrorBody(int status, String type, String message) {}
 
         static ApiError of(HttpStatus status, String type, String message) {
-
             return new ApiError(new ErrorBody(status.value(), type, message));
         }
     }
@@ -56,7 +55,6 @@ public class ApiExceptionHandler {
     @ExceptionHandler(QueryTimeoutException.class)
     public ResponseEntity<ApiError> handleQueryTimeout(QueryTimeoutException ex) {
         if (SqliteReadInterrupt.causedBy(ex)) {
-
             return sqliteReadTimeout();
         }
 
@@ -91,10 +89,11 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(LinkDomainException.class)
     public ResponseEntity<ApiError> handleLinkDomain(LinkDomainException ex) {
-        HttpStatus status = switch (ex.code()) {
-            case VALIDATION_FAILED -> HttpStatus.BAD_REQUEST;
-            case DUPLICATE_LINK -> HttpStatus.CONFLICT;
-        };
+        HttpStatus status =
+                switch (ex.code()) {
+                    case VALIDATION_FAILED -> HttpStatus.BAD_REQUEST;
+                    case DUPLICATE_LINK -> HttpStatus.CONFLICT;
+                };
         String type = ex.code().name().toLowerCase(Locale.ROOT);
 
         return ResponseEntity.status(status).body(ApiError.of(status, type, ex.getMessage()));
@@ -113,7 +112,6 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(MissingServletRequestParameterException.class)
     public ResponseEntity<ApiError> handleMissingParameter(MissingServletRequestParameterException ex) {
-
         return ResponseEntity.badRequest()
                 .body(ApiError.of(
                         HttpStatus.BAD_REQUEST,
@@ -131,6 +129,11 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiError> handleUnreadableMessage(HttpMessageNotReadableException ex) {
+        // The JSON parsed, but a request record refused a value and said why; the caller needs that.
+        if (ex.getCause() instanceof ValueInstantiationException refused
+                && refused.getCause() instanceof IllegalArgumentException reason) {
+            return handleIllegalArgument(reason);
+        }
 
         return ResponseEntity.badRequest()
                 .body(ApiError.of(HttpStatus.BAD_REQUEST, "malformed_json", "Malformed JSON request body."));
@@ -145,7 +148,6 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<ApiError> handleMissingResource(NoResourceFoundException ex) {
-
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .body(ApiError.of(HttpStatus.NOT_FOUND, "not_found", "Resource not found."));
     }
@@ -178,7 +180,6 @@ public class ApiExceptionHandler {
             return ResponseEntity.noContent().build();
         }
         if (SqliteReadInterrupt.causedBy(ex)) {
-
             return sqliteReadTimeout();
         }
         // Deliberately generic: the detail is logged server-side, never returned to the caller.
@@ -211,7 +212,6 @@ public class ApiExceptionHandler {
         Throwable current = ex;
         for (int depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth++) {
             if (current instanceof ClientAbortException) {
-
                 return true;
             }
             Throwable cause = current.getCause();

@@ -52,8 +52,8 @@ in both responses. Client-specific prompt wrappers and caching affect actual mod
 | Tool                 | Purpose                                                                                                                 |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | `captureDecision`    | Preserve a choice, rationale, rejected alternatives, confidence, and open loops                                         |
-| `captureHandoff`     | Leave context, open loops, and one next action for another agent; earlier open loops carry forward until closed          |
-| `unaccountedLoops`   | List every open loop no handoff has closed, across sessions and projects, oldest first                                  |
+| `captureHandoff`     | Leave context, open loops, and one next action; each earlier open loop is kept, closed by id, or set aside              |
+| `unaccountedLoops`   | List the loops no handoff has closed, across sessions and projects: open, set aside, or expired, oldest first           |
 | `captureObservation` | Record a concise fact or note                                                                                           |
 | `captureProjection`  | Capture one to five plausible future paths for the project graph                                                        |
 | `captureIdea`        | Capture an idea someone proposed that is not being acted on now (a human's aside or an agent's suggestion)              |
@@ -74,7 +74,7 @@ Handoffs require `contextSummary`, Observations require `text`, Projections requ
 path with a title, Ideas require `title`, `oneLiner`, and `origin`, and Evidence requires
 `claim` and `sourceRef`. Missing, null, or blank required fields return an MCP tool error naming the field and do not write an event. Correct the
 named field before retrying. Optional handoff fields such as recipient, open loops, and next action
-retain their existing behavior; see [Open loops carry forward](#open-loops-carry-forward) for how a
+retain their existing behavior; see [Open loops keep their ids](#open-loops-keep-their-ids) for how a
 new handoff treats the loops its predecessor left.
 
 Decision confidence and confidence on retained Projection paths are optional. A supplied value must
@@ -459,38 +459,77 @@ shows which sessions are live. [turnfold](https://github.com/nathanmauro/turnfol
 and results from Claude Code and Codex transcripts. Choose the relevant facts for
 `captureHandoff` and keep sensitive terminal output out of shared records.
 
-## Open loops carry forward
+## Open loops keep their ids
 
 A session's newer handoff replaces its earlier one. So that a replacement never drops work silently,
-the server carries forward every open loop the replaced handoff left that the new one neither
-repeats nor closes. The agent does not have to restate anything; a loop leaves the chain only when
-a handoff closes it.
+every open loop has a stable id, and each loop on a replaced handoff gets exactly one outcome on the
+new one: kept, reworded, closed, or set aside. A loop that is set aside leaves the current handoff
+but stays on record under its id, where a later handoff can close it or bring it back.
 
+- **Ids.** An id is `L-` and ten hexadecimal digits, for example `L-0123456789`. It is derived from
+  the handoff that first stated the loop and the words used there, so loops stored before ids existed
+  already have one. The id stays the same when a later handoff keeps, rewords, restores or carries
+  the loop. Captures return ids in `openLoopIds`, in the order of `openLoops`; recall returns the
+  same field for handoffs, and the unaccounted listing gives each item's `id`.
 - **What a handoff replaces.** The newest authored handoff from the same `clientSessionId`, and any
   other session's current handoff whose id's first eight characters appear in the new
   `contextSummary` (for example `Successor of handoff 6c2b5c08`). A checkpoint, a handoff whose
   summary opening matches `SBA_HANDOFF_CHECKPOINT_PATTERN`, never replaces an authored handoff; it
-  replaces only an earlier checkpoint of a session that wrote no handoff itself. A later authored
-  handoff then carries forward from the authored handoff, so a checkpoint never breaks the chain.
-- **Closing.** Pass `closedLoops`: a list of `{loop, outcome, note}` where `outcome` is `done` or
-  `dropped`. A close matches an earlier loop after case and whitespace are folded; nothing fuzzier.
-  To reword a loop, state the new wording and close the old one. A close that matches nothing is
-  stored and returned in `unmatchedClosedLoops`; it removes nothing.
-- **Carried text.** A carried loop keeps its exact stored bytes, so readers that key on loop text
-  still match it. The handoff's metadata records `carriedLoops` (each with `from`, the first
-  `origin` and `since`), `repeatedLoops`, `closedLoops` and `replaces`, and its text lists the
-  carried loops under "Carried forward, not closed".
+  replaces only an earlier checkpoint of a session that wrote no handoff itself.
+- **Keeping and rewording.** In `openLoops`, a bare id keeps the loop as worded, and
+  `L-0123456789: new wording` rewords it in place under the same id. The id is not stored in the
+  loop's text. An entry without an id keeps an earlier loop only when the two match after case and
+  whitespace are folded; anything else is a new loop.
+- **Closing.** Pass `closedLoops`: a list of `{id, outcome, note, replacedBy}`, where `outcome` is
+  `done`, `dropped` or `superseded`. `superseded` requires `replacedBy`, the id or the wording of the
+  loop that takes its place, which stays open. `loop`, the earlier wording, is accepted instead of
+  `id` as a fallback: it matches after case and whitespace are folded, nothing fuzzier, and the server
+  logs each such close by id, without the loop's text.
+- **Reach of an id.** An id works from any session for a loop that was set aside. A loop still open on
+  another session's current handoff changes only when the new handoff also names that handoff in
+  `contextSummary`; otherwise the reply reports `held-by` and that handoff's short id.
 - **Reply.** `POST /api/handoffs`, the MCP tool and the CLI return the event identity plus
-  `openLoops` (the full list now held), `carried`, `closed`, `unmatchedClosedLoops` and `replaces`.
-- **Unaccounted loops.** `unaccountedLoops` (MCP), `GET /api/handoffs/unaccounted` and the
-  `unaccounted` CLI command list the open loops on every session's current handoff, oldest first by
-  when each was first stated. Filters: `repo` (that path or below), `withinHours` (default 720) and
-  `limit` (default 50, at most 500); `total` counts all of them.
+  `openLoops`, `openLoopIds`, `carried`, `closed`, `setAside`, `replaces`, `unmatchedClosedLoops`,
+  `unresolved` (each id or wording that named nothing usable, and why) and, when there is something
+  to do, a one-line `hint`. A reference that cannot be resolved changes nothing and does not fail the
+  capture. A malformed `closedLoops` entry is refused, with a 400 or an MCP tool error.
+- **When accounting fails.** If the earlier handoffs cannot be read, the handoff is still stored as
+  given and `hint` says so. That handoff's earlier loops are then neither carried nor set aside.
 
-`SBA_HANDOFF_CARRY_FORWARD=false` turns carrying off. `SBA_HANDOFF_CARRY_SESSION_PATTERN` and
-`SBA_HANDOFF_CARRY_REPO_PATTERN` limit it to client session ids or repo paths that fully match. The
-unaccounted listing covers every session either way. Carrying reads and writes under one in-process
-lock, which relies on the single API process the storage profiles already require.
+### Copying loops forward instead
+
+`SBA_HANDOFF_CARRY_FORWARD=true` copies each earlier loop that the new handoff neither states nor
+closes onto the new handoff, byte for byte, instead of setting it aside. It is off by default because
+an agent that rewords a loop without sending its id then leaves both wordings open;
+[the replay](carry-forward-loop-ids.md) measures how often. One handoff carries at most
+`SBA_HANDOFF_CARRY_CAP` loops (default 20), keeping the most recently touched and setting the rest
+aside with reason `cap`. `SBA_HANDOFF_CARRY_SESSION_PATTERN` and `SBA_HANDOFF_CARRY_REPO_PATTERN`
+limit carrying to client session ids or repo paths that fully match; other sessions set loops aside.
+
+`SBA_HANDOFF_LOOP_LEDGER=false`, with carrying off as well, stores each handoff exactly as given,
+with no lookup of earlier ones. Accounting reads and writes under one in-process lock, which relies
+on the single API process the storage profiles already require.
+
+### Listing loops nobody closed
+
+`unaccountedLoops` (MCP), `GET /api/handoffs/unaccounted` and the `unaccounted` CLI command list
+loops that no handoff has closed, oldest first by when each was first stated.
+
+| `state`     | Loops listed                                                                             |
+| ----------- | ---------------------------------------------------------------------------------------- |
+| `open`      | On a session's current handoff, and that session recorded something recently. The default |
+| `set-aside` | Left off a later handoff without being closed, recently                                  |
+| `expired`   | Either of the above, with nothing recorded for the expiry window                         |
+| `all`       | All three                                                                                |
+
+`counts` reports all three states whichever one is listed. The other filters are `repo` (that path or
+below), `withinHours` (default 720) and `limit` (default 50, at most 500); `total` counts every
+match.
+
+A loop expires `SBA_HANDOFF_LOOP_EXPIRY_HOURS` (default 168) after its session last recorded anything,
+or, once set aside, after the handoff that set it aside. Expiry changes only this listing. It deletes
+nothing: the loop keeps its id, can still be closed or restored by it, and lists as open again if its
+session resumes. Recall still returns the handoff and all its loops.
 
 ## Project broadcasts
 

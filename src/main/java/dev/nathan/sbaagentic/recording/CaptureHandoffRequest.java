@@ -9,8 +9,10 @@ import java.util.List;
  * future self. The open loops and next action are the load-bearing fields: they are what a fresh,
  * amnesiac agent recalls to avoid re-deciding what was already decided.
  *
- * <p>A new handoff replaces its session's previous one, and the service carries forward every
- * earlier open loop the new one neither repeats nor lists in {@code closedLoops}.
+ * <p>A new handoff replaces its session's previous one, and every open loop the previous one held
+ * gets one outcome: stated again, closed in {@code closedLoops}, or set aside under its id (copied
+ * forward instead when carry-forward is on). An entry of {@code openLoops} may start with an earlier
+ * loop's id to keep that loop or reword it.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record CaptureHandoffRequest(

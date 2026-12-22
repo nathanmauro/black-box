@@ -18,17 +18,30 @@ All notable changes to this project will be documented in this file.
   digest that keeps two long keys apart.
 - The same hook no longer drops a tool result that carries an inline image. The image block's `source`
   object was checked as if it were the event's own source name; it is now redacted like other content.
-- Handoffs carry open loops forward. A new handoff that replaces its session's previous one (or
-  names another session's handoff by its short id) keeps every open loop the replaced handoff left
-  that it neither repeats nor closes, word for word and marked with where it came from. Loops leave
-  only through the new `closedLoops` field (`done` or `dropped`, optional note) on
-  `captureHandoff`, `POST /api/handoffs` and the new `handoff` CLI command. The reply now reports
-  `openLoops`, `carried`, `closed`, `unmatchedClosedLoops` and `replaces`.
+- Open loops have stable ids, and a new handoff accounts for every loop on the handoff it replaces
+  (its session's previous one, or another session's handoff it names by short id). Each loop is kept,
+  reworded, closed, or set aside under its id, where a later handoff from any session can close it or
+  bring it back. Ids are derived from stored history, so existing loops have them without a migration.
+  Captures and recall return them as `openLoopIds`. An `openLoops` entry that starts with an id keeps
+  or rewords that loop.
+- `closedLoops`, on `captureHandoff`, `POST /api/handoffs` and the new `handoff` CLI command, closes
+  loops by `id` with outcome `done`, `dropped` or `superseded` (which names its successor in
+  `replacedBy`). Closing by wording still works as a logged fallback. The reply adds `openLoops`,
+  `openLoopIds`, `carried`, `closed`, `setAside`, `unmatchedClosedLoops`, `unresolved`, `replaces` and
+  a `hint`.
+- `SBA_HANDOFF_CARRY_FORWARD` (default `false`) copies unmentioned loops onto the new handoff instead
+  of setting them aside, up to `SBA_HANDOFF_CARRY_CAP` (default 20).
+  `SBA_HANDOFF_CARRY_SESSION_PATTERN` and `SBA_HANDOFF_CARRY_REPO_PATTERN` narrow it.
+  `SBA_HANDOFF_LOOP_LEDGER=false` turns the accounting off. `scripts/replay-open-loops.sh` replays
+  recorded handoffs under each set of rules; see the [open-loop replay](docs/carry-forward-loop-ids.md).
 - `unaccountedLoops` (MCP), `GET /api/handoffs/unaccounted` and the `unaccounted` CLI command list
-  every open loop no handoff has closed, across sessions and projects, oldest first.
+  loops no handoff has closed, across sessions and projects, oldest first. `state` selects open,
+  set-aside, expired or all. Loops expire from the open listing `SBA_HANDOFF_LOOP_EXPIRY_HOURS`
+  (default 168) after their session goes quiet; nothing is deleted.
 - `SBA_HANDOFF_CHECKPOINT_PATTERN` marks hook-filed checkpoint handoffs, which never replace an
-  authored handoff. `SBA_HANDOFF_CARRY_FORWARD`, `SBA_HANDOFF_CARRY_SESSION_PATTERN` and
-  `SBA_HANDOFF_CARRY_REPO_PATTERN` switch carrying off or narrow it.
+  authored handoff.
+- A JSON request whose value a request type refuses now returns that reason as a 400
+  `invalid_argument` instead of "Malformed JSON request body."
 
 ## [0.6.0] - 2026-12-14
 

@@ -20,6 +20,7 @@ import dev.nathan.sbaagentic.memory.internal.domain.EmbeddingVector;
 import dev.nathan.sbaagentic.recording.AgentEvent;
 import dev.nathan.sbaagentic.recording.EvidenceKind;
 import dev.nathan.sbaagentic.recording.Ideas;
+import dev.nathan.sbaagentic.recording.OpenLoopIds;
 import dev.nathan.sbaagentic.recording.Titles;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -728,7 +729,15 @@ public class ContextService implements MemoryRecallOperations {
                 KIND_OBSERVATION.equals(kind) || KIND_PROJECTION.equals(kind) || KIND_EVIDENCE.equals(kind)
                         ? event.text()
                         : null,
-                match);
+                match,
+                KIND_HANDOFF.equals(kind) ? openLoopIds(event, meta) : null);
+    }
+
+    /** One id per open loop of a handoff, or nothing when it has no open loops. */
+    private static List<String> openLoopIds(AgentEvent event, Map<String, Object> meta) {
+        List<String> loops = asStringList(meta.get("openLoops"));
+
+        return loops == null ? null : OpenLoopIds.of(event.id(), meta, loops);
     }
 
     private static MemoryHit toMemoryHit(AgentEvent event, double score) {

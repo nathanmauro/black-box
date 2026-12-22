@@ -1207,6 +1207,78 @@ class PostgresBackendContractTest {
         assertThat(get("/api/dag?sessionId=" + parent).path("nodes").size()).isEqualTo(2);
     }
 
+    @Test
+    void openLoopsAreSetAsideClosedAndExpiredByIdOnPostgres() {
+        String loopRepo = repo + "/loops";
+        String session = "loops-" + UUID.randomUUID();
+        JsonNode first = postLoops(session, loopRepo, "First", List.of("Ship the fix", "Write the guide"), List.of());
+        String fix = first.path("openLoopIds").get(0).asText();
+        String guide = first.path("openLoopIds").get(1).asText();
+
+        JsonNode second = postLoops(session, loopRepo, "Second", List.of(guide + ": Write the loop guide"), List.of());
+
+        assertThat(second.path("openLoopIds").get(0).asText()).isEqualTo(guide);
+        assertThat(second.path("setAside").get(0).path("id").asText()).isEqualTo(fix);
+        assertThat(loopCounts(loopRepo)).isEqualTo("{\"open\":1,\"setAside\":1,\"expired\":0}");
+
+        // Naming the handoff takes its loops over, and the set-aside one closes by id.
+        JsonNode third = postLoops(
+                "loops-" + UUID.randomUUID(),
+                loopRepo,
+                "Successor of handoff " + second.path("eventId").asText().substring(0, 8),
+                List.of(guide),
+                List.of(Map.of("id", fix, "outcome", "done")));
+
+        assertThat(third.path("replaces").get(0).asText())
+                .isEqualTo(second.path("eventId").asText());
+        assertThat(third.path("closed").get(0).asText()).isEqualTo("Ship the fix");
+        assertThat(third.path("openLoops").get(0).asText()).isEqualTo("Write the loop guide");
+        assertThat(loopCounts(loopRepo)).isEqualTo("{\"open\":1,\"setAside\":0,\"expired\":0}");
+    }
+
+    @Test
+    void anOpenLoopExpiresOnlyOnceItsSessionIsQuietOnPostgres() {
+        String loopRepo = repo + "/quiet";
+        JsonNode handoff =
+                postLoops("quiet-" + UUID.randomUUID(), loopRepo, "Only", List.of("Still wanted"), List.of());
+        String tenDaysAgo = Instant.now().minus(java.time.Duration.ofDays(10)).toString();
+        jdbc.update(
+                "UPDATE agent_events SET observed_at = ? WHERE id = ?",
+                tenDaysAgo,
+                handoff.path("eventId").asText());
+        assertThat(loopCounts(loopRepo)).isEqualTo("{\"open\":1,\"setAside\":0,\"expired\":0}");
+        jdbc.update(
+                "UPDATE agent_sessions SET last_seen_at = ? WHERE id = ?",
+                tenDaysAgo,
+                handoff.path("sessionId").asText());
+        assertThat(loopCounts(loopRepo)).isEqualTo("{\"open\":0,\"setAside\":0,\"expired\":1}");
+    }
+
+    private JsonNode postLoops(
+            String session, String loopRepo, String summary, List<String> open, List<Map<String, String>> closes) {
+        return post(
+                "/api/handoffs",
+                Map.of(
+                        "source",
+                        "codex",
+                        "clientSessionId",
+                        session,
+                        "repo",
+                        loopRepo,
+                        "contextSummary",
+                        summary,
+                        "openLoops",
+                        open,
+                        "closedLoops",
+                        closes));
+    }
+
+    private String loopCounts(String loopRepo) {
+        return get("/api/handoffs/unaccounted?state=all&repo=" + loopRepo)
+                .path("counts")
+                .toString();
+    }
+
     private JsonNode get(String path) {
         var response = http.getForEntity(base + path, JsonNode.class);
         assertThat(response.getStatusCode().is2xxSuccessful())

@@ -29,11 +29,11 @@ public final class CliCommands {
             new Command(
                     "handoff",
                     "handoff < handoff.json",
-                    "Capture a handoff from a JSON body on stdin, the same fields as POST /api/handoffs, closedLoops included. Earlier open loops the handoff neither repeats nor closes are carried forward. Prefer the HTTP or MCP route while the service runs."),
+                    "Capture a handoff from a JSON body on stdin, the same fields as POST /api/handoffs, closedLoops included. Earlier open loops the handoff neither repeats nor closes are set aside under their ids, or carried forward when carry-forward is on. Prefer the HTTP or MCP route while the service runs."),
             new Command(
                     "unaccounted",
-                    "unaccounted [--repo=<path>] [--within-hours=720] [--limit=50]",
-                    "List open loops no handoff has closed, across sessions and projects, oldest first."),
+                    "unaccounted [--repo=<path>] [--within-hours=720] [--limit=50] [--state=open]",
+                    "List open loops no handoff has closed, across sessions and projects, oldest first. --state is open, set-aside, expired, or all."),
             new Command(
                     "embeddings-backfill",
                     "embeddings-backfill [--apply] [--batch-size=100] [--progress-every=250]",
@@ -69,20 +69,16 @@ public final class CliCommands {
     }
 
     public static List<String> names() {
-
         return COMMANDS.stream().map(Command::name).toList();
     }
 
     public static boolean isCommand(String value) {
-
         return command(value) != null;
     }
 
     /** Null means normal dispatch; literal values such as --text=--help are never help flags. */
     public static String helpFor(String[] args) {
-        if (args.length == 0)
-
-            return null;
+        if (args.length == 0) return null;
 
         if (args[0].equals("help")) {
             if (args.length > 1 && !args[1].startsWith("-")) {
@@ -95,20 +91,15 @@ public final class CliCommands {
             return usage();
         }
         boolean help = Arrays.stream(args).anyMatch(arg -> arg.equals("--help") || arg.equals("-h"));
-        if (!help)
-
-            return null;
+        if (!help) return null;
         Command command = command(args[0]);
-        if (command != null)
-
-            return usage(command);
+        if (command != null) return usage(command);
 
         // An unknown leading command still reaches the bootstrap's existing rejection guard.
         return args[0].startsWith("--") || args[0].equals("-h") ? usage() : null;
     }
 
     public static String usage() {
-
         return "Usage: java -jar <application.jar> [command] [options]\n\n"
                 + COMMANDS.stream().map(command -> "  " + command.usage()).collect(Collectors.joining("\n"))
                 + "\n\nRun without a command to start the HTTP server.\n"
@@ -116,13 +107,11 @@ public final class CliCommands {
     }
 
     private static String usage(Command command) {
-
         return "Usage: java -jar <application.jar> " + command.usage() + "\n\n" + command.description()
                 + "\nUse --help or -h to show this help without running the command.\n";
     }
 
     private static Command command(String value) {
-
         return COMMANDS.stream()
                 .filter(command -> command.name().equals(value))
                 .findFirst()

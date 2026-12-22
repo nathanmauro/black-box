@@ -120,7 +120,7 @@ class SbaCliTest {
             }
             case "unaccounted" -> {
                 cli.run(new DefaultApplicationArguments(command, "--repo=/repo"));
-                verify(openLoops).unaccounted("/repo", 720, 50);
+                verify(openLoops).unaccounted("/repo", 720, 50, null);
             }
             case "embeddings-backfill" -> {
                 cli.run(new DefaultApplicationArguments(command));

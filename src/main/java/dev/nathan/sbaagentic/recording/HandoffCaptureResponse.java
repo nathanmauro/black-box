@@ -1,13 +1,23 @@
 package dev.nathan.sbaagentic.recording;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.List;
 
 /**
  * What a handoff capture stored. Beyond the event identity it reports the loop accounting the
- * service did: {@code openLoops} is the full list the handoff now carries (the caller's loops, then
- * the ones carried forward), {@code carried} names where each carried loop came from, and
- * {@code unmatchedClosedLoops} lists closes that matched no earlier open loop, so the caller can
- * retry with the exact wording.
+ * service did, so the caller can see what happened to every loop the replaced handoffs left open.
+ *
+ * @param openLoops the full list the handoff now holds: the caller's loops, then any carried forward
+ * @param carried where each carried loop came from
+ * @param closed each close that took effect: the caller's wording, or the loop's stored text when the
+ *     close named only an id
+ * @param unmatchedClosedLoops closes that named no earlier open loop, as the caller gave them
+ * @param replaces the handoffs this one replaces
+ * @param openLoopIds the id of each entry of {@code openLoops}, in the same order
+ * @param setAside earlier loops this handoff neither kept nor closed; they are off the handoff but
+ *     still on record, and can be closed or brought back by id
+ * @param unresolved every id or wording the request used that named nothing, and why
+ * @param hint one line on what the caller should do next, when there is something to do
  */
 public record HandoffCaptureResponse(
         String eventId,
@@ -19,7 +29,11 @@ public record HandoffCaptureResponse(
         List<CarriedLoop> carried,
         List<String> closed,
         List<String> unmatchedClosedLoops,
-        List<String> replaces) {
+        List<String> replaces,
+        List<String> openLoopIds,
+        List<SetAsideLoop> setAside,
+        List<UnresolvedRef> unresolved,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String hint) {
 
     /** The event identity alone, as every other capture reports it. */
     public IngestResponse ingest() {
@@ -33,6 +47,25 @@ public record HandoffCaptureResponse(
      * @param from the handoff it was carried from
      * @param origin the handoff that first stated it
      * @param since when it was first stated, ISO-8601
+     * @param id the loop's id
      */
-    public record CarriedLoop(String loop, String from, String origin, String since) {}
+    public record CarriedLoop(String loop, String from, String origin, String since, String id) {}
+
+    /**
+     * A loop that left the chain's current handoff without being closed.
+     *
+     * @param reason {@code not-restated} when carry-forward is off, {@code cap} when the handoff
+     *     already carried as many loops as it may
+     */
+    public record SetAsideLoop(String id, String loop, String reason) {}
+
+    /**
+     * A reference that named nothing usable.
+     *
+     * @param ref the id or wording as the caller gave it
+     * @param where {@code openLoops} or {@code closedLoops}
+     * @param reason for example {@code unknown-id}, {@code no-such-loop}, {@code already-closed},
+     *     {@code still-open}, {@code held-by <handoff>}, {@code superseded-by <id>}
+     */
+    public record UnresolvedRef(String ref, String where, String reason) {}
 }

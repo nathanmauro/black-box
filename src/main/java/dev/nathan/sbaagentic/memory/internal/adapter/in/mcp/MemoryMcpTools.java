@@ -480,11 +480,15 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
             description = "Leave a handoff for whoever picks this work up next — another agent, another "
                     + "tool, or a future you. The open loops and next action are what a fresh agent recalls to "
                     + "continue without losing the thread. A new handoff replaces your session's previous one, "
-                    + "and every open loop the previous one left that you neither repeat nor close is carried "
-                    + "forward automatically, word for word. A loop leaves only when you close it: list it in "
-                    + "closedLoops with outcome done or dropped. Naming another session's handoff by the first "
-                    + "eight characters of its id in contextSummary takes that handoff's loops over too. The "
-                    + "reply lists what was carried and any close that matched no open loop.")
+                    + "and every open loop the previous one held gets one outcome here: you state it again, you "
+                    + "close it, or it is set aside (on a server with carry-forward on it is copied forward word "
+                    + "for word instead). Every loop has a stable id, L- and ten hex digits, returned in "
+                    + "openLoopIds and shown by recall. Use the id to say what became of an earlier loop: start "
+                    + "an openLoops entry with it to keep the loop or reword it in place, or list it in "
+                    + "closedLoops with outcome done, dropped, or superseded. Naming another session's handoff "
+                    + "by the first eight characters of its id in contextSummary takes that handoff's loops over "
+                    + "too. The reply gives each open loop's id, what was carried or set aside, and any "
+                    + "reference that matched nothing.")
     public HandoffCaptureResponse captureHandoff(
             @ToolParam(description = "Source client: claude, codex, or manual.") String source,
             @ToolParam(description = "Client session id or stable grouping key for your run.") String clientSessionId,
@@ -492,17 +496,22 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
             @ToolParam(description = "Who this is for, e.g. 'codex', 'next-session', or a teammate.") String toAgent,
             @ToolParam(description = "What was done and where things stand.") String contextSummary,
             @ToolParam(
-                            description = "Open loops still outstanding. Earlier loops you leave out are carried "
-                                    + "forward anyway; reword one by closing the old wording.")
+                            description = "Open loops still outstanding, one per item. To keep or reword a loop "
+                                    + "from an earlier handoff, start the item with that loop's id: 'L-0123456789' "
+                                    + "alone keeps it as worded, 'L-0123456789: new wording' rewords it under the "
+                                    + "same id. An item with no id that reads the same as an earlier loop, case "
+                                    + "and spacing aside, keeps that loop; any other item is a new loop.")
                     List<String> openLoops,
             @ToolParam(description = "The single most useful next action.") String nextAction,
             @ToolParam(required = false, description = "Exact current Git branch for bounded session-start state.")
                     String branch,
             @ToolParam(
                             required = false,
-                            description = "Earlier open loops this handoff closes. Each item: loop (the earlier "
-                                    + "wording; case and spacing may differ), outcome (done or dropped), optional "
-                                    + "note. Only a close removes a loop.")
+                            description = "Earlier open loops this handoff closes. Each item: id (the loop's id; "
+                                    + "preferred) or loop (its earlier wording, a fallback that must match apart "
+                                    + "from case and spacing), outcome (done, dropped, or superseded), optional "
+                                    + "note, and for superseded replacedBy: the id or the wording of the loop "
+                                    + "that replaces it, which stays open.")
                     List<ClosedLoop> closedLoops) {
         return captureOperations.captureHandoff(new CaptureHandoffRequest(
                 source, clientSessionId, repo, toAgent, contextSummary, openLoops, nextAction, branch, closedLoops));

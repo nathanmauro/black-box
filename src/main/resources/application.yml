@@ -152,9 +152,18 @@ sba:
     default-retrieve-results: ${SBA_ASK_DEFAULT_RETRIEVE_RESULTS:10}
     answer-max-tokens: ${SBA_ASK_ANSWER_MAX_TOKENS:640}
   handoffs:
-    # A new handoff carries forward every earlier open loop it neither repeats nor closes.
-    # See docs/agent-integration.md, "Open loops carry forward".
-    carry-forward: ${SBA_HANDOFF_CARRY_FORWARD:true}
+    # Every open loop has a stable id, and a new handoff gives each earlier loop one outcome.
+    # See docs/agent-integration.md, "Open loops keep their ids".
+    # Off: an earlier loop the new handoff neither states nor closes is set aside under its id.
+    # On: it is copied onto the new handoff instead, up to carry-cap loops.
+    carry-forward: ${SBA_HANDOFF_CARRY_FORWARD:false}
+    # Off as well as carry-forward: handoffs are stored as given, with no lookup of earlier ones.
+    loop-ledger: ${SBA_HANDOFF_LOOP_LEDGER:true}
+    # The most loops one handoff carries forward; the rest are set aside. Zero or less: no limit.
+    carry-cap: ${SBA_HANDOFF_CARRY_CAP:20}
+    # Hours after a session's last recorded event before its open loops are listed as expired,
+    # not open. Zero or less: never.
+    loop-expiry-hours: ${SBA_HANDOFF_LOOP_EXPIRY_HOURS:168}
     # Regex found in the opening of a hook-filed checkpoint's contextSummary; blank means none.
     checkpoint-pattern: ${SBA_HANDOFF_CHECKPOINT_PATTERN:}
     # Optional regexes that limit carry-forward to matching client session ids or repo paths.

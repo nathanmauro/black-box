@@ -17,7 +17,6 @@ final class RecallResultClamp {
 
     static int normalizeMaxChars(Integer maxChars) {
         if (maxChars == null || maxChars <= 0) {
-
             return DEFAULT_MAX_CHARS;
         }
 
@@ -26,7 +25,6 @@ final class RecallResultClamp {
 
     static RecallResult clamp(RecallResult result, int maxChars) {
         if (result == null) {
-
             return null;
         }
         List<RecalledItem> originalItems = result.items() == null ? List.of() : result.items();
@@ -68,7 +66,6 @@ final class RecallResultClamp {
 
     static long cost(RecallResult result) {
         if (result == null || result.items() == null) {
-
             return 0;
         }
 
@@ -77,7 +74,6 @@ final class RecallResultClamp {
 
     private static TrimmedItem trimToFit(RecalledItem item, long maxItemCost) {
         if (item == null) {
-
             return null;
         }
         RecalledItem candidate = item;
@@ -91,7 +87,6 @@ final class RecallResultClamp {
             trimmed = true;
         }
         if (cost <= maxItemCost && trimmed) {
-
             return new TrimmedItem(candidate);
         }
 
@@ -102,7 +97,6 @@ final class RecallResultClamp {
             trimmed = true;
         }
         if (cost <= maxItemCost && trimmed) {
-
             return new TrimmedItem(candidate);
         }
 
@@ -113,7 +107,6 @@ final class RecallResultClamp {
             trimmed = true;
         }
         if (cost <= maxItemCost && trimmed) {
-
             return new TrimmedItem(candidate);
         }
 
@@ -122,7 +115,6 @@ final class RecallResultClamp {
 
     private static TrimmedField trimField(String value, long requiredSavings) {
         if (value == null || value.length() <= MIN_TRIMMED_FIELD_CHARS || requiredSavings <= 0) {
-
             return null;
         }
 
@@ -144,7 +136,6 @@ final class RecallResultClamp {
                 && Character.isLowSurrogate(value.charAt(chosenKeep))) chosenKeep--;
         int savedChars = savings(value.length(), chosenKeep);
         if (savedChars <= 0) {
-
             return null;
         }
         int removedChars = value.length() - chosenKeep;
@@ -160,13 +151,11 @@ final class RecallResultClamp {
     }
 
     private static String suffix(int removedChars) {
-
         return "… (+" + removedChars + " chars)";
     }
 
     private static long itemCost(RecalledItem item) {
         if (item == null) {
-
             return ITEM_OVERHEAD_CHARS;
         }
 
@@ -177,17 +166,16 @@ final class RecallResultClamp {
                 + length(item.nextAction())
                 + length(item.toAgent())
                 + joinedLength(item.alternatives())
-                + joinedLength(item.openLoops());
+                + joinedLength(item.openLoops())
+                + joinedLength(item.openLoopIds());
     }
 
     private static int length(String value) {
-
         return value == null ? 0 : value.length();
     }
 
     private static int joinedLength(List<String> values) {
         if (values == null || values.isEmpty()) {
-
             return 0;
         }
         int length = 0;
@@ -207,7 +195,6 @@ final class RecallResultClamp {
     }
 
     private static RecalledItem withText(RecalledItem item, String headline, String rationale, String body) {
-
         return new RecalledItem(
                 item.eventId(),
                 item.sessionId(),
@@ -227,7 +214,8 @@ final class RecallResultClamp {
                 item.supersedesEventId(),
                 item.supersededByEventId(),
                 body,
-                item.match());
+                item.match(),
+                item.openLoopIds());
     }
 
     private record TrimmedField(String value, int savedChars) {}

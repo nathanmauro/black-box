@@ -56,9 +56,60 @@ public record RecalledItem(
          * something else. Absent for exact-phrase, semantic and recent items.
          */
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        String match) {
+        String match,
+
+        /**
+         * For a Handoff, the stable id of each open loop, in the order of {@code openLoops}. A later
+         * handoff closes or keeps a loop by this id however the loop is worded. Absent for other
+         * kinds.
+         */
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        List<String> openLoopIds) {
 
     public static final String MATCHED_BY_WORDS = "words";
+
+    public RecalledItem(
+            String eventId,
+            String sessionId,
+            String kind,
+            String source,
+            String clientSessionId,
+            String repo,
+            Instant observedAt,
+            String headline,
+            String rationale,
+            List<String> alternatives,
+            Double confidence,
+            List<String> openLoops,
+            String nextAction,
+            String toAgent,
+            Double score,
+            String supersedesEventId,
+            String supersededByEventId,
+            String body,
+            String match) {
+        this(
+                eventId,
+                sessionId,
+                kind,
+                source,
+                clientSessionId,
+                repo,
+                observedAt,
+                headline,
+                rationale,
+                alternatives,
+                confidence,
+                openLoops,
+                nextAction,
+                toAgent,
+                score,
+                supersedesEventId,
+                supersededByEventId,
+                body,
+                match,
+                null);
+    }
 
     public RecalledItem(
             String eventId,

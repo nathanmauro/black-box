@@ -1,0 +1,188 @@
+package dev.nathan.sbaagentic.recording.internal.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import dev.nathan.sbaagentic.recording.CaptureHandoffRequest;
+import dev.nathan.sbaagentic.recording.ClosedLoop;
+import dev.nathan.sbaagentic.recording.HandoffCaptureResponse;
+import dev.nathan.sbaagentic.recording.HandoffCaptureResponse.SetAsideLoop;
+import dev.nathan.sbaagentic.recording.IngestionProperties;
+import dev.nathan.sbaagentic.recording.UnaccountedLoops;
+import dev.nathan.sbaagentic.recording.UnaccountedLoops.Counts;
+import dev.nathan.sbaagentic.recording.UnaccountedLoops.Item;
+import dev.nathan.sbaagentic.recording.internal.application.HandoffCarryForward.Settings;
+import dev.nathan.sbaagentic.recording.internal.application.port.HandoffHistory;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.stream.IntStream;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+
+@ExtendWith(OutputCaptureExtension.class)
+@DisplayName("Account for open loops across a session's handoffs and list the ones nobody closed")
+class HandoffCarryForwardTest {
+
+    private static final Instant START = Instant.parse("2026-12-01T12:00:00Z");
+
+    private final InMemoryHandoffStore store = new InMemoryHandoffStore(START);
+
+    @Test
+    void anOpenLoopExpiresAWeekAfterItsSessionGoesQuietAndReturnsWhenTheSessionDoes() {
+        HandoffCarryForward loops = loops(Settings.defaults());
+        capture(loops, "quiet", List.of("Still wanted"));
+
+        store.at(START.plus(Duration.ofHours(168)));
+        assertThat(loops.unaccounted(null, 720, 50).counts()).isEqualTo(new Counts(1, 0, 0));
+
+        store.at(START.plus(Duration.ofHours(169)));
+        assertThat(loops.unaccounted(null, 720, 50).items()).isEmpty();
+        assertThat(loops.unaccounted(null, 720, 50, "expired").items())
+                .singleElement()
+                .extracting(Item::loop, Item::state)
+                .containsExactly("Still wanted", UnaccountedLoops.EXPIRED);
+
+        store.sessionSeen("quiet", store.instant());
+        assertThat(loops.unaccounted(null, 720, 50).counts()).isEqualTo(new Counts(1, 0, 0));
+    }
+
+    @Test
+    void aSetAsideLoopExpiresByTheHandoffThatSetItAsideAndStillClosesById() {
+        HandoffCarryForward loops = loops(Settings.defaults());
+        capture(loops, "s", List.of("Dropped", "Kept"));
+        store.at(START.plus(Duration.ofHours(1)));
+        String dropped =
+                capture(loops, "s", List.of("Kept")).setAside().getFirst().id();
+        assertThat(loops.unaccounted(null, 720, 50, "all").counts()).isEqualTo(new Counts(1, 1, 0));
+
+        store.at(START.plus(Duration.ofHours(200)));
+        store.sessionSeen("s", store.instant());
+        assertThat(loops.unaccounted(null, 720, 50, "all").counts()).isEqualTo(new Counts(1, 0, 1));
+
+        HandoffCaptureResponse closing =
+                capture(loops, "another", List.of(), ClosedLoop.byId(dropped, ClosedLoop.DROPPED, null));
+        assertThat(closing.closed()).containsExactly("Dropped");
+        assertThat(loops.unaccounted(null, 720, 50, "all").counts()).isEqualTo(new Counts(1, 0, 0));
+    }
+
+    @Test
+    void zeroHoursMeansLoopsNeverExpire() {
+        HandoffCarryForward loops = loops(Settings.defaults().withLoopExpiryHours(0));
+        capture(loops, "quiet", List.of("Old"));
+
+        store.at(START.plus(Duration.ofDays(25)));
+
+        assertThat(loops.unaccounted(null, 720, 50).counts()).isEqualTo(new Counts(1, 0, 0));
+    }
+
+    @Test
+    void theListingCountsEveryStateWhateverPageWasAskedForAndRefusesAnUnknownState() {
+        HandoffCarryForward loops = loops(Settings.defaults());
+        capture(loops, "s", List.of("A", "B", "C"));
+        store.at(START.plusSeconds(60));
+        capture(loops, "s", List.of("A"));
+
+        UnaccountedLoops page = loops.unaccounted(null, 720, 1, "SET_ASIDE");
+
+        assertThat(page.state()).isEqualTo(UnaccountedLoops.SET_ASIDE);
+        assertThat(page.total()).isEqualTo(2);
+        assertThat(page.truncated()).isTrue();
+        assertThat(page.items()).hasSize(1);
+        assertThat(page.counts()).isEqualTo(new Counts(1, 2, 0));
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> loops.unaccounted(null, 720, 1, "stale"))
+                .withMessageContaining("state must be one of open, set-aside, expired, all");
+    }
+
+    @Test
+    void carryingStopsAtTheCapAndTheRestAreSetAside() {
+        List<String> many =
+                IntStream.rangeClosed(1, 25).mapToObj(i -> "Loop " + i).toList();
+        HandoffCarryForward capped = loops(Settings.defaults().withCarryForward(true));
+        capture(capped, "s", many);
+        store.at(START.plusSeconds(60));
+
+        HandoffCaptureResponse next = capture(capped, "s", List.of("New"));
+
+        assertThat(next.carried()).hasSize(20);
+        assertThat(next.openLoops()).hasSize(21);
+        assertThat(next.setAside()).hasSize(5).extracting(SetAsideLoop::reason).containsOnly("cap");
+    }
+
+    @Test
+    void aCapOfZeroCarriesEverything() {
+        List<String> many =
+                IntStream.rangeClosed(1, 25).mapToObj(i -> "Loop " + i).toList();
+        HandoffCarryForward uncapped =
+                loops(Settings.defaults().withCarryForward(true).withCarryCap(0));
+        capture(uncapped, "s", many);
+        store.at(START.plusSeconds(60));
+
+        assertThat(capture(uncapped, "s", List.of()).carried()).hasSize(25);
+    }
+
+    @Test
+    void withTheLedgerAndCarryingBothOffAHandoffIsStoredExactlyAsGiven() {
+        HandoffCarryForward off = loops(Settings.defaults().withLoopLedger(false));
+        capture(off, "s", List.of("First"));
+        store.at(START.plusSeconds(60));
+
+        HandoffCaptureResponse next = capture(off, "s", List.of("Second"));
+
+        assertThat(next.openLoops()).containsExactly("Second");
+        assertThat(next.replaces()).isEmpty();
+        assertThat(next.setAside()).isEmpty();
+        assertThat(next.hint()).isNull();
+    }
+
+    @Test
+    void aHandoffIsStoredAsGivenAndSaysSoWhenEarlierHandoffsCannotBeRead() {
+        HandoffHistory broken = mock(HandoffHistory.class);
+        when(broken.sessionHandoffs(any(), anyInt())).thenThrow(new IllegalStateException("disk trouble"));
+
+        HandoffCaptureResponse stored =
+                capture(new HandoffCarryForward(broken, Settings.defaults(), store), "s", List.of("Keep me"));
+
+        assertThat(store.byId(stored.eventId()).openLoops()).containsExactly("Keep me");
+        assertThat(stored.openLoopIds()).hasSize(1);
+        assertThat(stored.hint()).contains("Earlier handoffs could not be read").doesNotContain("disk trouble");
+    }
+
+    @Test
+    void aCloseByWordingWorksIsLoggedByIdAndTheReplyPointsAtIds(CapturedOutput output) {
+        HandoffCarryForward loops = loops(Settings.defaults());
+        String id = capture(loops, "s", List.of("Rerun CI")).openLoopIds().getFirst();
+        store.at(START.plusSeconds(60));
+
+        HandoffCaptureResponse next =
+                capture(loops, "s", List.of(), new ClosedLoop("rerun  ci", ClosedLoop.DONE, "green"));
+
+        assertThat(next.closed()).containsExactly("rerun  ci");
+        assertThat(next.hint()).contains("1 close matched by wording");
+        assertThat(output.getOut())
+                .contains("closed loop " + id + " by wording, not by id")
+                .doesNotContainIgnoringCase("rerun");
+        assertThat(loops.unaccounted(null, 720, 50, "all").total()).isZero();
+    }
+
+    private HandoffCarryForward loops(Settings settings) {
+        return new HandoffCarryForward(store, settings, store);
+    }
+
+    private HandoffCaptureResponse capture(
+            HandoffCarryForward loops, String session, List<String> open, ClosedLoop... closes) {
+        StructuredCaptureService service = new StructuredCaptureService(
+                store, new RedactionService(new IngestionProperties()), scope -> List.of(scope), loops);
+
+        return service.captureHandoff(new CaptureHandoffRequest(
+                "claude", session, "/example/repo", null, "Summary", open, null, null, List.of(closes)));
+    }
+}

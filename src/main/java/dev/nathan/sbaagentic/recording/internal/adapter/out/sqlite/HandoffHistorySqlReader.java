@@ -9,6 +9,7 @@ import dev.nathan.sbaagentic.recording.internal.domain.HandoffLoops.Handoff;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -17,14 +18,15 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Reads stored handoffs for carry-forward. Handoffs are few, so filters stay simple and portable. */
+/** Reads stored handoffs for loop accounting. Handoffs are few, so filters stay simple and portable. */
 @Repository
 public class HandoffHistorySqlReader implements HandoffHistory {
 
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
 
     private static final String COLUMNS = """
-            SELECT e.id, e.source, e.client_session_id, e.observed_at, e.metadata_json
+            SELECT e.id, e.source, e.client_session_id, e.observed_at, e.metadata_json,
+                   (SELECT s.last_seen_at FROM agent_sessions s WHERE s.id = e.session_id) AS session_last_seen
               FROM agent_events e
              WHERE e.event_type = 'Handoff'
             """;
@@ -112,11 +114,24 @@ public class HandoffHistorySqlReader implements HandoffHistory {
 
     private Handoff map(ResultSet rs, int rowNum) throws SQLException {
         return Handoff.fromMetadata(
-                rs.getString("id"),
-                rs.getString("client_session_id"),
-                rs.getString("source"),
-                Instant.parse(rs.getString("observed_at")),
-                metadata(rs.getString("metadata_json")));
+                        rs.getString("id"),
+                        rs.getString("client_session_id"),
+                        rs.getString("source"),
+                        Instant.parse(rs.getString("observed_at")),
+                        metadata(rs.getString("metadata_json")))
+                .seen(instant(rs.getString("session_last_seen")));
+    }
+
+    /** A session's last-seen time is a hint for expiry, so one that cannot be read is simply unknown. */
+    private static Instant instant(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return Instant.parse(value);
+        } catch (DateTimeParseException ex) {
+            return null;
+        }
     }
 
     private Map<String, Object> metadata(String json) {

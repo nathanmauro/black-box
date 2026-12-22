@@ -16,9 +16,12 @@ import dev.nathan.sbaagentic.recording.LaneListing;
 import dev.nathan.sbaagentic.recording.Lanes;
 import dev.nathan.sbaagentic.recording.ProjectionPath;
 import dev.nathan.sbaagentic.recording.RecordingCaptureOperations;
+import dev.nathan.sbaagentic.recording.internal.application.HandoffCarryForward.Plan;
 import dev.nathan.sbaagentic.recording.internal.domain.HandoffLoops;
-import dev.nathan.sbaagentic.recording.internal.domain.HandoffLoops.Carry;
-import dev.nathan.sbaagentic.recording.internal.domain.HandoffLoops.Handoff;
+import dev.nathan.sbaagentic.recording.internal.domain.HandoffLoops.Account;
+import dev.nathan.sbaagentic.recording.internal.domain.HandoffLoops.Closed;
+import dev.nathan.sbaagentic.recording.internal.domain.HandoffLoops.Entry;
+import dev.nathan.sbaagentic.recording.internal.domain.HandoffLoops.State;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -26,6 +29,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -36,6 +41,9 @@ public class StructuredCaptureService implements RecordingCaptureOperations {
     private static final String KIND_OBSERVATION = "observation";
     private static final String KIND_PROJECTION = "projection";
     private static final int MAX_PROJECTION_PATHS = 5;
+    private static final String MATCHED_BY_TEXT = "text";
+
+    private static final Logger log = LoggerFactory.getLogger(StructuredCaptureService.class);
 
     private final EventRecorder recorder;
     private final RedactionService redaction;
@@ -127,29 +135,27 @@ public class StructuredCaptureService implements RecordingCaptureOperations {
         List<String> stated = trimList(request.openLoops());
 
         synchronized (handoffChain) {
-            Carry carry = HandoffLoops.carry(
-                    predecessors(request),
-                    stated == null ? List.of() : stated,
-                    request.closedLoops(),
-                    redaction::redact);
+            Accounted accounted = account(request, stated == null ? List.of() : stated);
+            Account account = accounted.account();
 
             Map<String, Object> metadata = new LinkedHashMap<>();
             metadata.put("kind", KIND_HANDOFF);
             metadata.put("contextSummary", request.contextSummary());
             putIfPresent(metadata, "toAgent", request.toAgent());
-            putIfPresent(metadata, "openLoops", carry.openLoops().isEmpty() ? null : carry.openLoops());
+            putIfPresent(metadata, "openLoops", account.openLoops().isEmpty() ? null : account.openLoops());
             putIfPresent(metadata, "nextAction", request.nextAction());
             putIfPresent(metadata, "branch", request.branch());
             putIfPresent(metadata, "repo", request.repo());
-            HandoffLoops.writeMetadata(metadata, carry);
+            HandoffLoops.writeMetadata(metadata, account);
 
             IngestResponse ingest = write(
                     request.source(),
                     request.clientSessionId(),
                     request.repo(),
                     "Handoff",
-                    renderHandoff(request, stated, carry),
+                    renderHandoff(request, account),
                     metadata);
+            logWordingCloses(ingest, account);
 
             return new HandoffCaptureResponse(
                     ingest.eventId(),
@@ -157,31 +163,129 @@ public class StructuredCaptureService implements RecordingCaptureOperations {
                     ingest.source(),
                     ingest.clientSessionId(),
                     ingest.eventType(),
-                    carry.openLoops(),
-                    carry.carried().stream()
-                            .map(entry -> new HandoffCaptureResponse.CarriedLoop(
-                                    entry.loop(),
-                                    entry.from(),
-                                    entry.origin().eventId(),
-                                    entry.origin().since() == null
-                                            ? null
-                                            : entry.origin().since().toString()))
+                    account.openLoops(),
+                    account.carried().stream()
+                            .map(StructuredCaptureService::carriedLoop)
                             .toList(),
-                    carry.closed().stream()
-                            .filter(HandoffLoops.Closed::matched)
-                            .map(entry -> entry.close().loop())
+                    account.closed().stream()
+                            .filter(Closed::matched)
+                            .map(StructuredCaptureService::closedText)
                             .toList(),
-                    carry.unmatched(),
-                    carry.replaces());
+                    account.unmatched(),
+                    account.replaces(),
+                    account.ids(ingest.eventId(), redaction::redact),
+                    account.setAside().stream()
+                            .map(loop -> new HandoffCaptureResponse.SetAsideLoop(loop.id(), loop.loop(), loop.reason()))
+                            .toList(),
+                    account.unresolved().stream()
+                            .map(ref -> new HandoffCaptureResponse.UnresolvedRef(ref.ref(), ref.where(), ref.reason()))
+                            .toList(),
+                    hint(account, accounted.complete()));
         }
     }
 
-    private List<Handoff> predecessors(CaptureHandoffRequest request) {
-        if (carryForward == null || !carryForward.appliesTo(request.clientSessionId(), request.repo())) {
-            return List.of();
+    /**
+     * A new handoff's loop accounting.
+     *
+     * @param complete false when the earlier handoffs could not be read and the handoff is stored as
+     *     given
+     */
+    private record Accounted(Account account, boolean complete) {}
+
+    private Accounted account(CaptureHandoffRequest request, List<String> stated) {
+        try {
+            Plan plan = carryForward == null
+                    ? Plan.none()
+                    : carryForward
+                            .plan(request.clientSessionId(), request.repo(), request.contextSummary())
+                            .orElseGet(Plan::none);
+
+            return new Accounted(
+                    HandoffLoops.account(
+                            plan.predecessors(),
+                            plan.ledger(),
+                            stated,
+                            request.closedLoops(),
+                            redaction::redact,
+                            plan.rules()),
+                    true);
+        } catch (RuntimeException ex) {
+            // Storing the handoff matters more than accounting for the loops that came before it.
+            log.warn("Handoff loop accounting failed; storing the handoff as given", ex);
+            Plan none = Plan.none();
+
+            return new Accounted(
+                    HandoffLoops.account(
+                            none.predecessors(),
+                            none.ledger(),
+                            stated,
+                            request.closedLoops(),
+                            redaction::redact,
+                            none.rules()),
+                    false);
+        }
+    }
+
+    /** Closing by wording is the fallback; each use is logged by id, never with the loop's text. */
+    private static void logWordingCloses(IngestResponse ingest, Account account) {
+        for (Closed closed : account.closed()) {
+            if (closed.matched() && MATCHED_BY_TEXT.equals(closed.matchedBy())) {
+                log.info(
+                        "Handoff {} from {} closed loop {} by wording, not by id",
+                        ingest.eventId(),
+                        ingest.source(),
+                        closed.id());
+            }
+        }
+    }
+
+    private static HandoffCaptureResponse.CarriedLoop carriedLoop(Entry entry) {
+        return new HandoffCaptureResponse.CarriedLoop(
+                entry.loop(),
+                entry.from(),
+                entry.origin().eventId(),
+                entry.origin().since() == null ? null : entry.origin().since().toString(),
+                entry.id());
+    }
+
+    /** A close by id shows the loop it really closed; a close by wording shows the wording given. */
+    private static String closedText(Closed closed) {
+        boolean byWording =
+                MATCHED_BY_TEXT.equals(closed.matchedBy()) && closed.close().loop() != null;
+
+        return byWording ? closed.close().loop() : closed.loop();
+    }
+
+    private static String hint(Account account, boolean complete) {
+        List<String> parts = new ArrayList<>();
+        if (!complete) {
+            parts.add("Earlier handoffs could not be read, so this one was stored as given: nothing was carried,"
+                    + " set aside or closed.");
         }
 
-        return carryForward.predecessors(request.clientSessionId(), request.contextSummary());
+        int setAside = account.setAside().size();
+        if (setAside > 0) {
+            parts.add(setAside + (setAside == 1 ? " earlier open loop is" : " earlier open loops are")
+                    + " not on this handoff and stayed on record as set aside (see setAside). A later handoff"
+                    + " settles one by id: close it with closedLoops [{id, outcome}], or keep it by starting"
+                    + " an openLoops entry with its id.");
+        }
+
+        int unresolved = account.unresolved().size();
+        if (unresolved > 0) {
+            parts.add(unresolved + (unresolved == 1 ? " reference" : " references")
+                    + " named no loop this handoff can change (see unresolved).");
+        }
+
+        long byWording = account.closed().stream()
+                .filter(closed -> closed.matched() && MATCHED_BY_TEXT.equals(closed.matchedBy()))
+                .count();
+        if (byWording > 0) {
+            parts.add(byWording + (byWording == 1 ? " close" : " closes")
+                    + " matched by wording; an id (see openLoopIds) closes exactly one loop however it is worded.");
+        }
+
+        return parts.isEmpty() ? null : String.join(" ", parts);
     }
 
     @Override
@@ -421,23 +525,27 @@ public class StructuredCaptureService implements RecordingCaptureOperations {
         return body.toString();
     }
 
-    private static String renderHandoff(CaptureHandoffRequest request, List<String> stated, Carry carry) {
+    private static String renderHandoff(CaptureHandoffRequest request, Account account) {
         StringBuilder body = new StringBuilder();
         if (notBlank(request.toAgent())) {
             body.append("Handoff to ").append(request.toAgent().strip()).append(": ");
         }
         body.append(request.contextSummary().strip());
+        List<String> stated = account.entries().stream()
+                .filter(entry -> entry.state() != State.CARRIED)
+                .map(Entry::loop)
+                .toList();
         appendList(body, "Open loops", stated);
-        if (!carry.carried().isEmpty()) {
-            List<String> carried = carry.carried().stream()
+        if (!account.carried().isEmpty()) {
+            List<String> carried = account.carried().stream()
                     .map(entry ->
                             entry.loop() + " [from handoff " + shortId(entry.from()) + sinceLabel(entry.origin()) + "]")
                     .toList();
             appendList(body, "Carried forward, not closed", carried);
         }
-        List<String> closed = carry.closed().stream()
-                .filter(HandoffLoops.Closed::matched)
-                .map(entry -> entry.close().loop() + " [" + entry.close().outcome()
+        List<String> closed = account.closed().stream()
+                .filter(Closed::matched)
+                .map(entry -> closedText(entry) + " [" + entry.close().outcome()
                         + (entry.close().note() == null
                                 ? ""
                                 : ": " + entry.close().note()) + "]")

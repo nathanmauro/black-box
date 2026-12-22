@@ -191,7 +191,8 @@ public class SbaCli implements ApplicationRunner {
         writeJson(openLoops.unaccounted(
                 option(args, "repo", null),
                 optionInt(args, "within-hours", OpenLoopOperations.DEFAULT_WITHIN_HOURS),
-                optionInt(args, "limit", OpenLoopOperations.DEFAULT_LIMIT)));
+                optionInt(args, "limit", OpenLoopOperations.DEFAULT_LIMIT),
+                option(args, "state", null)));
     }
 
     private static void validateIngestArguments(ApplicationArguments args) {
