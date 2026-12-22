@@ -51,11 +51,11 @@ java -jar black-box-0.6.0.jar --spring.profiles.active=offline
 
 Open <http://127.0.0.1:8766>. The `offline` profile makes no model or external calls: sessions with
 a standing handoff promote that handoff as their summary, other sessions use compacted transcripts,
-and recall stays lexical. Without it, a terminal session event schedules a summary through the
-default external Codex wrapper (when present), and recall tries embeddings at `localhost:11434`
-(see [data leaving your machine](#data-leaving-your-machine)). The database is created as
-`sba-agentic.db` in the current directory, so start the JAR from a stable directory or set
-`SBA_DATASOURCE_URL=jdbc:sqlite:/path/to/blackbox/sba-agentic.db`.
+and recall stays lexical. Without it, the 0.6.0 JAR tries embeddings at `localhost:11434` during
+recall; JARs up to v0.4.0 also schedule a summary through the default external Codex wrapper
+when one is present (see [data leaving your machine](#data-leaving-your-machine)). The database is
+created as `sba-agentic.db` in the current directory, so start the JAR from a stable directory or
+set `SBA_DATASOURCE_URL=jdbc:sqlite:/path/to/blackbox/sba-agentic.db`.
 
 The release JAR does not include the repository's `scripts/` directory: no hooks, summary wrappers,
 or service templates. Clone the repository at the matching release tag if you want those to match
@@ -81,10 +81,11 @@ java -jar target/black-box-0.6.0.jar --spring.profiles.active=offline
 ```
 
 Or use the wrapper CLI (`./scripts/blackbox start --offline`, `./scripts/blackbox init`,
-`./scripts/blackbox export-adr`). The `offline` profile disables external summary scripts, local
-model calls, memory/Ask embeddings, and continuation synthesis in a single flag (equivalent to
-setting `SBA_SUMMARY_BACKEND=local`, `SBA_LOCAL_AI_ENABLED=false`,
-`SBA_MEMORY_EMBEDDING_ENABLED=false`, and `SBA_ASK_EMBEDDING_ENABLED=false`).
+`./scripts/blackbox export-adr`), which needs `python3` on your `PATH`. The `offline` profile
+disables external summary scripts, local model calls, memory/Ask embeddings, and continuation
+synthesis in a single flag (equivalent to setting `SBA_SUMMARY_BACKEND=local`,
+`SBA_LOCAL_AI_ENABLED=false`, `SBA_MEMORY_EMBEDDING_ENABLED=false`, and
+`SBA_ASK_EMBEDDING_ENABLED=false`).
 
 Run `./mvnw test` for the backend suite. Never run `./mvnw package` in a checkout whose JAR a running
 service is using: packaging replaces the file under the live process.

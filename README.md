@@ -10,15 +10,26 @@
   <a href="https://github.com/nathanmauro/agent-field-manual">Agent Field Manual</a>
 </p>
 
-**Why did we choose token rotation? What still needs to happen at logout?**
+A new coding-agent session does not know why the last one made a choice or what it left
+unfinished, unless something wrote that down. Black Box is a local server where agents write it
+down. One records a decision or a handoff through MCP. A later session, from the same agent or a
+different one, calls `recallContext` and gets those records back. It runs on your machine with
+SQLite by default, and capture and recall work without a model or an external search service.
 
-Black Box lets one coding agent save a decision and another pick up the work in a fresh session.
-In this example, Codex records the tradeoffs and the unfinished logout step. Claude Code can
-retrieve both through MCP. You can open the same records in the browser and follow each one
-back to the event that produced it.
+The one gain from recall I have measured is small. In a [pilot](docs/real-resumption-evaluation.md#local-pilot-2026-09-18)
+on 2026-09-18, a local 4B model answered four fixed questions about each of five past tasks, all
+from one repository, once per setup. Both setups got the same source excerpts. With the old
+handoff added it got all four answers right on 3 of 5 tasks, and without it on 0 of 5. Counted by
+answer, that is 17 of 20 against 12 of 20, and one of the eight misses without it was the right
+number in the wrong JSON type. The handoff was fetched by ID, so this does not test search.
 
-Black Box runs locally with SQLite by default. Capture and recall work without a model or an
-external search service.
+A separate [coding benchmark](docs/memory-benchmark.md#initial-pilot-2026-09-18) with a much
+stronger model showed no gain. It solved all three tasks without any history, so there was nothing
+left to improve. Whether recall helps an agent finish real work is still open.
+
+The screenshot is from the demo, which sends made-up sessions through the real API. In that story
+a Codex session chose token rotation and left a logout step unfinished. Recall for the repository
+returns both records, over MCP or in the browser, each linked to the event that produced it.
 
 ![Recall shows the logout handoff beside the open questions, with the original token decision below.](docs/assets/recall.png)
 
@@ -51,11 +62,16 @@ and opens it automatically on macOS. The demo disables model calls, external sum
 launching. If that port is in use, run `SBA_DEMO_PORT=8877 ./scripts/quickstart.sh`.
 The script prints how to stop its process and remove its scratch directory when you are done.
 
+Measured on 2026-12-21 from a fresh clone with an empty Maven cache: the script took 36 seconds on
+an Apple M4 Max and 52 seconds in an `ubuntu:24.04` container on the same machine, from start to
+the recalled decision.
+
 For a persistent installation, downloads, Windows guidance, and service setup, follow the
 [installation guide](docs/installation.md).
 
 **Source vs. tagged release:** this README describes `main` (`0.6.0`, [release notes](docs/releases/v0.6.0.md)).
-The earlier [v0.2.0](https://github.com/nathanmauro/black-box/releases/tag/v0.2.0) JAR predates the
+The newest published JAR is [v0.6.0](https://github.com/nathanmauro/black-box/releases/tag/v0.6.0).
+The [v0.2.0](https://github.com/nathanmauro/black-box/releases/tag/v0.2.0) JAR predates the
 decision-ledger narrowing and still includes the retired task board; see its
 [release boundaries](docs/releases/v0.2.0.md) and [board retirement notes](docs/board-retirement.md)
 before upgrading an existing installation.
@@ -72,8 +88,9 @@ claude mcp add --transport http --scope user black-box http://localhost:8766/mcp
 
 (Existing client registrations using the historical `sba-agentic` alias continue working unchanged.)
 From a source checkout, `./scripts/blackbox init` prints MCP registration commands and previews
-client hook and project skill files. Pass `--apply` to write available files, then run the printed
-registration commands for your clients. Use your chosen port if it differs. Once
+client hook and project skill files. The wrapper needs `python3` on your `PATH`. Pass `--apply` to
+write available files, then run the printed registration commands for your clients. Use your chosen
+port if it differs. Once
 registered against a running server, agents can call `recallContext` at the start of a task and
 `captureDecision` or `captureHandoff` at closeout. Opt-in hooks can also record session events
 (including Claude `Stop` responses) or inject a compact startup recall packet; see
@@ -143,7 +160,7 @@ Modulith, with SolidJS/TypeScript compiled into the JAR:
   [project evolution and retired designs](docs/evolution.md), and the
   [resumption evaluation](docs/real-resumption-evaluation.md) (which separates measured checkpoint
   reconstruction from broader, unproven productivity claims).
-- **How often it gets used, from the author's transcripts:** from 2026-10-30 to 2026-12-13, 825
+- **How often it gets used, from my own transcripts:** from 2026-10-30 to 2026-12-13, 825
   of 1,524 Claude Code sessions with at least 30 assistant lines called the handoff tool (54%) and
   246 called `recallContext` (16%). These count call attempts, not confirmed writes or useful
   recalls. Writing is the easy half.
@@ -162,8 +179,13 @@ Maven distribution.
 (cd frontend && npm ci && npm test)
 (cd frontend && npm run check)
 (cd frontend && npm run build)
+(cd frontend && npx playwright install chromium)  # once, for the browser step below
 ./scripts/verify.sh --e2e
 ```
+
+`./scripts/verify.sh` needs `python3` 3.11 or newer on your `PATH`. The `/usr/bin/python3` from
+Apple's command line tools is 3.9 and fails the storage checks. The `--e2e` step also needs port
+8799 free.
 
 Use a separate checkout for verification builds if a service is running from your working copy;
 packaging replaces files under `target/`. The full verification path includes packaged browser
