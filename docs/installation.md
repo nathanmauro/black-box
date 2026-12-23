@@ -15,7 +15,8 @@ This guide covers three ways to get it running, platform support, and what data 
 
 The `0.6.0` build packages `target/black-box-0.6.0.jar` ([v0.6.0 release notes](releases/v0.6.0.md)).
 The earlier published [v0.2.0](releases/v0.2.0.md) JAR (`sba-agentic-0.2.0.jar`, 2026-09-20) predates
-the task-board retirement and later UI/recall changes. The README screenshots reflect `0.6.0` / `main`.
+the task-board retirement and later UI/recall changes. The README screenshots are from 2026-12-13, just before
+`0.6.0`; the navigation now also has a Board link.
 
 Node.js is not needed to run Black Box. The built UI is committed and packaged into the JAR; Node is
 only for working on the frontend itself (see [frontend standards](frontend-standards.md)).

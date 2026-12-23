@@ -1,7 +1,8 @@
 # Black Box - agent guide
 
-Black Box is the public/product name for this repo. The repo directory and Maven artifact are still
-`sba-agentic`.
+Black Box is the public/product name for this repo, and the Maven artifact is `black-box`. The Java
+package (`dev.nathan.sbaagentic`), the `SBA_*` settings and the default database file keep the older
+`sba-agentic` name.
 
 Black Box is a local-first, writable/queryable memory bus for coding agents. Agents commit
 structured intent through decisions, handoffs, and observations, then recall that context later
