@@ -313,6 +313,25 @@ class PostgresBackendContractTest {
     }
 
     @Test
+    void aQuestionFindsItsDecisionByWordsOnPostgres() {
+        String scope = "/postgres-words/" + UUID.randomUUID();
+        String target = post(
+                        "/api/decisions", continuityDecision(scope, "Use access tokens with refresh rotation", null))
+                .path("eventId")
+                .asText();
+        post("/api/decisions", continuityDecision(scope, "Page the event feed by cursor", null));
+        post("/api/decisions", continuityDecision(scope + "-neighbor", "Rotate access tokens weekly", null));
+
+        var found = get("/api/recall?project=" + scope + "&query=why did we choose token rotation");
+        var junk = get("/api/recall?project=" + scope + "&query=how to tune a mandolin");
+
+        assertThat(found.path("mode").asText()).isEqualTo("lexical");
+        assertThat(found.path("items")).hasSize(1);
+        assertThat(found.path("items").get(0).path("eventId").asText()).isEqualTo(target);
+        assertThat(junk.path("items")).isEmpty();
+    }
+
+    @Test
     void projectRecallAndDecisionReplacementPreserveEvidenceOnPostgres() {
         String scope = "/postgres-continuity/" + UUID.randomUUID();
         String alias = scope + "-worktree";
