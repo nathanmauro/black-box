@@ -544,14 +544,12 @@ backups retain the content they held before this protection.
 
 ## Recall scope and limits
 
-Core lexical recall needs no model. It matches the whole query as one exact phrase, ignoring case,
-so a natural question often returns nothing; send a short phrase from the record, or no query for the
-project's latest intent. Semantic recall covers Decisions, Handoffs,
+Core lexical recall needs no model. Send no query for the project's latest intent. Semantic recall covers Decisions, Handoffs,
 Observations, Ideas, and Evidence only. Projections can be recalled lexically; session-summary vectors are stored
 for future retrieval but summaries are not returned by recall. The full event corpus is not
 semantically indexed. An unavailable embedder or vector store leaves lexical results available.
 
-Lexical recall looks for the whole query as one phrase, newest first. When no semantic result set is
+Lexical recall looks for the whole query as one phrase, ignoring case, newest first. When no semantic result set is
 available (`mode: "lexical"`), notes that share the query's words follow those phrase hits:
 
 - Question words ("why did we choose") are ignored and plain inflections are folded, so `sessions`
@@ -563,8 +561,18 @@ available (`mode: "lexical"`), notes that share the query's words follow those p
   literally. A query that is only an id, path or symbol is never split into words.
 - Items matched this way keep `score: null`, as every lexical item does.
 
-Hybrid recall does not use word matching, so a question can return nothing with a model running and
-something without one.
+**Reading a word-matched result.** It shares words with the question; it may not answer it. In the
+[measured run](recall-benchmark.md#word-matching), 25 of 60 questions had the right decision in the
+first ten results, 24 got results without it, and 11 got nothing. The reply does not mark which
+items matched as a phrase and which by words. So when `mode` is `lexical`:
+
+- Read an item and confirm its subject before treating it as the project's decision.
+- Do not take a miss, or a list without the decision, as proof that none was made. Retry with other
+  words, or with no query and a longer `withinHours`.
+
+Hybrid recall (`mode: "hybrid"`) does not use word matching. It returns exact-phrase hits and
+meaning matches above the relevance floor, so a question can return nothing with a model running
+and something without one.
 
 Recall's `scope` value can be a repo path, bare repo name, event id, or topic, and how it is read
 depends on its shape:

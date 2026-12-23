@@ -7,8 +7,8 @@ All notable changes to this project will be documented in this file.
 - Recall with no embedding model running now answers questions, not only exact phrases. Notes that
   share the question's words follow the exact-phrase hits, so "why did we choose token rotation"
   finds the decision that says "refresh-token rotation". Ids, paths and symbols still match only
-  literally, and hybrid recall is unchanged. Some questions about things never recorded now return
-  a loosely related note where they returned nothing; see
+  literally, and hybrid recall is unchanged. With no model, recall can now return a loosely
+  related note where it returned nothing, so check a result's subject before acting on it; see
   [Recall benchmark](docs/recall-benchmark.md#word-matching) for the measured trade. The
   `recallContext` tool description says which kind of matching applies.
 

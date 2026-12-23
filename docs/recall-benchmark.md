@@ -105,12 +105,16 @@ The questions quote private notes, so they are not in this repository.
 | Target in the top 3                                      |           0 |         24 |
 | Target in the top 10                                     |           0 |         25 |
 | Answered, but without the target                         |           0 |         24 |
+| Nothing returned                                         |          60 |         11 |
 | Off-topic lookups that returned something (40 x 5 projects) |     0 / 200 |   21 / 200 |
 | Median time in one project (357 queries)                 |       22 ms |     112 ms |
 | 95th percentile                                          |       28 ms |     374 ms |
 
 So a question with no model finds its decision under half the time, and an answer is not proof that
-the decision is in it. Two rules carry most of the precision. A note needs two matching words, and
+the decision is in it. [Recall scope and limits](agent-integration.md#recall-scope-and-limits) says
+how to read one. With a model running nothing here applies: hybrid recall does not match by words.
+
+Two rules carry most of the precision. A note needs two matching words, and
 a word no note contains keeps the highest weight: ignoring such words instead raised off-topic
 answers from 7 to 41 of 75 on the tuning set.
 
