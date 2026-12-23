@@ -17,8 +17,8 @@ different one, calls `recallContext` and gets those records back. It runs on you
 SQLite by default, and capture and recall work without a model or an external search service.
 
 Without an embedding model, a recall query has to appear in the record as one exact phrase, ignoring
-case. I saved one decision on the v0.6.0 JAR, "Use JWT access tokens with refresh-token rotation".
-`token rotation` found it. `rotation token` and `why did we choose token rotation` found nothing.
+case. A test on the v0.6.0 JAR saved one decision, "Use JWT access tokens with refresh-token
+rotation". `token rotation` found it. `rotation token` and `why did we choose token rotation` found nothing.
 With Ollama and `nomic-embed-text` running, both of those found it, but
 `What did we decide about sessions?` still didn't. A recall with no query returns the project's
 latest decisions and handoffs. Recall looks back seven days unless the call sets `withinHours`.
