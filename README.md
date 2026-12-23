@@ -76,13 +76,12 @@ the recalled decision.
 For a persistent installation, downloads, Windows guidance, and service setup, follow the
 [installation guide](docs/installation.md).
 
-**Source vs. tagged release:** this README describes `main` (`0.6.0`, [release notes](docs/releases/v0.6.0.md)).
-The newest published JAR is [v0.6.0](https://github.com/nathanmauro/black-box/releases/tag/v0.6.0).
-The [v0.2.0](https://github.com/nathanmauro/black-box/releases/tag/v0.2.0) JAR predates the
-decision-ledger narrowing and still includes the retired task board; see its
-[release boundaries](docs/releases/v0.2.0.md) and [board retirement notes](docs/board-retirement.md)
-before upgrading an existing installation.
-Current source builds serve the [coordination Board](docs/project-continuity.md#board) at `/board`.
+This README describes `main`. The newest published JAR is
+[v0.6.0](https://github.com/nathanmauro/black-box/releases/tag/v0.6.0)
+([release notes](docs/releases/v0.6.0.md)). The v0.2.0 JAR still has a task board that was later
+removed, so read the [retirement notes](docs/board-retirement.md) before upgrading from it. Today's
+[Board](docs/project-continuity.md#board) at `/board` is a different page, for reviewing broadcasts and
+recent decisions.
 
 ## Connect your agents
 
