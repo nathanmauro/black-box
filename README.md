@@ -28,6 +28,8 @@ read a miss as proof that nothing was decided. The
 With Ollama and `nomic-embed-text` running, recall uses the exact phrase and meaning, not shared
 words, and drops weak matches. So a question can return nothing with a model running and something
 without one. With one decision saved, `What did we decide about sessions?` did exactly that.
+On 120 questions with that model running, the right decision was in the first ten results for 105,
+but 93 of 300 off-topic lookups [also returned something](docs/recall-benchmark.md#with-a-model-running).
 A recall with no query returns the project's latest decisions and handoffs. Recall looks back seven
 days unless the call sets `withinHours`.
 

@@ -883,8 +883,10 @@ and fuses them by reciprocal rank:
   Evidence) in the local vector store (sqlite-vec when configured, otherwise brute-force cosine).
   Questions are embedded with the memory embedding settings above, so they share the stored
   vectors' model and query prefix. Neighbours below recall's cosine floor
-  (`SBA_MEMORY_RECALL_RELEVANCE_FLOOR`, default `0.61`) are dropped, so an unrelated question gets
-  no vector citations.
+  (`SBA_MEMORY_RECALL_RELEVANCE_FLOOR`, default `0.61`) are dropped. The floor removes many weak
+  matches, but some off-topic ones still pass, so check that a citation is about the question. In a
+  [recall test](recall-benchmark.md#with-a-model-running) with the same floor and query prefix, 93 of
+  300 off-topic lookups returned something. Ask itself was not measured.
 
 On SQLite each lexical attempt runs under the 2 s read deadline. Questions made of very common
 terms can outrun it on a large ledger; Ask then ranks only the newest 100,000 events by bm25, so

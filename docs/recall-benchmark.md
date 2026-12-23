@@ -118,6 +118,28 @@ Two rules carry most of the precision. A note needs two matching words, and
 a word no note contains keeps the highest weight: ignoring such words instead raised off-topic
 answers from 7 to 41 of 75 on the tuning set.
 
+## With a model running
+
+A separate run on 2026-12-23 used hybrid recall with Ollama, `nomic-embed-text` and the default 0.61
+floor. It asked 120 questions, each inside its decision's project, and 60 off-topic questions in
+each of five projects.
+
+| Measure                                   |    Result |
+| ----------------------------------------- | --------: |
+| Target decision ranked first              |  71 / 120 |
+| Target in the top 10                      | 105 / 120 |
+| Answered, but without the target          |  13 / 120 |
+| Nothing returned                          |   2 / 120 |
+| Off-topic lookups that returned something |  93 / 300 |
+
+So a result is not proof that the subject was ever recorded: the floor lets some off-topic matches
+through, and they carry no mark.
+
+Limits: this is one private store, searched over a one-year window rather than the default seven
+days. Each question had one target, so another useful record counts as a miss. A model wrote the
+questions, which quote private notes and are not in this repository. They are not the questions
+used under [Word matching](#word-matching), so the two tables cannot be compared.
+
 ## Changing the gates
 
 The floors in `RecallQualityBenchmarkTest` sit just under the baseline. Raise one when a ranking
