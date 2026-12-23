@@ -216,16 +216,18 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
 
     @Tool(
             description =
-                    "Recall ranked intent within 600 o200k_base tokens, including event IDs and live broadcasts. Pass ids"
-                            + " from recall or search to fetch exact canonical text. Use detail=full for ranked structured"
-                            + " fields.")
+                    "Recall ranked intent within 600 o200k_base tokens, including event IDs and live broadcasts. Matches"
+                            + " the exact phrase, plus meaning when an embedding model is running or shared words when"
+                            + " none is, so name the subject. Pass ids from recall or search to fetch exact canonical"
+                            + " text. Use detail=full for ranked structured fields.")
     public Object recallContext(
             @ToolParam(
                             required = false,
                             description = "Legacy repo path, repo name, event id, or topic. Do not combine with"
                                     + " project/query. Matching ids, working directories, repo metadata, or"
                                     + " captured text anchor both lexical and semantic candidates; otherwise this"
-                                    + " is a semantic topic query. Leave blank for the most recent intent across"
+                                    + " is a topic query, matched by meaning, or by phrase and words when no"
+                                    + " model is running. Leave blank for the most recent intent across"
                                     + " all repos.")
                     String repoOrTopic,
             @ToolParam(
@@ -274,8 +276,9 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
             @ToolParam(
                             required = false,
                             description =
-                                    "Question or topic to recall. Only this text is embedded; blank returns recent"
-                                            + " intent within project.")
+                                    "Question or topic to recall. Only this text is embedded. With no model running it"
+                                            + " matches as a phrase, then by its words; an id, path or symbol"
+                                            + " matches only literally. Blank returns recent intent within project.")
                     String query,
             @ToolParam(
                             required = false,
