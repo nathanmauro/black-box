@@ -226,7 +226,8 @@ final class RecallResultClamp {
                 item.score(),
                 item.supersedesEventId(),
                 item.supersededByEventId(),
-                body);
+                body,
+                item.match());
     }
 
     private record TrimmedField(String value, int savedChars) {}

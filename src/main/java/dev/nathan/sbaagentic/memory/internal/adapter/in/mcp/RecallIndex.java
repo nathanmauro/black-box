@@ -132,7 +132,8 @@ record RecallIndex(
             String headline,
             Double score,
             String supersedesEventId,
-            String supersededByEventId) {
+            String supersededByEventId,
+            String match) {
         Hit withHeadline(int allowance) {
 
             return new Hit(
@@ -143,7 +144,8 @@ record RecallIndex(
                     McpTokenBudget.excerpt(headline, allowance),
                     score,
                     supersedesEventId,
-                    supersededByEventId);
+                    supersededByEventId,
+                    match);
         }
 
         static Hit from(RecalledItem item) {
@@ -156,7 +158,8 @@ record RecallIndex(
                     ContextIndexText.clip(item.headline(), 240),
                     item.score(),
                     item.supersedesEventId(),
-                    item.supersededByEventId());
+                    item.supersededByEventId(),
+                    item.match());
         }
     }
 }

@@ -218,8 +218,9 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
             description =
                     "Recall ranked intent within 600 o200k_base tokens, including event IDs and live broadcasts. Matches"
                             + " the exact phrase, plus meaning when an embedding model is running or shared words when"
-                            + " none is, so name the subject. Pass ids from recall or search to fetch exact canonical"
-                            + " text. Use detail=full for ranked structured fields.")
+                            + " none is, so name the subject. An item with match=words only shares words: check it is"
+                            + " about your question before relying on it. Pass ids from recall or search to fetch"
+                            + " exact canonical text. Use detail=full for ranked structured fields.")
     public Object recallContext(
             @ToolParam(
                             required = false,

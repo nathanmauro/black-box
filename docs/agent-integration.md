@@ -559,14 +559,16 @@ available (`mode: "lexical"`), notes that share the query's words follow those p
   about something never recorded therefore usually returns nothing.
 - An identifier inside a question, such as `ContextService`, `v2.3` or `src/a.ts`, must appear
   literally. A query that is only an id, path or symbol is never split into words.
-- Items matched this way keep `score: null`, as every lexical item does.
+- Items matched this way have no score, as is true of every lexical item.
 
 **Reading a word-matched result.** It shares words with the question; it may not answer it. In the
 [measured run](recall-benchmark.md#word-matching), 25 of 60 questions had the right decision in the
-first ten results, 24 got results without it, and 11 got nothing. The reply does not mark which
-items matched as a phrase and which by words. So when `mode` is `lexical`:
+first ten results, 24 got results without it, and 11 got nothing. An item that only shares words
+carries `match: "words"`, in the index and in full detail. Exact-phrase, semantic and recent items
+have no `match` field.
 
-- Read an item and confirm its subject before treating it as the project's decision.
+- Read an item marked `match: "words"` and confirm its subject before treating it as the project's
+  decision.
 - Do not take a miss, or a list without the decision, as proof that none was made. Retry with other
   words, or with no query and a longer `withinHours`.
 

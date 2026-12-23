@@ -33,6 +33,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -294,6 +295,7 @@ public class ContextService implements MemoryRecallOperations {
                 explicit,
                 includeSuperseded,
                 ranked);
+        Set<String> literalIds = lexicalHits.stream().map(MemoryHit::id).collect(Collectors.toSet());
         if (!semantic.available()) {
             lexicalHits = withWordMatches(
                     lexicalHits,
@@ -335,7 +337,10 @@ public class ContextService implements MemoryRecallOperations {
                 returnedHits.stream().map(MemoryHit::id).toList());
         List<RecalledItem> items = returnedHits.stream()
                 .map(hit -> toRecalledItem(
-                        eventsById.get(hit.id()), cosineByEventId.get(hit.id()), relations.get(hit.id())))
+                        eventsById.get(hit.id()),
+                        cosineByEventId.get(hit.id()),
+                        relations.get(hit.id()),
+                        semantic.available() || literalIds.contains(hit.id()) ? null : RecalledItem.MATCHED_BY_WORDS))
                 .filter(Objects::nonNull)
                 .toList();
 
@@ -667,7 +672,7 @@ public class ContextService implements MemoryRecallOperations {
     }
 
     private static RecalledItem toRecalledItem(
-            AgentEvent event, Double score, MemoryEventReader.DecisionRelation relation) {
+            AgentEvent event, Double score, MemoryEventReader.DecisionRelation relation, String match) {
         if (event == null) {
             return null;
         }
@@ -722,7 +727,8 @@ public class ContextService implements MemoryRecallOperations {
                 relation == null ? null : relation.supersededByEventId(),
                 KIND_OBSERVATION.equals(kind) || KIND_PROJECTION.equals(kind) || KIND_EVIDENCE.equals(kind)
                         ? event.text()
-                        : null);
+                        : null,
+                match);
     }
 
     private static MemoryHit toMemoryHit(AgentEvent event, double score) {

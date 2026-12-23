@@ -49,7 +49,58 @@ public record RecalledItem(
          * retains its canonical text and metadata. Absent for other kinds and legacy DTO callers.
          */
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        String body) {
+        String body,
+
+        /**
+         * {@link #MATCHED_BY_WORDS} when only shared words brought this item back, so it may be about
+         * something else. Absent for exact-phrase, semantic and recent items.
+         */
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        String match) {
+
+    public static final String MATCHED_BY_WORDS = "words";
+
+    public RecalledItem(
+            String eventId,
+            String sessionId,
+            String kind,
+            String source,
+            String clientSessionId,
+            String repo,
+            Instant observedAt,
+            String headline,
+            String rationale,
+            List<String> alternatives,
+            Double confidence,
+            List<String> openLoops,
+            String nextAction,
+            String toAgent,
+            Double score,
+            String supersedesEventId,
+            String supersededByEventId,
+            String body) {
+        this(
+                eventId,
+                sessionId,
+                kind,
+                source,
+                clientSessionId,
+                repo,
+                observedAt,
+                headline,
+                rationale,
+                alternatives,
+                confidence,
+                openLoops,
+                nextAction,
+                toAgent,
+                score,
+                supersedesEventId,
+                supersededByEventId,
+                body,
+                null);
+    }
+
     public RecalledItem(
             String eventId,
             String sessionId,

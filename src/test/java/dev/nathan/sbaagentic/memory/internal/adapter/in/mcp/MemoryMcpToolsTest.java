@@ -196,6 +196,43 @@ class MemoryMcpToolsTest {
                         new RecallResult("sba-agentic", 168, List.of("decision"), items.size(), items, "hybrid")));
     }
 
+    @Test
+    void aWordMatchIsMarkedInTheIndexAndInClippedFullDetailAndAnExactHitIsNot() throws Exception {
+        RecalledItem exact = item("event-1", "Exact", "short");
+        RecalledItem loose = new RecalledItem(
+                "event-2",
+                "session-2",
+                "decision",
+                "codex",
+                "client-2",
+                "/repo",
+                Instant.parse("2026-08-28T12:00:00Z"),
+                "Loose",
+                "long rationale ".repeat(200),
+                List.of(),
+                null,
+                List.of(),
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                RecalledItem.MATCHED_BY_WORDS);
+        when(memoryRecall.recall(eq("topic"), eq(0), isNull(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(new RecallResult("topic", 168, List.of("decision"), 2, List.of(exact, loose), "lexical"));
+
+        for (String request : List.of("{\"repoOrTopic\":\"topic\"}", "{\"repoOrTopic\":\"topic\",\"maxChars\":900}")) {
+            var items = objectMapper
+                    .readTree(callback("recallContext").call(request))
+                    .path("items");
+
+            assertThat(items).hasSize(2);
+            assertThat(items.get(0).has("match")).isFalse();
+            assertThat(items.get(1).path("match").asText()).isEqualTo("words");
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"observation", "projection", "evidence"})
     void capturedBodyUsesTheBudgetAndReportsExactlyWhatWasRemoved(String kind) throws Exception {

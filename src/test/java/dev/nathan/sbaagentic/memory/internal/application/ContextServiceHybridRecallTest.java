@@ -135,8 +135,7 @@ class ContextServiceHybridRecallTest {
                 0.7,
                 List.of()));
 
-        RecallResult hybrid =
-                recallOperations.recall("why did we rotate the refresh tokens", 168, List.of("decision"));
+        RecallResult hybrid = recallOperations.recall("why did we rotate the refresh tokens", 168, List.of("decision"));
         embedder.available(false);
         RecallResult lexical =
                 recallOperations.recall("why did we rotate the refresh tokens", 168, List.of("decision"));

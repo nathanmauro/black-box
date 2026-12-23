@@ -8,9 +8,10 @@ All notable changes to this project will be documented in this file.
   share the question's words follow the exact-phrase hits, so "why did we choose token rotation"
   finds the decision that says "refresh-token rotation". Ids, paths and symbols still match only
   literally, and hybrid recall is unchanged. With no model, recall can now return a loosely
-  related note where it returned nothing, so check a result's subject before acting on it; see
+  related note where it returned nothing, so an item that only
+  shares words is marked `match: "words"`, and its subject needs checking before you act on it; see
   [Recall benchmark](docs/recall-benchmark.md#word-matching) for the measured trade. The
-  `recallContext` tool description says which kind of matching applies.
+  `recallContext` tool description says which kind of matching applies and what the mark means.
 - The durable capture hook no longer drops an event because one of its object keys is longer than 256
   characters. Claude Code's question tool keys each answer by the full question text, so a long
   question lost the whole capture with an `invalid_capture` line. The key is now clipped, with a short

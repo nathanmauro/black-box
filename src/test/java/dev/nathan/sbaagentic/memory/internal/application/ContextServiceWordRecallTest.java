@@ -78,6 +78,7 @@ class ContextServiceWordRecallTest {
         assertThat(ids(result)).containsExactly("tokens");
         assertThat(result.mode()).isEqualTo("lexical");
         assertThat(result.items().getFirst().score()).isNull();
+        assertThat(result.items().getFirst().match()).isEqualTo("words");
     }
 
     @ParameterizedTest
@@ -100,7 +101,13 @@ class ContextServiceWordRecallTest {
         decision("phrase", REPO, "In passing: the token rotation job is slow.");
         decision("dense", REPO, "Rotation of every token: token, rotation, token, rotation.");
 
-        assertThat(ids(recall("token rotation"))).startsWith("phrase").contains("dense", "tokens");
+        RecallResult result = recall("token rotation");
+
+        assertThat(ids(result)).startsWith("phrase").contains("dense", "tokens");
+        // "refresh-token rotation" holds the phrase too, so only the dense note matched by its words.
+        assertThat(result.items().stream().filter(item -> "words".equals(item.match())))
+                .extracting(item -> labels.get(item.eventId()))
+                .containsExactly("dense");
     }
 
     @ParameterizedTest
@@ -139,6 +146,7 @@ class ContextServiceWordRecallTest {
         RecallResult path = recallOperations.recall("/tmp/word/token rotation", 168, List.of("decision"));
 
         assertThat(ids(topic)).containsExactly("tokens");
+        assertThat(topic.items().getFirst().match()).isEqualTo("words");
         assertThat(ids(path)).isEmpty();
     }
 

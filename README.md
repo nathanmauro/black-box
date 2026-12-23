@@ -20,8 +20,9 @@ Without an embedding model, recall lists records that contain your query as an e
 records that share its words. So `why did we choose token rotation` finds a decision that says
 "refresh-token rotation". **It can also return a loosely related record.** On 60 questions kept
 aside for one final run against a private store, the right decision was in the first ten results
-for 25. Another 24 got results without it, and 11 got nothing. Check that a result is about your
-question before acting on it, and don't read a miss as proof that nothing was decided. The
+for 25. Another 24 got results without it, and 11 got nothing. Anything found only by shared words
+is marked `match: "words"`. Check that it is about your question before acting on it, and don't
+read a miss as proof that nothing was decided. The
 [measurements](docs/recall-benchmark.md#word-matching) include off-topic questions.
 
 With Ollama and `nomic-embed-text` running, recall uses the exact phrase and meaning, not shared

@@ -78,7 +78,11 @@ class McpTokenBudgetTest {
                     List.of(),
                     null,
                     null,
-                    null));
+                    null,
+                    null,
+                    null,
+                    null,
+                    i == 1 ? null : RecalledItem.MATCHED_BY_WORDS));
             found.put(id, new EventTextExcerpt(id, "session-" + i, "fixture", "Decision", NOW.toString(), DENSE));
         }
         when(recall.recall(eq("fixture"), eq(0), isNull(), eq(5)))
@@ -101,6 +105,7 @@ class McpTokenBudgetTest {
                 var item = result.path("items").get(i);
                 assertThat(item.path("eventId").asText()).isEqualTo(ids.get(i));
                 assertThat(item.path("sessionId").asText()).isEqualTo("session-" + (i + 1));
+                assertThat(item.has("match")).isEqualTo(!fetch && i > 0);
                 String excerpt = item.path(fetch ? "text" : "headline").asText();
                 assertThat(excerpt).isNotEmpty().endsWith("…");
                 assertThat(DENSE).startsWith(excerpt.substring(0, excerpt.length() - 1));
