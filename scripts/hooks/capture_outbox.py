@@ -3,6 +3,7 @@
 import argparse
 import datetime
 import fcntl
+import hashlib
 import http.client
 import ipaddress
 import json
@@ -26,6 +27,7 @@ MAX_QUEUE_ROWS = 10000
 MAX_SCAN_CHARS = 50000
 MAX_NODES = 20000
 MAX_DEPTH = 32
+MAX_KEY_CHARS = 256
 MAX_ACK_BYTES = 4096
 DB_NAME = "outbox.sqlite3"
 LOCK_NAME = "sender.lock"
@@ -136,6 +138,17 @@ def redact_text(value):
     return "".join(pieces) + (CLIPPED if clipped else "")
 
 
+def bounded_key(value):
+    """Clip a long object key instead of losing the capture; a digest keeps clipped keys distinct.
+
+    Takes redacted text, so neither the kept prefix nor the digest comes from a recognized secret.
+    """
+    if len(value) <= MAX_KEY_CHARS:
+        return value
+    mark = CLIPPED + hashlib.sha256(value.encode("utf-8", "surrogatepass")).hexdigest()[:12]
+    return value[:MAX_KEY_CHARS - len(mark)] + mark
+
+
 def identity(value, optional=False):
     if optional and value is None:
         return None
@@ -175,12 +188,12 @@ def sanitize_event(event):
         if isinstance(value, dict):
             result = {}
             for key, item in value.items():
-                if not isinstance(key, str) or len(key) > 256:
+                if not isinstance(key, str):
                     raise OutboxError("invalid_capture")
                 kind = key_kind(key)
                 if kind == "rawhook":
                     continue
-                safe_key = redact_text(key)
+                safe_key = bounded_key(redact_text(key))
                 if secret_key(key):
                     result[safe_key] = REDACTED
                 elif kind in IDENTITY_KEYS:

@@ -11,6 +11,10 @@ All notable changes to this project will be documented in this file.
   related note where it returned nothing, so check a result's subject before acting on it; see
   [Recall benchmark](docs/recall-benchmark.md#word-matching) for the measured trade. The
   `recallContext` tool description says which kind of matching applies.
+- The durable capture hook no longer drops an event because one of its object keys is longer than 256
+  characters. Claude Code's question tool keys each answer by the full question text, so a long
+  question lost the whole capture with an `invalid_capture` line. The key is now clipped, with a short
+  digest that keeps two long keys apart.
 
 ## [0.6.0] - 2026-12-14
 

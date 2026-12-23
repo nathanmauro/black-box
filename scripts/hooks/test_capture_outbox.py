@@ -407,6 +407,30 @@ class OutboxTest(unittest.TestCase):
         self.assertNotIn("True", kinds)
         self.assertEqual(len(self.rows()), 1)
 
+    def test_long_object_keys_are_clipped_and_the_capture_is_kept(self):
+        # A question tool keys its answers by the whole question text, which is often past 256
+        # characters. Rejecting that key used to drop the entire capture.
+        shared = "Which one should run first? " + "context " * 60
+        answers = {shared + "A": "yes", shared + "B": "no", "short": "kept"}
+        stored = json.loads(outbox.sanitize_event({**event(), "toolOutput": {"answers": answers}}))
+        kept = stored["toolOutput"]["answers"]
+        self.assertEqual(sorted(kept.values()), ["kept", "no", "yes"])
+        self.assertEqual(kept["short"], "kept")
+        for key in kept:
+            self.assertLessEqual(len(key), 256)
+        long_keys = [key for key in kept if key != "short"]
+        self.assertTrue(all(key.startswith("Which one should run first?") for key in long_keys))
+
+    def test_a_long_object_key_is_still_checked_for_secrets_before_it_is_clipped(self):
+        provider = "sk-" + "x" * 24
+        output = {
+            "q " * 200 + "password": "synthetic-value",
+            "q " * 118 + provider + " tail" * 40: "plain",
+        }
+        stored = outbox.sanitize_event({**event(), "toolOutput": output}).decode("utf-8")
+        self.assertNotIn("synthetic-value", stored)
+        self.assertNotIn("sk-x", stored)
+
     def test_secret_json_member_names_are_sanitized_in_every_branch(self):
         secret = "sk-proj-" + "syntheticcredential" * 3
         payload = event()

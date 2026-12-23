@@ -192,7 +192,9 @@ Previously queued captures retain their original bytes and capture IDs for idemp
 updating the hook does not resanitize or scrub existing rows.
 
 This is lossy, best-effort sanitization. Strings are scanned up to 50,000 characters, the remaining
-tail is dropped, and truncation is marked. Deep or excessively complex structures are rejected.
+tail is dropped, and truncation is marked. An object key over 256 characters is redacted, then clipped
+to a prefix, the same marker and a short digest that keeps two clipped keys apart. Deep or excessively
+complex structures are rejected.
 Unknown secrets may remain, benign text may be redacted, and redacted JSON key collisions can lose
 fields. Custom server redaction rules are not available to this local sanitizer and cannot protect
 the local queue before delivery. Neither are the server's displayed-configuration rules
