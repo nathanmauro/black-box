@@ -551,6 +551,21 @@ Observations, Ideas, and Evidence only. Projections can be recalled lexically; s
 for future retrieval but summaries are not returned by recall. The full event corpus is not
 semantically indexed. An unavailable embedder or vector store leaves lexical results available.
 
+Lexical recall looks for the whole query as one phrase, newest first. When no semantic result set is
+available (`mode: "lexical"`), notes that share the query's words follow those phrase hits:
+
+- Question words ("why did we choose") are ignored and plain inflections are folded, so `sessions`
+  finds "session" and `rotated` finds "rotation". Synonyms are not: that needs a model.
+- A note must hold at least two of the remaining words (one if there is only one) and 40% of their
+  weight, where a rarer word weighs more and a word no note contains weighs the most. A question
+  about something never recorded therefore usually returns nothing.
+- An identifier inside a question, such as `ContextService`, `v2.3` or `src/a.ts`, must appear
+  literally. A query that is only an id, path or symbol is never split into words.
+- Items matched this way keep `score: null`, as every lexical item does.
+
+Hybrid recall does not use word matching, so a question can return nothing with a model running and
+something without one.
+
 Recall's `scope` value can be a repo path, bare repo name, event id, or topic, and how it is read
 depends on its shape:
 

@@ -124,6 +124,29 @@ class ContextServiceHybridRecallTest {
     }
 
     @Test
+    void sharedWordsNeverBypassTheRelevanceFloorWhileAModelIsRunning() {
+        IngestResponse captured = captureIndexedDecision(new CaptureDecisionRequest(
+                "codex",
+                "hybrid-shared-words",
+                REPO,
+                "Rotate refresh tokens after every exact-token check",
+                "A stolen token then works once at most.",
+                List.of(),
+                0.7,
+                List.of()));
+
+        RecallResult hybrid =
+                recallOperations.recall("why did we rotate the refresh tokens", 168, List.of("decision"));
+        embedder.available(false);
+        RecallResult lexical =
+                recallOperations.recall("why did we rotate the refresh tokens", 168, List.of("decision"));
+
+        assertThat(hybrid.mode()).isEqualTo("hybrid");
+        assertThat(eventIds(hybrid)).isEmpty();
+        assertThat(eventIds(lexical)).containsExactly(captured.eventId());
+    }
+
+    @Test
     void fusionOrderIsUnchangedByAttachedCosineScores() {
         Instant now = Instant.now();
         AgentEvent lowCosineLexicalFirst =

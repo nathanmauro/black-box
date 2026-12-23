@@ -23,4 +23,9 @@ public interface RankedRecallReader {
             Instant since,
             List<String> scopes,
             boolean includeSuperseded);
+
+    /** Every eligible note's text, newest first, for matching a question by its words. */
+    List<RecallText> recallTexts(List<String> kinds, Instant since, List<String> scopes, boolean includeSuperseded);
+
+    record RecallText(String id, String text) {}
 }

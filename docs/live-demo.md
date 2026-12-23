@@ -51,8 +51,9 @@ between runs, and Act 4 shortens long failure lines to 120 characters.
 ## What it does not show
 
 - Agents A and B are scripted MCP clients with fixed payloads. Only Act 2b launches a model.
-- Without `--semantic`, recall is a substring match, so a natural question can return nothing. A
-  real agent hit this during testing, which is why the Act 2b prompt names a keyword in that mode.
+- Without `--semantic`, recall matches the exact phrase and then shared words, so a question that
+  words the subject differently can still return nothing. That is why the Act 2b prompt names a
+  keyword in that mode.
 - `maxChars` covers text fields plus 200 characters per item, not JSON framing. A packet can have
   more JSON bytes than its budget. When the budget runs out, later items are dropped, and a budget
   too small for the first item returns no items with `truncated: true`.

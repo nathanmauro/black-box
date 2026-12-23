@@ -624,6 +624,21 @@ public class MemorySqlQueryAdapter
     }
 
     @Override
+    public List<RecallText> recallTexts(
+            List<String> kinds, Instant since, List<String> scopes, boolean includeSuperseded) {
+        return lexicalRecall(
+                kinds,
+                null,
+                since,
+                Integer.MAX_VALUE,
+                scopes,
+                true,
+                includeSuperseded,
+                "e.id, e.text",
+                (rs, row) -> new RecallText(rs.getString(1), rs.getString(2)));
+    }
+
+    @Override
     public List<AgentEvent> recallPageEvents(
             List<String> ids,
             int limit,

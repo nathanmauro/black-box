@@ -26,10 +26,12 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Predicate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -292,6 +294,18 @@ public class ContextService implements MemoryRecallOperations {
                 explicit,
                 includeSuperseded,
                 ranked);
+        if (!semantic.available()) {
+            lexicalHits = withWordMatches(
+                    lexicalHits,
+                    trimmedScope,
+                    eventTypes,
+                    since,
+                    eventsById,
+                    sample,
+                    projectScopes,
+                    explicit,
+                    includeSuperseded);
+        }
         List<MemoryHit> rankedHits = semantic.available()
                 ? ReciprocalRankFusion.fuse(lexicalHits, semantic.hits(), RECALL_LIMIT)
                 : ReciprocalRankFusion.fuse(lexicalHits, List.of(), RECALL_LIMIT);
@@ -326,6 +340,62 @@ public class ContextService implements MemoryRecallOperations {
                 .toList();
 
         return new RecallResult(trimmedScope, hours, resolvedKinds, items.size(), items, mode);
+    }
+
+    /**
+     * Without a model a question almost never appears in a note verbatim, so notes that share its
+     * words follow the literal hits. Hybrid recall skips this: there the relevance floor decides
+     * what counts as an answer, and a word match has no cosine to be judged by.
+     */
+    private List<MemoryHit> withWordMatches(
+            List<MemoryHit> literalHits,
+            String query,
+            List<String> eventTypes,
+            Instant since,
+            Map<String, AgentEvent> eventsById,
+            Sample sample,
+            List<String> projectScopes,
+            boolean explicit,
+            boolean includeSuperseded) {
+        // A legacy scope of one word is usually a repo name, which is a location rather than a topic.
+        boolean location = !explicit && (query == null || pathOrIdScope(query) || !query.contains(" "));
+        if (location || !(repository instanceof RankedRecallReader reader)) {
+            return literalHits;
+        }
+        WordRecall words = WordRecall.of(query);
+        if (words.isEmpty() || literalHits.size() >= RECALL_LIMIT) {
+            return literalHits;
+        }
+
+        long started = System.nanoTime();
+        try {
+            Set<String> eligible =
+                    new HashSet<>(reader.eligibleRecallIds(eventTypes, since, projectScopes, includeSuperseded));
+            if (eligible.isEmpty()) {
+                return literalHits;
+            }
+            // How rare a word is comes from the project's whole history, not the requested window.
+            List<String> allTypes = List.copyOf(EVENT_TYPE_BY_KIND.values());
+            List<RankedRecallReader.RecallText> background =
+                    reader.recallTexts(allTypes, Instant.EPOCH, projectScopes, true);
+            if (projectScopes != null && background.size() < WordRecall.MIN_BACKGROUND) {
+                background = reader.recallTexts(allTypes, Instant.EPOCH, null, true);
+            }
+
+            List<String> wordIds = words.rank(background, eligible, RECALL_LIMIT);
+            if (!explicit) {
+                reader.recallPageEvents(wordIds, RECALL_LIMIT, eventTypes, since, projectScopes, includeSuperseded)
+                        .forEach(event -> eventsById.putIfAbsent(event.id(), event));
+            }
+            Set<String> ids = new LinkedHashSet<>();
+            literalHits.forEach(hit -> ids.add(hit.id()));
+            ids.addAll(wordIds);
+            sample.lexicalCandidates = Math.min(RECALL_LIMIT, ids.size());
+
+            return ids.stream().limit(RECALL_LIMIT).map(id -> rankHit(id, 0.0)).toList();
+        } finally {
+            sample.lexicalNanos += System.nanoTime() - started;
+        }
     }
 
     private SemanticRecall semanticRecall(

@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Recall with no embedding model running now answers questions, not only exact phrases. Notes that
+  share the question's words follow the exact-phrase hits, so "why did we choose token rotation"
+  finds the decision that says "refresh-token rotation". Ids, paths and symbols still match only
+  literally, and hybrid recall is unchanged. Some questions about things never recorded now return
+  a loosely related note where they returned nothing; see
+  [Recall benchmark](docs/recall-benchmark.md#word-matching) for the measured trade. The
+  `recallContext` tool description says which kind of matching applies.
+
 ## [0.6.0] - 2026-12-14
 
 - Elasticsearch is gone. Black Box no longer ships an Elasticsearch client, writes events to an
