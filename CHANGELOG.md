@@ -15,6 +15,8 @@ All notable changes to this project will be documented in this file.
   characters. Claude Code's question tool keys each answer by the full question text, so a long
   question lost the whole capture with an `invalid_capture` line. The key is now clipped, with a short
   digest that keeps two long keys apart.
+- The same hook no longer drops a tool result that carries an inline image. The image block's `source`
+  object was checked as if it were the event's own source name; it is now redacted like other content.
 
 ## [0.6.0] - 2026-12-14
 

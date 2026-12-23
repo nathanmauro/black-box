@@ -407,6 +407,20 @@ class OutboxTest(unittest.TestCase):
         self.assertNotIn("True", kinds)
         self.assertEqual(len(self.rows()), 1)
 
+    def test_an_object_under_an_identity_name_is_content_and_the_capture_is_kept(self):
+        # An image block is {"type": "image", "source": {...}}: that "source" is not an identity.
+        image = {"type": "base64", "data": "aGk=", "note": "password=synthetic-value"}
+        output = [{"type": "image", "source": image}]
+        stored = json.loads(outbox.sanitize_event({**event(), "toolOutput": output}))
+        source = stored["toolOutput"][0]["source"]
+        self.assertEqual(source["data"], "aGk=")
+        self.assertNotIn("synthetic-value", source["note"])
+
+        with self.assertRaisesRegex(outbox.OutboxError, "unsafe_identity"):
+            outbox.sanitize_event({**event(), "toolOutput": {"source": "password=synthetic-value"}})
+        with self.assertRaisesRegex(outbox.OutboxError, "invalid_capture"):
+            outbox.sanitize_event({**event(), "source": {"type": "base64"}})
+
     def test_long_object_keys_are_clipped_and_the_capture_is_kept(self):
         # A question tool keys its answers by the whole question text, which is often past 256
         # characters. Rejecting that key used to drop the entire capture.

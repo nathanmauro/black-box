@@ -184,7 +184,8 @@ covers supported provider-token patterns, bearer tokens, complete and unterminat
 blocks, secret assignments, and explicit secret JSON keys recursively, including secret-bearing
 member names. Recognized suspicious identity or path fields are rejected instead of silently
 changing session identity or routing, except for the optional top-level transcript locator omitted
-as described above.
+as described above. An object or list nested under an identity name, like the `source` of an image
+block, is not an identity: it is kept and redacted like other content.
 
 Credential assignments containing `[REDACTED]` markers are still scanned through any attached
 suffix, including repeated markers; markers cannot exempt the rest of a value. This applies before new queue writes.

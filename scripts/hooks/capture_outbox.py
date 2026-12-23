@@ -196,7 +196,7 @@ def sanitize_event(event):
                 safe_key = bounded_key(redact_text(key))
                 if secret_key(key):
                     result[safe_key] = REDACTED
-                elif kind in IDENTITY_KEYS:
+                elif kind in IDENTITY_KEYS and not isinstance(item, (dict, list)):
                     result[safe_key] = identity(item, optional=True)
                 else:
                     result[safe_key] = walk(item, depth + 1)
