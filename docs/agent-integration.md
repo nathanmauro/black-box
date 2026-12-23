@@ -544,7 +544,9 @@ backups retain the content they held before this protection.
 
 ## Recall scope and limits
 
-Core lexical recall needs no model. Semantic recall covers Decisions, Handoffs,
+Core lexical recall needs no model. It matches the whole query as one exact phrase, ignoring case,
+so a natural question often returns nothing; send a short phrase from the record, or no query for the
+project's latest intent. Semantic recall covers Decisions, Handoffs,
 Observations, Ideas, and Evidence only. Projections can be recalled lexically; session-summary vectors are stored
 for future retrieval but summaries are not returned by recall. The full event corpus is not
 semantically indexed. An unavailable embedder or vector store leaves lexical results available.
