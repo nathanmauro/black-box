@@ -97,6 +97,7 @@ the exact-phrase hits (`WordRecall`). Its one tuned number, the 40% weight share
 questions about real decisions, written by a model told to use everyday wording and not to copy a
 three-word run. It was then run once on 60 fresh questions and 40 fresh off-topic ones, through the
 packaged JAR with embeddings off, on a copy of a private store of about 5,000 structured notes.
+Every search covered one year, not the seven-day default.
 The questions quote private notes, so they are not in this repository.
 
 | Measure                                                  | Phrase only | With words |

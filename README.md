@@ -31,7 +31,7 @@ without one. With one decision saved, `What did we decide about sessions?` did e
 On 120 questions with that model running, the right decision was in the first ten results for 105,
 but 93 of 300 off-topic lookups [also returned something](docs/recall-benchmark.md#with-a-model-running).
 A recall with no query returns the project's latest decisions and handoffs. Recall looks back seven
-days unless the call sets `withinHours`.
+days unless the call sets `withinHours`. Both tests above searched one year.
 
 The one gain from recall I have measured is small. In a [pilot](docs/real-resumption-evaluation.md#local-pilot-2026-09-18)
 on 2026-09-18, a local 4B model answered four fixed questions about each of five past tasks, all
