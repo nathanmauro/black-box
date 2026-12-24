@@ -29,17 +29,18 @@ public record SqlInstant(String expression) {
     }
 
     public String cursorTuple(String idColumn) {
-
         return "(" + expression + ", " + idColumn + ")";
     }
 
     public String descending(String idColumn) {
-
         return expression + " DESC, " + idColumn + " DESC";
     }
 
-    public String indexColumns() {
+    public String ascending(String idColumn) {
+        return expression + ", " + idColumn;
+    }
 
+    public String indexColumns() {
         return "(" + expression + ") DESC, id DESC";
     }
 

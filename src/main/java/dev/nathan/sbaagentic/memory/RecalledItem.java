@@ -64,7 +64,15 @@ public record RecalledItem(
          * kinds.
          */
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        List<String> openLoopIds) {
+        List<String> openLoopIds,
+
+        /**
+         * For a Handoff, the ids of the handoffs it replaced, its session's earlier one included. Empty
+         * when it replaced none. Absent for other kinds, and for a handoff stored before this was
+         * recorded: there an id in the summary still counts as a replacement, so absent and empty differ.
+         */
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        List<String> replaces) {
 
     public static final String MATCHED_BY_WORDS = "words";
 
@@ -108,6 +116,7 @@ public record RecalledItem(
                 supersededByEventId,
                 body,
                 match,
+                null,
                 null);
     }
 

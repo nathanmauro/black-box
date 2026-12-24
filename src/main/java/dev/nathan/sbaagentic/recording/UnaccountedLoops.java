@@ -58,8 +58,8 @@ public record UnaccountedLoops(
      * @param since when it was first stated, ISO-8601
      * @param origin the handoff that first stated it
      * @param handoff the handoff that holds it now, or for a set-aside loop the one that set it
-     *     aside; name the first eight characters of a current handoff in a new handoff's
-     *     contextSummary to take that session's loops over
+     *     aside; list a current handoff in a new handoff's {@code takesOver} to take that session's
+     *     loops over
      * @param carried whether the current handoff carried it forward rather than stating it
      * @param id the loop's id, which closes it or brings it back from any session
      * @param state {@link #OPEN}, {@link #SET_ASIDE} or {@link #EXPIRED}

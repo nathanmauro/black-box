@@ -1,6 +1,7 @@
 package dev.nathan.sbaagentic.recording;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import java.util.List;
 
 /**
@@ -17,8 +18,12 @@ import java.util.List;
  * @param setAside earlier loops this handoff neither kept nor closed; they are off the handoff but
  *     still on record, and can be closed or brought back by id
  * @param unresolved every id or wording the request used that named nothing, and why
- * @param hint one line on what the caller should do next, when there is something to do
+ * @param hint what the caller should do next, when there is something to do
+ * @param notTakenOver current handoffs of other sessions that the summary names and {@code takesOver}
+ *     does not, whose open loops therefore stay where they are; absent when there are none
  */
+// The warning comes first, so a caller reads it before the long lists.
+@JsonPropertyOrder({"hint", "notTakenOver"})
 public record HandoffCaptureResponse(
         String eventId,
         String sessionId,
@@ -33,7 +38,8 @@ public record HandoffCaptureResponse(
         List<String> openLoopIds,
         List<SetAsideLoop> setAside,
         List<UnresolvedRef> unresolved,
-        @JsonInclude(JsonInclude.Include.NON_NULL) String hint) {
+        @JsonInclude(JsonInclude.Include.NON_NULL) String hint,
+        @JsonInclude(JsonInclude.Include.NON_EMPTY) List<NamedHandoff> notTakenOver) {
 
     /** The event identity alone, as every other capture reports it. */
     public IngestResponse ingest() {
@@ -63,9 +69,19 @@ public record HandoffCaptureResponse(
      * A reference that named nothing usable.
      *
      * @param ref the id or wording as the caller gave it
-     * @param where {@code openLoops} or {@code closedLoops}
+     * @param where {@code openLoops}, {@code closedLoops} or {@code takesOver}
      * @param reason for example {@code unknown-id}, {@code no-such-loop}, {@code already-closed},
-     *     {@code still-open}, {@code held-by <handoff>}, {@code superseded-by <id>}
+     *     {@code still-open}, {@code held-by <handoff>}, {@code superseded-by <id>}; for a handoff
+     *     {@code unknown-handoff}, {@code ambiguous}, {@code checkpoint}, {@code own-session},
+     *     {@code taken-over-already}, {@code replaced-by <handoff>} or {@code not-accounted}
      */
     public record UnresolvedRef(String ref, String where, String reason) {}
+
+    /**
+     * A handoff the summary names without taking it over.
+     *
+     * @param handoff its event id, as {@code takesOver} accepts it
+     * @param openLoops how many open loops stay on it
+     */
+    public record NamedHandoff(String handoff, int openLoops) {}
 }

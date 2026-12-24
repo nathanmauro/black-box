@@ -1221,13 +1221,24 @@ class PostgresBackendContractTest {
         assertThat(second.path("setAside").get(0).path("id").asText()).isEqualTo(fix);
         assertThat(loopCounts(loopRepo)).isEqualTo("{\"open\":1,\"setAside\":1,\"expired\":0}");
 
-        // Naming the handoff takes its loops over, and the set-aside one closes by id.
-        JsonNode third = postLoops(
-                "loops-" + UUID.randomUUID(),
-                loopRepo,
-                "Successor of handoff " + second.path("eventId").asText().substring(0, 8),
-                List.of(guide),
-                List.of(Map.of("id", fix, "outcome", "done")));
+        // Listing the handoff takes its loops over, and the set-aside one closes by id.
+        JsonNode third = post(
+                "/api/handoffs",
+                Map.of(
+                        "source",
+                        "codex",
+                        "clientSessionId",
+                        "loops-" + UUID.randomUUID(),
+                        "repo",
+                        loopRepo,
+                        "contextSummary",
+                        "Goes on",
+                        "openLoops",
+                        List.of(guide),
+                        "closedLoops",
+                        List.of(Map.of("id", fix, "outcome", "done")),
+                        "takesOver",
+                        List.of(second.path("eventId").asText().substring(0, 8))));
 
         assertThat(third.path("replaces").get(0).asText())
                 .isEqualTo(second.path("eventId").asText());

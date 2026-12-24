@@ -730,7 +730,17 @@ public class ContextService implements MemoryRecallOperations {
                         ? event.text()
                         : null,
                 match,
-                KIND_HANDOFF.equals(kind) ? openLoopIds(event, meta) : null);
+                KIND_HANDOFF.equals(kind) ? openLoopIds(event, meta) : null,
+                KIND_HANDOFF.equals(kind) ? replaces(meta) : null);
+    }
+
+    /** What a handoff replaced, as recorded; {@code null}, never empty, when it recorded nothing. */
+    private static List<String> replaces(Map<String, Object> meta) {
+        if (!(meta.get("replaces") instanceof List<?> recorded)) {
+            return null;
+        }
+
+        return recorded.stream().filter(Objects::nonNull).map(String::valueOf).toList();
     }
 
     /** One id per open loop of a handoff, or nothing when it has no open loops. */

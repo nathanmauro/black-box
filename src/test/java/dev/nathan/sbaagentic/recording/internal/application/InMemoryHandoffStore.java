@@ -92,10 +92,16 @@ final class InMemoryHandoffStore extends Clock implements HandoffHistory, EventR
 
     @Override
     public List<Handoff> laterMentioning(String needle, Instant after, int limit) {
-        return newestFirst(
-                handoff -> handoff.observedAt().isAfter(after)
-                        && handoff.contextSummary().contains(needle),
-                limit);
+        return handoffs.stream()
+                .filter(handoff -> handoff.observedAt().isAfter(after))
+                .filter(handoff -> handoff.contextSummary().contains(needle) || replacedAny(handoff, needle))
+                .limit(limit)
+                .toList();
+    }
+
+    private static boolean replacedAny(Handoff handoff, String shortId) {
+        return handoff.replaces() != null
+                && handoff.replaces().stream().anyMatch(replaced -> replaced.startsWith(shortId));
     }
 
     @Override

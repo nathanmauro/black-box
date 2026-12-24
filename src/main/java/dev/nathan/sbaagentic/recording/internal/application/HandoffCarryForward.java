@@ -11,6 +11,7 @@ import dev.nathan.sbaagentic.recording.internal.domain.HandoffLoops.Origin;
 import dev.nathan.sbaagentic.recording.internal.domain.HandoffLoops.Outstanding;
 import dev.nathan.sbaagentic.recording.internal.domain.HandoffLoops.Rules;
 import dev.nathan.sbaagentic.recording.internal.domain.HandoffLoops.SetAside;
+import dev.nathan.sbaagentic.recording.internal.domain.HandoffLoops.Unresolved;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -108,14 +109,23 @@ public class HandoffCarryForward implements OpenLoopOperations {
      * @param predecessors the handoffs it replaces
      * @param ledger set-aside loops it can bring back or close
      * @param rules what happens to earlier loops it says nothing about
+     * @param refused handoffs it asked to take over and cannot, each with the reason
+     * @param named other sessions' current handoffs its summary names but it does not take over
      */
-    public record Plan(List<Handoff> predecessors, Ledger ledger, Rules rules) {
+    public record Plan(
+            List<Handoff> predecessors, Ledger ledger, Rules rules, List<Unresolved> refused, List<Handoff> named) {
 
         /** A handoff that replaces nothing and can name no earlier loop. */
-        public static Plan none() {
-            return new Plan(List.of(), Ledger.none(), Rules.ledgerOnly());
+        public static Plan none(List<String> takesOver) {
+            List<Unresolved> refused = takesOver.stream()
+                    .map(ref -> new Unresolved(ref, TAKES_OVER, "not-accounted"))
+                    .toList();
+
+            return new Plan(List.of(), Ledger.none(), Rules.ledgerOnly(), refused, List.of());
         }
     }
+
+    private static final String TAKES_OVER = "takesOver";
 
     private final HandoffHistory history;
     private final Clock clock;
@@ -166,10 +176,13 @@ public class HandoffCarryForward implements OpenLoopOperations {
      * What a new handoff from this session accounts against, or nothing when handoffs here are
      * stored exactly as given.
      *
-     * <p>It replaces its session's current handoff, and an authored handoff also replaces any other
-     * session's current handoff whose short id its summary names.
+     * <p>It replaces its session's current handoff, and an authored handoff also replaces each other
+     * session's current handoff that {@code takesOver} lists. A handoff its summary merely names is
+     * reported, not replaced.
+     *
+     * @param takesOver handoff ids, whole or at least their first eight characters
      */
-    public Optional<Plan> plan(String clientSessionId, String repo, String contextSummary) {
+    public Optional<Plan> plan(String clientSessionId, String repo, String contextSummary, List<String> takesOver) {
         boolean carries = appliesTo(clientSessionId, repo);
         if (!carries && !ledger) {
             return Optional.empty();
@@ -181,33 +194,49 @@ public class HandoffCarryForward implements OpenLoopOperations {
         if (isCheckpoint(contextSummary)) {
             if (authored.isPresent()) {
                 // Nothing ever replaces this checkpoint, so it must not take a loop off the record.
-                return Optional.of(new Plan(List.of(), Ledger.none(), rules));
+                return Optional.of(new Plan(List.of(), Ledger.none(), rules, fromCheckpoint(takesOver), List.of()));
             }
             // A checkpoint replaces only an earlier checkpoint of a session that wrote no handoff itself.
             List<Handoff> replaced = session.isEmpty() ? List.of() : List.of(session.getFirst());
 
-            return Optional.of(new Plan(replaced, ledgerOver(session), rules));
+            return Optional.of(new Plan(replaced, ledgerOver(session), rules, fromCheckpoint(takesOver), List.of()));
         }
 
         List<Handoff> predecessors = new ArrayList<>();
         List<Handoff> chain = new ArrayList<>(session);
         if (authored.isPresent()) {
-            if (!namedLater(authored.get())) {
+            if (!takenOverLater(authored.get())) {
                 predecessors.add(authored.get());
             }
         } else if (!session.isEmpty()) {
             predecessors.add(session.getFirst());
         }
 
-        for (Handoff named : history.namedIn(contextSummary, NAMED_LIMIT)) {
-            List<Handoff> theirs = takenOver(named, clientSessionId, contextSummary, predecessors);
-            if (!theirs.isEmpty()) {
-                predecessors.add(named);
-                chain.addAll(theirs);
+        List<Unresolved> refused = new ArrayList<>();
+        for (String ref : takesOver) {
+            Takeover takeover = takeover(ref, clientSessionId);
+            if (takeover.refusal() != null) {
+                refused.add(new Unresolved(ref, TAKES_OVER, takeover.refusal()));
+            } else if (!holds(predecessors, takeover.handoff())) {
+                predecessors.add(takeover.handoff());
+                chain.addAll(takeover.session());
             }
         }
 
-        return Optional.of(new Plan(List.copyOf(predecessors), ledgerOver(chain), rules));
+        List<Handoff> named = history.namedIn(contextSummary, NAMED_LIMIT).stream()
+                .filter(handoff ->
+                        !holds(predecessors, handoff) && !handoff.loops().isEmpty())
+                .filter(handoff -> judge(handoff, clientSessionId).refusal() == null)
+                .toList();
+
+        return Optional.of(new Plan(List.copyOf(predecessors), ledgerOver(chain), rules, List.copyOf(refused), named));
+    }
+
+    /** A hook files checkpoints, and a hook has no business taking another session's work over. */
+    private static List<Unresolved> fromCheckpoint(List<String> takesOver) {
+        return takesOver.stream()
+                .map(ref -> new Unresolved(ref, TAKES_OVER, "checkpoint"))
+                .toList();
     }
 
     @Override
@@ -295,30 +324,65 @@ public class HandoffCarryForward implements OpenLoopOperations {
         return cutoff != null && when != null && when.isBefore(cutoff);
     }
 
-    /** The named handoff's session history when a new handoff naming it takes its loops over. */
-    private List<Handoff> takenOver(Handoff named, String clientSessionId, String summary, List<Handoff> chosen) {
-        String shortId = named.shortId();
-        if (shortId.isEmpty() || !summary.contains(shortId)) {
-            return List.of();
-        }
-        if (named.clientSessionId() != null && named.clientSessionId().equals(clientSessionId)) {
-            return List.of();
-        }
-        if (isCheckpoint(named.contextSummary()) || chosen.stream().anyMatch(h -> h.id().equals(named.id()))) {
-            return List.of();
-        }
-        // Only a session's current handoff can be replaced; an older one was replaced already.
-        List<Handoff> theirs = history.sessionHandoffs(named.clientSessionId(), SESSION_HISTORY_LIMIT);
-        Optional<Handoff> head = firstAuthored(theirs);
-        if (head.isEmpty() || !head.get().id().equals(named.id()) || namedLater(named)) {
-            return List.of();
-        }
+    /**
+     * Whether another session's handoff can be taken over.
+     *
+     * @param session its session's handoffs, newest first, when it can
+     * @param refusal why not, when it cannot
+     */
+    private record Takeover(Handoff handoff, List<Handoff> session, String refusal) {
 
-        return theirs;
+        static Takeover refused(String reason) {
+            return new Takeover(null, List.of(), reason);
+        }
     }
 
-    /** Whether a later authored handoff already named this one, which took its loops over. */
-    private boolean namedLater(Handoff handoff) {
+    private Takeover takeover(String ref, String clientSessionId) {
+        if (ref.length() < HandoffLoops.SHORT_ID) {
+            return Takeover.refused("unknown-handoff");
+        }
+        List<Handoff> matches = history.namedIn(ref, NAMED_LIMIT).stream()
+                .filter(handoff -> handoff.id().startsWith(ref))
+                .toList();
+        if (matches.isEmpty()) {
+            return Takeover.refused("unknown-handoff");
+        }
+        if (matches.size() > 1) {
+            return Takeover.refused("ambiguous");
+        }
+
+        return judge(matches.getFirst(), clientSessionId);
+    }
+
+    /** Only another session's current handoff can be taken over; an older one was replaced already. */
+    private Takeover judge(Handoff handoff, String clientSessionId) {
+        if (handoff.clientSessionId() != null && handoff.clientSessionId().equals(clientSessionId)) {
+            return Takeover.refused("own-session");
+        }
+        if (isCheckpoint(handoff.contextSummary())) {
+            return Takeover.refused("checkpoint");
+        }
+        List<Handoff> session = history.sessionHandoffs(handoff.clientSessionId(), SESSION_HISTORY_LIMIT);
+        Optional<Handoff> head = firstAuthored(session);
+        if (head.isEmpty()) {
+            return Takeover.refused("unknown-handoff");
+        }
+        if (!head.get().id().equals(handoff.id())) {
+            return Takeover.refused("replaced-by " + head.get().shortId());
+        }
+        if (takenOverLater(handoff)) {
+            return Takeover.refused("taken-over-already");
+        }
+
+        return new Takeover(handoff, session, null);
+    }
+
+    private static boolean holds(List<Handoff> handoffs, Handoff wanted) {
+        return handoffs.stream().anyMatch(handoff -> handoff.id().equals(wanted.id()));
+    }
+
+    /** Whether a later authored handoff already took this one's loops over. */
+    private boolean takenOverLater(Handoff handoff) {
         String shortId = handoff.shortId();
         if (shortId.isEmpty()) {
             return false;
@@ -327,7 +391,7 @@ public class HandoffCarryForward implements OpenLoopOperations {
         return history.laterMentioning(shortId, handoff.observedAt(), LATER_LIMIT).stream()
                 .anyMatch(later -> !later.id().equals(handoff.id())
                         && !isCheckpoint(later.contextSummary())
-                        && later.contextSummary().contains(shortId));
+                        && later.replaced(handoff));
     }
 
     private Optional<Handoff> firstAuthored(List<Handoff> newestFirst) {

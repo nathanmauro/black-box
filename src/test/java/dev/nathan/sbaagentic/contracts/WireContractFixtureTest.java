@@ -442,6 +442,9 @@ class WireContractFixtureTest {
                         "HandoffCaptureResponse.SetAsideLoop",
                         dev.nathan.sbaagentic.recording.HandoffCaptureResponse.SetAsideLoop.class),
                 entry(
+                        "HandoffCaptureResponse.NamedHandoff",
+                        dev.nathan.sbaagentic.recording.HandoffCaptureResponse.NamedHandoff.class),
+                entry(
                         "HandoffCaptureResponse.UnresolvedRef",
                         dev.nathan.sbaagentic.recording.HandoffCaptureResponse.UnresolvedRef.class),
                 entry("UnaccountedLoops", dev.nathan.sbaagentic.recording.UnaccountedLoops.class),

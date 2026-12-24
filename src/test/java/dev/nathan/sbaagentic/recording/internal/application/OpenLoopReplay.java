@@ -133,7 +133,8 @@ final class OpenLoopReplay {
             if (!handoff.at().isBefore(options.from())) {
                 handoffs++;
                 sessions.add(handoff.session());
-                List<Handoff> predecessors = rules.plan(handoff.session(), handoff.repo(), handoff.summary())
+                List<Handoff> predecessors = rules.plan(
+                                handoff.session(), handoff.repo(), handoff.summary(), named(store, handoff))
                         .orElseThrow()
                         .predecessors();
                 Set<String> stated = folded(handoff.loops());
@@ -194,7 +195,7 @@ final class OpenLoopReplay {
                 continue;
             }
             List<Handoff> predecessors = replacing
-                    .plan(handoff.session(), handoff.repo(), handoff.summary())
+                    .plan(handoff.session(), handoff.repo(), handoff.summary(), named(store, handoff))
                     .orElseThrow()
                     .predecessors();
             List<Rewording> reworded = rewordings.get(handoff.id());
@@ -210,7 +211,8 @@ final class OpenLoopReplay {
                     stated,
                     null,
                     null,
-                    null));
+                    null,
+                    named(store, handoff)));
 
             Handoff stored = store.byId(reply.eventId());
             if (!predecessors.isEmpty()) {
@@ -250,6 +252,13 @@ final class OpenLoopReplay {
                 setAside,
                 restored,
                 rules.unaccounted(null, 720, 1, UnaccountedLoops.ALL).counts());
+    }
+
+    /** Recorded agents took a handoff over by naming it, so the replay asks for exactly those. */
+    private static List<String> named(InMemoryHandoffStore store, RecordedHandoff handoff) {
+        return store.namedIn(handoff.summary(), CaptureHandoffRequest.MAX_TAKES_OVER).stream()
+                .map(Handoff::id)
+                .toList();
     }
 
     private static HandoffCarryForward rules(InMemoryHandoffStore store, Settings settings) {

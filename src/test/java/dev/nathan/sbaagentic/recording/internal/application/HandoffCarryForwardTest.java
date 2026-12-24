@@ -2,6 +2,7 @@ package dev.nathan.sbaagentic.recording.internal.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
@@ -11,6 +12,7 @@ import dev.nathan.sbaagentic.recording.CaptureHandoffRequest;
 import dev.nathan.sbaagentic.recording.ClosedLoop;
 import dev.nathan.sbaagentic.recording.HandoffCaptureResponse;
 import dev.nathan.sbaagentic.recording.HandoffCaptureResponse.SetAsideLoop;
+import dev.nathan.sbaagentic.recording.HandoffCaptureResponse.UnresolvedRef;
 import dev.nathan.sbaagentic.recording.IngestionProperties;
 import dev.nathan.sbaagentic.recording.UnaccountedLoops;
 import dev.nathan.sbaagentic.recording.UnaccountedLoops.Counts;
@@ -195,6 +197,55 @@ class HandoffCarryForwardTest {
 
     private HandoffCarryForward loops(Settings settings) {
         return new HandoffCarryForward(store, settings, store);
+    }
+
+    @Test
+    void aTakeoverIsRefusedAloudWhereLoopsAreNotAccountedFor() {
+        HandoffCarryForward off = loops(Settings.defaults().withLoopLedger(false));
+        String theirs = capture(off, "theirs", List.of("First")).eventId();
+        store.at(START.plusSeconds(60));
+
+        HandoffCaptureResponse reply = captureTakingOver(off, "mine", "Goes on", theirs);
+
+        assertThat(reply.unresolved())
+                .extracting(UnresolvedRef::where, UnresolvedRef::reason)
+                .containsExactly(tuple("takesOver", "not-accounted"));
+        assertThat(reply.hint()).startsWith("NOT TAKEN OVER, as asked");
+        assertThat(store.byId(reply.eventId()).replaces()).isEmpty();
+    }
+
+    @Test
+    void aCheckpointCannotTakeAnotherSessionsHandoffOver() {
+        HandoffCarryForward loops = loops(Settings.defaults().withCheckpointPattern("^Mechanical checkpoint"));
+        String theirs = capture(loops, "theirs", List.of("First")).eventId();
+        store.at(START.plusSeconds(60));
+
+        HandoffCaptureResponse reply = captureTakingOver(loops, "mine", "Mechanical checkpoint", theirs);
+
+        assertThat(reply.unresolved()).extracting(UnresolvedRef::reason).containsExactly("checkpoint");
+        assertThat(reply.replaces()).isEmpty();
+        assertThat(reply.setAside()).isEmpty();
+    }
+
+    @Test
+    void aRequestListingTooManyHandoffsIsRejected() {
+        List<String> many = IntStream.rangeClosed(0, CaptureHandoffRequest.MAX_TAKES_OVER)
+                .mapToObj(number -> "handoff-" + number)
+                .toList();
+
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> new CaptureHandoffRequest(
+                        "claude", "s", "/example/repo", null, "Summary", List.of(), null, null, null, many))
+                .withMessageContaining("takesOver");
+    }
+
+    private HandoffCaptureResponse captureTakingOver(
+            HandoffCarryForward loops, String session, String summary, String handoff) {
+        StructuredCaptureService service = new StructuredCaptureService(
+                store, new RedactionService(new IngestionProperties()), scope -> List.of(scope), loops);
+
+        return service.captureHandoff(new CaptureHandoffRequest(
+                "claude", session, "/example/repo", null, summary, List.of(), null, null, null, List.of(handoff)));
     }
 
     private HandoffCaptureResponse capture(

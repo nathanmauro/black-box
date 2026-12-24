@@ -78,6 +78,15 @@ abstract class HandoffHttpClient {
         return mapper.readTree(response.body());
     }
 
+    JsonNode postEvent(Map<String, Object> body) throws Exception {
+        HttpResponse<String> response = send(HttpRequest.newBuilder(uri("/api/events"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body))));
+        assertThat(response.statusCode()).as(response.body()).isBetween(200, 299);
+
+        return mapper.readTree(response.body());
+    }
+
     HttpResponse<String> tryHandoff(Map<String, Object> body) throws Exception {
         return send(HttpRequest.newBuilder(uri("/api/handoffs"))
                 .header("Content-Type", "application/json")

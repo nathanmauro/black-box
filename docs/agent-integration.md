@@ -472,10 +472,20 @@ but stays on record under its id, where a later handoff can close it or bring it
   the loop. Captures return ids in `openLoopIds`, in the order of `openLoops`; recall returns the
   same field for handoffs, and the unaccounted listing gives each item's `id`.
 - **What a handoff replaces.** The newest authored handoff from the same `clientSessionId`, and any
-  other session's current handoff whose id's first eight characters appear in the new
-  `contextSummary` (for example `Successor of handoff 6c2b5c08`). A checkpoint, a handoff whose
+  other session's current handoff that `takesOver` lists. A checkpoint, a handoff whose
   summary opening matches `SBA_HANDOFF_CHECKPOINT_PATTERN`, never replaces an authored handoff; it
   replaces only an earlier checkpoint of a session that wrote no handoff itself.
+- **Taking another session's work over.** Pass `takesOver`, a list of handoff ids, whole or at least
+  their first eight characters: `"takesOver": ["0a1b2c3d"]`. Each must be that session's current
+  handoff. An id written in `contextSummary`, even as `Successor of handoff 0a1b2c3d`, replaces
+  nothing, so citing a handoff is safe. When a summary names another session's current handoff that
+  still has open loops, the reply opens with a `hint` that says NOT TAKEN OVER and gives the exact
+  `takesOver` to send, and `notTakenOver` lists the handoff and how many loops stay on it. A handoff
+  that cannot be taken over is reported under `unresolved`, and nothing changes there.
+- **What was replaced.** Every handoff stores `replaces`, the full ids of the handoffs it replaced, and
+  recall returns it. An empty list means it replaced none. A handoff stored before this was recorded
+  has no `replaces`; for those, an id in a later summary still counts as a replacement, because that is
+  what the server did at the time.
 - **Keeping and rewording.** In `openLoops`, a bare id keeps the loop as worded, and
   `L-0123456789: new wording` rewords it in place under the same id. The id is not stored in the
   loop's text. An entry without an id keeps an earlier loop only when the two match after case and
@@ -486,8 +496,8 @@ but stays on record under its id, where a later handoff can close it or bring it
   `id` as a fallback: it matches after case and whitespace are folded, nothing fuzzier, and the server
   logs each such close by id, without the loop's text.
 - **Reach of an id.** An id works from any session for a loop that was set aside. A loop still open on
-  another session's current handoff changes only when the new handoff also names that handoff in
-  `contextSummary`; otherwise the reply reports `held-by` and that handoff's short id.
+  another session's current handoff changes only when the new handoff also lists that handoff in
+  `takesOver`; otherwise the reply reports `held-by` and that handoff's short id.
 - **Reply.** `POST /api/handoffs`, the MCP tool and the CLI return the event identity plus
   `openLoops`, `openLoopIds`, `carried`, `closed`, `setAside`, `replaces`, `unmatchedClosedLoops`,
   `unresolved` (each id or wording that named nothing usable, and why) and, when there is something

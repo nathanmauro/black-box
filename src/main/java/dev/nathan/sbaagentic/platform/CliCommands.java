@@ -29,7 +29,7 @@ public final class CliCommands {
             new Command(
                     "handoff",
                     "handoff < handoff.json",
-                    "Capture a handoff from a JSON body on stdin, the same fields as POST /api/handoffs, closedLoops included. Earlier open loops the handoff neither repeats nor closes are set aside under their ids, or copied onto it where carry-forward applies to its session and repo. Prefer the HTTP or MCP route while the service runs."),
+                    "Capture a handoff from a JSON body on stdin, the same fields as POST /api/handoffs, closedLoops and takesOver included. Only takesOver replaces another session's handoff. Earlier open loops the handoff neither repeats nor closes are set aside under their ids, or copied onto it where carry-forward applies to its session and repo. Prefer the HTTP or MCP route while the service runs."),
             new Command(
                     "unaccounted",
                     "unaccounted [--repo=<path>] [--within-hours=720] [--limit=50] [--state=open]",

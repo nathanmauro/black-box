@@ -139,6 +139,30 @@ class HandoffLoopsTest {
     }
 
     @Test
+    void aHandoffThatRecordedWhatItReplacedIsBelievedOverItsSummary() {
+        Handoff cited = handoff("11111111-a", "s1", "2026-12-20T08:00:00Z", "cited", List.of("x"));
+        Handoff taken = handoff("22222222-b", "s2", "2026-12-20T09:00:00Z", "taken", List.of("y"));
+        Handoff citing = Handoff.fromMetadata(
+                "33333333-c",
+                "s3",
+                "claude",
+                java.time.Instant.parse("2026-12-20T10:00:00Z"),
+                java.util.Map.of("contextSummary", "Cites 11111111", "replaces", List.of("22222222-b")));
+        Handoff empty = Handoff.fromMetadata(
+                "44444444-d",
+                "s4",
+                "claude",
+                java.time.Instant.parse("2026-12-20T11:00:00Z"),
+                java.util.Map.of("contextSummary", "Successor of 33333333", "replaces", List.of()));
+
+        List<Handoff> standing = HandoffLoops.standing(List.of(empty, citing, taken, cited), CHECKPOINT);
+
+        assertThat(standing).extracting(Handoff::id).containsExactly("44444444-d", "33333333-c", "11111111-a");
+        assertThat(cited.replaces()).isNull();
+        assertThat(empty.replaces()).isEmpty();
+    }
+
+    @Test
     void checkpointDetectionLooksOnlyAtTheOpening() {
         String late = "x".repeat(HandoffLoops.CHECKPOINT_OPENING_CHARS) + "\nMechanical checkpoint";
 

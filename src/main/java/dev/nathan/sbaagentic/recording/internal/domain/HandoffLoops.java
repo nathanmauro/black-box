@@ -21,8 +21,11 @@ import java.util.regex.Pattern;
 /**
  * Open-loop accounting across a chain of handoffs.
  *
- * <p>A session's later handoff replaces its earlier ones, and a handoff from any session that names
- * another handoff by the first eight characters of its id replaces that one too. A checkpoint (a
+ * <p>A session's later handoff replaces its earlier ones, and a handoff from any session replaces
+ * another session's current handoff when it takes that one over explicitly. Every handoff records what
+ * it replaced under {@link #REPLACES}, even when that is nothing. A handoff stored before that record
+ * existed replaced any handoff whose id's first eight characters its summary names, and is still read
+ * that way. A checkpoint (a
  * handoff an automated hook files, recognized by a configured pattern) never replaces an authored
  * handoff, and it stands only for a session that wrote none of its own. These are the rules a
  * reader showing each session's current handoff applies.
@@ -169,6 +172,8 @@ public final class HandoffLoops {
      * @param setAside loops this handoff took off the chain without closing
      * @param closedIds ids this handoff closed
      * @param sessionLastSeen when the handoff's session last recorded anything, when known
+     * @param replaces ids of the handoffs this one replaced; {@code null} when it was stored before
+     *     handoffs recorded that, and its summary has to answer instead
      */
     public record Handoff(
             String id,
@@ -180,13 +185,24 @@ public final class HandoffLoops {
             List<Loop> loops,
             List<SetAside> setAside,
             Set<String> closedIds,
-            Instant sessionLastSeen) {
+            Instant sessionLastSeen,
+            Set<String> replaces) {
 
         public Handoff {
             loops = loops == null ? List.of() : List.copyOf(loops);
             setAside = setAside == null ? List.of() : List.copyOf(setAside);
             closedIds = closedIds == null ? Set.of() : Collections.unmodifiableSet(new LinkedHashSet<>(closedIds));
             contextSummary = contextSummary == null ? "" : contextSummary;
+            replaces = replaces == null ? null : Set.copyOf(replaces);
+        }
+
+        /** Whether this handoff, stored later, replaced another session's handoff. */
+        public boolean replaced(Handoff earlier) {
+            if (replaces != null) {
+                return replaces.contains(earlier.id());
+            }
+
+            return !earlier.shortId().isEmpty() && contextSummary.contains(earlier.shortId());
         }
 
         public String shortId() {
@@ -208,7 +224,8 @@ public final class HandoffLoops {
                     loops,
                     setAside,
                     closedIds,
-                    lastSeen);
+                    lastSeen,
+                    replaces);
         }
 
         /** A handoff that stated every one of its loops itself. */
@@ -227,7 +244,17 @@ public final class HandoffLoops {
             }
 
             return new Handoff(
-                    id, clientSessionId, source, repo, observedAt, contextSummary, loops, List.of(), Set.of(), null);
+                    id,
+                    clientSessionId,
+                    source,
+                    repo,
+                    observedAt,
+                    contextSummary,
+                    loops,
+                    List.of(),
+                    Set.of(),
+                    null,
+                    null);
         }
 
         /** Builds a handoff from its stored metadata, reading the records loop accounting wrote. */
@@ -302,7 +329,8 @@ public final class HandoffLoops {
                     loops,
                     setAside,
                     closedIds,
-                    null);
+                    null,
+                    meta.get(REPLACES) instanceof List<?> ? new LinkedHashSet<>(strings(meta.get(REPLACES))) : null);
         }
     }
 
@@ -362,7 +390,7 @@ public final class HandoffLoops {
      * A reference the handoff made that named nothing usable.
      *
      * @param ref the id or wording as given
-     * @param where {@code openLoops} or {@code closedLoops}
+     * @param where {@code openLoops}, {@code closedLoops} or {@code takesOver}
      */
     public record Unresolved(String ref, String where, String reason) {}
 
@@ -457,7 +485,9 @@ public final class HandoffLoops {
         }
 
         List<Handoff> standing = new ArrayList<>();
+        // Handoffs stored before replacements were recorded replaced whatever their summary names.
         StringBuilder laterText = new StringBuilder();
+        Set<String> laterReplaced = new HashSet<>();
         Set<String> laterSessions = new HashSet<>();
         Set<String> laterCheckpoints = new HashSet<>();
 
@@ -478,11 +508,16 @@ public final class HandoffLoops {
 
             String shortId = handoff.shortId();
             boolean namedLater = !shortId.isEmpty() && laterText.indexOf(shortId) >= 0;
-            if (!namedLater && !laterSessions.contains(session)) {
+            boolean replaced = namedLater || laterReplaced.contains(handoff.id());
+            if (!replaced && !laterSessions.contains(session)) {
                 standing.add(handoff);
             }
 
-            laterText.append(' ').append(handoff.contextSummary());
+            if (handoff.replaces() == null) {
+                laterText.append(' ').append(handoff.contextSummary());
+            } else {
+                laterReplaced.addAll(handoff.replaces());
+            }
             if (!session.isEmpty()) {
                 laterSessions.add(session);
             }
@@ -596,9 +631,8 @@ public final class HandoffLoops {
         }
         putRows(metadata, SET_ASIDE_LOOPS, setAside);
 
-        if (!account.replaces().isEmpty()) {
-            metadata.put(REPLACES, account.replaces());
-        }
+        // Written even when empty: that is what tells a reader not to look for ids in the summary.
+        metadata.put(REPLACES, account.replaces());
     }
 
     static boolean earlier(Origin candidate, Origin known) {

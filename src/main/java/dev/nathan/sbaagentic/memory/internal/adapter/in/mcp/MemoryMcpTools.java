@@ -490,10 +490,11 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
                     + "given.) Every loop has a stable id, L- and ten hex digits, returned in "
                     + "openLoopIds and shown by recall. Use the id to say what became of an earlier loop: start "
                     + "an openLoops entry with it to keep the loop or reword it in place, or list it in "
-                    + "closedLoops with outcome done, dropped, or superseded. Naming another session's handoff "
-                    + "by the first eight characters of its id in contextSummary takes that handoff's loops over "
-                    + "too. The reply gives each open loop's id, what was carried or set aside, and any "
-                    + "reference that matched nothing.")
+                    + "closedLoops with outcome done, dropped, or superseded. If you continue another session's "
+                    + "work, list its handoff in takesOver: only that moves its open loops to you. Writing its id "
+                    + "in contextSummary, as in 'Successor of ...', moves nothing. Read the reply's hint first: it "
+                    + "says when loops stayed behind. The reply also gives each open loop's id, what was carried "
+                    + "or set aside, and any reference that matched nothing.")
     public HandoffCaptureResponse captureHandoff(
             @ToolParam(description = "Source client: claude, codex, or manual.") String source,
             @ToolParam(description = "Client session id or stable grouping key for your run.") String clientSessionId,
@@ -517,9 +518,26 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
                                     + "from case and spacing), outcome (done, dropped, or superseded), optional "
                                     + "note, and for superseded replacedBy: the id or the wording of the loop "
                                     + "that replaces it, which stays open.")
-                    List<ClosedLoop> closedLoops) {
+                    List<ClosedLoop> closedLoops,
+            @ToolParam(
+                            required = false,
+                            description = "Handoffs of other sessions whose work you continue, by id (whole, or at "
+                                    + "least the first eight characters). Each must be that session's current "
+                                    + "handoff. This one replaces it, and its open loops get their outcome here, "
+                                    + "exactly like those of your own previous handoff. Leave it out when you only "
+                                    + "mention a handoff.")
+                    List<String> takesOver) {
         return captureOperations.captureHandoff(new CaptureHandoffRequest(
-                source, clientSessionId, repo, toAgent, contextSummary, openLoops, nextAction, branch, closedLoops));
+                source,
+                clientSessionId,
+                repo,
+                toAgent,
+                contextSummary,
+                openLoops,
+                nextAction,
+                branch,
+                closedLoops,
+                takesOver));
     }
 
     public HandoffCaptureResponse captureHandoff(
@@ -532,7 +550,7 @@ public class MemoryMcpTools implements Supplier<ToolCallback[]> {
             String nextAction,
             String branch) {
         return captureHandoff(
-                source, clientSessionId, repo, toAgent, contextSummary, openLoops, nextAction, branch, null);
+                source, clientSessionId, repo, toAgent, contextSummary, openLoops, nextAction, branch, null, null);
     }
 
     @Tool(

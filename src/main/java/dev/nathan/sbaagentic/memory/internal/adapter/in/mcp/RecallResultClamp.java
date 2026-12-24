@@ -167,7 +167,8 @@ final class RecallResultClamp {
                 + length(item.toAgent())
                 + joinedLength(item.alternatives())
                 + joinedLength(item.openLoops())
-                + joinedLength(item.openLoopIds());
+                + joinedLength(item.openLoopIds())
+                + joinedLength(item.replaces());
     }
 
     private static int length(String value) {
@@ -215,7 +216,8 @@ final class RecallResultClamp {
                 item.supersededByEventId(),
                 body,
                 item.match(),
-                item.openLoopIds());
+                item.openLoopIds(),
+                item.replaces());
     }
 
     private record TrimmedField(String value, int savedChars) {}

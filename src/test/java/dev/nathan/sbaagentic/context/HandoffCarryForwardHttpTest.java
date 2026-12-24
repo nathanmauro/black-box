@@ -80,14 +80,16 @@ class HandoffCarryForwardHttpTest extends HandoffHttpClient {
     }
 
     @Test
-    void namingAnotherSessionsHandoffTakesItsLoopsOver() throws Exception {
+    void listingAnotherSessionsHandoffInTakesOverTakesItsLoopsOver() throws Exception {
         String repo = repo();
         JsonNode dead = postHandoff(handoff("s-" + UUID.randomUUID(), repo, "Left early", List.of("Orphan A", "B")));
         String shortId = eventId(dead).substring(0, 8);
 
-        JsonNode successor = postHandoff(withCloses(
-                handoff("s-" + UUID.randomUUID(), repo, "Successor of handoff " + shortId, List.of()),
-                List.of(Map.of("loop", "B", "outcome", "dropped"))));
+        Map<String, Object> body = withCloses(
+                handoff("s-" + UUID.randomUUID(), repo, "Goes on from there", List.of()),
+                List.of(Map.of("loop", "B", "outcome", "dropped")));
+        body.put("takesOver", List.of(shortId));
+        JsonNode successor = postHandoff(body);
 
         assertThat(texts(successor.path("openLoops"))).containsExactly("Orphan A");
         assertThat(texts(get("/api/handoffs/unaccounted?repo=" + encode(repo)).path("items"), "handoff"))

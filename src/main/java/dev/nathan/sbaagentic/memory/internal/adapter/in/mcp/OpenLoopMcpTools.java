@@ -33,8 +33,8 @@ public class OpenLoopMcpTools implements Supplier<ToolCallback[]> {
                     + " loops are listed unless you ask otherwise; counts gives the size of all three piles. To"
                     + " settle one, write a handoff that closes it by id in closedLoops (done, dropped, or"
                     + " superseded) or keeps it by starting an openLoops entry with its id. A loop still open on"
-                    + " another session's current handoff changes only when your handoff names that handoff's"
-                    + " first eight characters in contextSummary.")
+                    + " another session's current handoff changes only when your handoff lists that handoff in"
+                    + " takesOver.")
     public UnaccountedLoops unaccountedLoops(
             @ToolParam(required = false, description = "Only handoffs for this repo path or a path under it.")
                     String repo,

@@ -77,8 +77,8 @@ public class HandoffHistorySqlReader implements HandoffHistory {
         if (needle == null || needle.isBlank() || after == null) {
             return List.of();
         }
-        String sql = COLUMNS + "   AND " + observedTime.expression() + " > ? AND " + position("e.text", parameter())
-                + " > 0\n" + newestFirst();
+        String sql = COLUMNS + "   AND " + observedTime.expression() + " > ? AND "
+                + position("e.metadata_json", parameter()) + " > 0\n" + oldestFirst();
 
         return jdbcTemplate.query(sql, this::map, SqlInstant.key(after), needle, limit);
     }
@@ -100,6 +100,10 @@ public class HandoffHistorySqlReader implements HandoffHistory {
 
     private String newestFirst() {
         return " ORDER BY " + observedTime.descending("e.id") + "\n LIMIT ?";
+    }
+
+    private String oldestFirst() {
+        return " ORDER BY " + observedTime.ascending("e.id") + "\n LIMIT ?";
     }
 
     /** PostgreSQL cannot infer a bare parameter's type inside strpos. */

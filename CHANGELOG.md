@@ -19,7 +19,8 @@ All notable changes to this project will be documented in this file.
 - The same hook no longer drops a tool result that carries an inline image. The image block's `source`
   object was checked as if it were the event's own source name; it is now redacted like other content.
 - Open loops have stable ids, and a new handoff accounts for every loop on the handoff it replaces
-  (its session's previous one, or another session's handoff it names by short id). Each loop is kept,
+  (its session's previous one, or another session's handoff it lists in `takesOver`). An id in the
+  summary replaces nothing; the reply warns when loops stay behind that way. Each loop is kept,
   reworded, closed, or set aside under its id, where a later handoff from any session can close it or
   bring it back. Ids are derived from stored history, so existing loops have them without a migration.
   Captures and recall return them as `openLoopIds`. An `openLoops` entry that starts with an id keeps

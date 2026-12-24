@@ -21,7 +21,9 @@ import dev.nathan.sbaagentic.recording.internal.domain.HandoffLoops;
 import dev.nathan.sbaagentic.recording.internal.domain.HandoffLoops.Account;
 import dev.nathan.sbaagentic.recording.internal.domain.HandoffLoops.Closed;
 import dev.nathan.sbaagentic.recording.internal.domain.HandoffLoops.Entry;
+import dev.nathan.sbaagentic.recording.internal.domain.HandoffLoops.Handoff;
 import dev.nathan.sbaagentic.recording.internal.domain.HandoffLoops.State;
+import dev.nathan.sbaagentic.recording.internal.domain.HandoffLoops.Unresolved;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -29,6 +31,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -177,10 +180,14 @@ public class StructuredCaptureService implements RecordingCaptureOperations {
                     account.setAside().stream()
                             .map(loop -> new HandoffCaptureResponse.SetAsideLoop(loop.id(), loop.loop(), loop.reason()))
                             .toList(),
-                    account.unresolved().stream()
+                    Stream.concat(account.unresolved().stream(), accounted.refused().stream())
                             .map(ref -> new HandoffCaptureResponse.UnresolvedRef(ref.ref(), ref.where(), ref.reason()))
                             .toList(),
-                    hint(account, accounted.complete()));
+                    hint(accounted),
+                    accounted.named().stream()
+                            .map(named -> new HandoffCaptureResponse.NamedHandoff(
+                                    named.id(), named.loops().size()))
+                            .toList());
         }
     }
 
@@ -189,16 +196,22 @@ public class StructuredCaptureService implements RecordingCaptureOperations {
      *
      * @param complete false when the earlier handoffs could not be read and the handoff is stored as
      *     given
+     * @param refused handoffs it asked to take over and cannot
+     * @param named other sessions' current handoffs its summary names but it does not take over
      */
-    private record Accounted(Account account, boolean complete) {}
+    private record Accounted(Account account, boolean complete, List<Unresolved> refused, List<Handoff> named) {}
 
     private Accounted account(CaptureHandoffRequest request, List<String> stated) {
         try {
             Plan plan = carryForward == null
-                    ? Plan.none()
+                    ? Plan.none(request.takesOver())
                     : carryForward
-                            .plan(request.clientSessionId(), request.repo(), request.contextSummary())
-                            .orElseGet(Plan::none);
+                            .plan(
+                                    request.clientSessionId(),
+                                    request.repo(),
+                                    request.contextSummary(),
+                                    request.takesOver())
+                            .orElseGet(() -> Plan.none(request.takesOver()));
 
             return new Accounted(
                     HandoffLoops.account(
@@ -208,11 +221,13 @@ public class StructuredCaptureService implements RecordingCaptureOperations {
                             request.closedLoops(),
                             redaction::redact,
                             plan.rules()),
-                    true);
+                    true,
+                    plan.refused(),
+                    plan.named());
         } catch (RuntimeException ex) {
             // Storing the handoff matters more than accounting for the loops that came before it.
             log.warn("Handoff loop accounting failed; storing the handoff as given", ex);
-            Plan none = Plan.none();
+            Plan none = Plan.none(request.takesOver());
 
             return new Accounted(
                     HandoffLoops.account(
@@ -222,7 +237,9 @@ public class StructuredCaptureService implements RecordingCaptureOperations {
                             request.closedLoops(),
                             redaction::redact,
                             none.rules()),
-                    false);
+                    false,
+                    none.refused(),
+                    none.named());
         }
     }
 
@@ -256,9 +273,31 @@ public class StructuredCaptureService implements RecordingCaptureOperations {
         return byWording ? closed.close().loop() : closed.loop();
     }
 
-    private static String hint(Account account, boolean complete) {
+    /** The first thing a session that means to continue another one's work has to read. */
+    private static String notTakenOver(List<Handoff> named) {
+        int loops = named.stream().mapToInt(handoff -> handoff.loops().size()).sum();
+        String ids =
+                named.stream().map(handoff -> '"' + handoff.shortId() + '"').collect(Collectors.joining(", "));
+
+        return "NOT TAKEN OVER: your summary names " + (named.size() == 1 ? "handoff " : "handoffs ") + ids + ", but "
+                + loops + (loops == 1 ? " open loop stays" : " open loops stay") + " there, not with you. If you"
+                + " continue that work, capture this handoff again now with takesOver: [" + ids + "]. If you only"
+                + " mention it, do nothing.";
+    }
+
+    private static String hint(Accounted accounted) {
+        Account account = accounted.account();
         List<String> parts = new ArrayList<>();
-        if (!complete) {
+        if (!accounted.named().isEmpty()) {
+            parts.add(notTakenOver(accounted.named()));
+        }
+        if (!accounted.refused().isEmpty()) {
+            String refused = accounted.refused().stream()
+                    .map(ref -> ref.ref() + " (" + ref.reason() + ")")
+                    .collect(Collectors.joining(", "));
+            parts.add("NOT TAKEN OVER, as asked in takesOver: " + refused + ". Nothing changed there.");
+        }
+        if (!accounted.complete()) {
             parts.add("Earlier handoffs could not be read, so this one was stored as given: nothing was carried,"
                     + " set aside or closed.");
         }
