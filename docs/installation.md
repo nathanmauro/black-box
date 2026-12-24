@@ -149,6 +149,10 @@ The server binds to `127.0.0.1` and has no authentication by default. Anything o
 can reach the port can read and write your history. Before binding to another interface, enable the
 [authentication boundary](authentication.md) and put HTTPS in front of it.
 
+A new database file is readable by your user only, and the service templates apply the same to logs
+and exports. An installation made before this keeps its permissions; tighten them with `chmod 600` on
+the database file and its `-wal` and `-shm` files.
+
 It answers only to the names `localhost`, `127.0.0.1` and `[::1]`, and only to its own pages. To reach
 it by another name, list that name in [`SBA_ALLOWED_HOSTS`](operations.md#host-names).
 

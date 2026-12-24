@@ -1,6 +1,12 @@
 package dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite;
 
 import com.zaxxer.hikari.HikariDataSource;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -17,6 +23,7 @@ import org.springframework.jdbc.datasource.LazyConnectionDataSourceProxy;
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(name = "sba.storage.backend", havingValue = "sqlite", matchIfMissing = true)
 class SqlitePoolConfiguration {
+    private static final String URL_PREFIX = "jdbc:sqlite:";
 
     private final String memoryUrl = "jdbc:sqlite:file:" + UUID.randomUUID() + "?mode=memory&cache=shared";
 
@@ -52,6 +59,33 @@ class SqlitePoolConfiguration {
         // across both pools for this application context only.
         if ("jdbc:sqlite::memory:".equals(pool.getJdbcUrl()) || "jdbc:sqlite:".equals(pool.getJdbcUrl())) {
             pool.setJdbcUrl(memoryUrl);
+        }
+        createPrivately(pool.getJdbcUrl());
+    }
+
+    /**
+     * Creates a missing database file readable by its owner only. SQLite would create it with the
+     * process's default permissions, and gives its -wal and -shm files the permissions of the database.
+     * An existing file, and a file: URL, stay as they are.
+     */
+    static void createPrivately(String url) {
+        String name =
+                url.startsWith(URL_PREFIX) ? url.substring(URL_PREFIX.length()).replaceFirst("\\?.*$", "") : "";
+        if (name.isEmpty() || name.startsWith(":") || name.startsWith("file:")) {
+            return;
+        }
+        Path file = Path.of(name);
+        if (Files.exists(file) || !Files.isDirectory(file.toAbsolutePath().getParent())) {
+            return;
+        }
+        try {
+            Files.createFile(file, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+        } catch (FileAlreadyExistsException createdMeanwhile) {
+            // Another process was first; the file is its own.
+        } catch (UnsupportedOperationException noPosixPermissions) {
+            // SQLite creates the file as before.
+        } catch (IOException ex) {
+            throw new UncheckedIOException("Could not create the database file", ex);
         }
     }
 

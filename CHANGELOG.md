@@ -8,6 +8,9 @@ All notable changes to this project will be documented in this file.
   happens to be in the working directory. If you keep settings in such a file, name it with
   `SPRING_CONFIG_ADDITIONAL_LOCATION=file:/path/to/application.yml`. A location you already set
   explicitly works as before.
+- A new database file is readable by its owner only, and so are new files written by a service installed
+  from the templates. Existing files keep their permissions; `chmod 600` the database and its `-wal`
+  and `-shm` files, and add `Umask` (launchd) or `UMask` (systemd) from the template to your service.
 - Redaction before storage also covers fine-grained GitHub tokens, GitLab, npm, Stripe and Google API
   keys, Slack app tokens, JSON web tokens, the credential after `Authorization: Basic`, and a private
   key cut off before its END line. Text already stored is not changed.
