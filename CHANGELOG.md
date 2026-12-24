@@ -8,6 +8,9 @@ All notable changes to this project will be documented in this file.
   happens to be in the working directory. If you keep settings in such a file, name it with
   `SPRING_CONFIG_ADDITIONAL_LOCATION=file:/path/to/application.yml`. A location you already set
   explicitly works as before.
+- Redaction before storage also covers fine-grained GitHub tokens, GitLab, npm, Stripe and Google API
+  keys, Slack app tokens, JSON web tokens, the credential after `Authorization: Basic`, and a private
+  key cut off before its END line. Text already stored is not changed.
 - Reading a prompt with a very long run of spaces after a command tag no longer takes minutes.
 - With authentication off, the server answers only requests addressed to `localhost`, `127.0.0.1` or
   `[::1]`, and only its own web pages; `/mcp` takes `application/json` only. If you reach it by another

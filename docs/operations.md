@@ -566,13 +566,13 @@ Known limits:
 - A property-list value is missed when a merge-conflict marker or other markup stands between it
   and its key, when more than 1,024 characters do, or when an XML comment between them contains
   `>`. HTML-entity-escaped markup (`&lt;key&gt;`) and percent-encoded assignments are not decoded.
-- Other formats keep their credential: a private key block without its END line (`head -4 tls.key`;
-  durable capture's local sanitizer removes it), Maven `settings.xml` `<password>…</password>`, .NET
+- Other formats keep their credential: Maven `settings.xml` `<password>…</password>`, .NET
   `<add key="DbPassword" value="…" />`, `aws configure set aws_secret_access_key …`,
   `gh secret set NAME --body …`, Makefile `DB_PASSWORD := …` and `API_TOKEN ?= …`, a `.netrc`
   `password …`, a password in a URL (`postgres://app:…@db.internal/app`) and an em-dash flag
-  (`—password …`). In `Authorization: Basic …` and `Authorization: Token …` the scheme word is
-  taken as the value, so the credential after it is kept.
+  (`—password …`). In `Authorization: Token …` the scheme word is taken as the value, so the
+  credential after it is kept. A private key block without its END line (`head -4 tls.key`) loses its
+  full lines of key text; a last line of fewer than 16 characters stays.
 - Code is redacted too when it assigns to a credential name: `passphrase: cert.passphrase`,
   `privateKeyLoc = null` and `PrivateKeyword = 123` lose their values, as `password: …` and
   `token = …` already did, and an environment-style `_KEY` code followed by a colon loses the next

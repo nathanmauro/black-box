@@ -7,8 +7,10 @@ import dev.nathan.sbaagentic.recording.internal.application.RedactionService;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class RedactionServiceTest {
@@ -38,6 +40,57 @@ class RedactionServiceTest {
 
         assertThat(redactionService.redact("export AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"))
                 .isEqualTo("export AWS_SECRET_ACCESS_KEY=[REDACTED]");
+    }
+
+    // Assembled from parts, so that no source line looks like a credential to a scanner.
+    static Stream<String> providerCredentials() {
+        String body = "F4KE7fake".repeat(5);
+
+        return Stream.of(
+                "xapp-" + "1-" + body,
+                "github" + "_pat_" + body,
+                "glpat" + "-" + body,
+                "npm" + "_" + body.substring(0, 36),
+                "sk" + "_live_" + body,
+                "rk" + "_test_" + body,
+                "AIza" + body.substring(0, 35),
+                "eyJ" + body + ".eyJ" + body + "." + body);
+    }
+
+    @ParameterizedTest
+    @MethodSource("providerCredentials")
+    void redactsProviderCredentialsInText(String credential) {
+        assertThat(redactionService().redact("use " + credential + " here")).isEqualTo("use [REDACTED] here");
+    }
+
+    @Test
+    void redactsTheCredentialAfterABasicScheme() {
+        RedactionService redactionService = redactionService();
+
+        assertThat(redactionService.redact("curl -H \"Authorization: Basic RjRLRTc6ZmFrZQ==\" url"))
+                .isEqualTo("curl -H \"Authorization: Basic [REDACTED]\" url");
+        assertThat(redactionService.redact("basic understanding of the parser"))
+                .isEqualTo("basic understanding of the parser");
+    }
+
+    @Test
+    void redactsAPrivateKeyCutOffBeforeItsEndLine() {
+        RedactionService redactionService = redactionService();
+        String line = "F4KE7fake".repeat(7);
+
+        assertThat(redactionService.redact("a\n-----BEGIN PRIVATE KEY-----\n" + line + "\n" + line))
+                .isEqualTo("a\n[REDACTED]");
+        assertThat(redactionService.redact("grep -- '-----BEGIN PRIVATE KEY-----' notes.txt"))
+                .isEqualTo("grep -- '-----BEGIN PRIVATE KEY-----' notes.txt");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"-eyJ", "eyJaaaaaaaaa.", "-----BEGIN PRIVATE KEY-----\n", "glpat-", "Basic "})
+    void staysLinearOnRepeatedNearMisses(String nearMiss) {
+        RedactionService redactionService = redactionService();
+        String text = nearMiss.repeat(100_000 / nearMiss.length());
+
+        assertTimeoutPreemptively(Duration.ofSeconds(2), () -> redactionService.redact(text));
     }
 
     @Test

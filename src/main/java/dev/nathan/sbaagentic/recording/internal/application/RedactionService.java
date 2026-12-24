@@ -163,6 +163,12 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             Pattern.compile("-----BEGIN [^-\\r\\n]*PRIVATE KEY-----", Pattern.CASE_INSENSITIVE);
     private static final Pattern PRIVATE_KEY_END =
             Pattern.compile("-----END [^-\\r\\n]*PRIVATE KEY-----", Pattern.CASE_INSENSITIVE);
+    // A private key block cut off before its END line: the BEGIN line and the full lines of key text
+    // after it. The BEGIN line alone, as in a search pattern or a sentence, is not a key.
+    private static final Pattern PRIVATE_KEY_CUT_OFF = Pattern.compile(
+            "-----BEGIN [^-\\r\\n]*PRIVATE KEY-----(?:\\s|\\\\[nr])*+[A-Za-z0-9+/=]{40,}+"
+                    + "(?:(?:\\s|\\\\[nr])++[A-Za-z0-9+/=]{16,}+)*+",
+            Pattern.CASE_INSENSITIVE);
     // Provider keys shaped apikey_<hex>[_<hex>...]. Possessive runs keep this linear on long
     // hexadecimal near misses; where a key may start is decided by keyBoundary.
     private static final Pattern HEX_API_KEY = Pattern.compile("apikey_[0-9a-fA-F]++(?:_[0-9a-fA-F]++)*+");
@@ -929,13 +935,25 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
                         text -> containsIgnoreCase(text, "bearer")),
                 literal("\\bgh[pousr]_[A-Za-z0-9]{36,}\\b", "ghp_", "gho_", "ghu_", "ghs_", "ghr_"),
                 literal("\\bsk-[A-Za-z0-9_-]{20,}\\b", "sk-"),
-                literal("\\bxox[baprs]-[A-Za-z0-9-]{10,}\\b", "xox"));
+                literal("\\bxox[baprs]-[A-Za-z0-9-]{10,}\\b", "xox"),
+                literal("\\bxapp-[A-Za-z0-9-]{10,}", "xapp-"),
+                literal("\\bgithub_pat_[A-Za-z0-9_]{22,}", "github_pat_"),
+                literal("\\bglpat-[A-Za-z0-9_-]{20,}", "glpat-"),
+                literal("\\bnpm_[A-Za-z0-9]{36}\\b", "npm_"),
+                literal("\\b[rs]k_(?:live|test)_[A-Za-z0-9]{16,}", "k_live_", "k_test_"),
+                literal("\\bAIza[A-Za-z0-9_-]{35}", "AIza"),
+                // A signed JSON web token. It starts where a run of its characters does, so that a
+                // long run is read once.
+                literal(
+                        "(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}+\\.eyJ[A-Za-z0-9_-]{8,}+\\.[A-Za-z0-9_-]{16,}+",
+                        "eyJ"));
     }
 
     /**
      * Replaces each complete private key block, from a BEGIN line through the first END line after it.
      * When no END line follows a BEGIN line, none follows a later one either, so the scan stops there
-     * rather than searching the rest of the text again for every later BEGIN line.
+     * rather than searching the rest of the text again for every later BEGIN line. Key text that follows
+     * such a BEGIN line is replaced too.
      */
     private static String redactPrivateKeyBlocks(String text) {
         Matcher begin = PRIVATE_KEY_BEGIN.matcher(text);
@@ -952,9 +970,12 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             searchFrom = end.end();
         }
 
-        return redacted == null
-                ? text
-                : redacted.append(text, copiedThrough, text.length()).toString();
+        String rest = redacted == null ? text : text.substring(copiedThrough);
+        if (searchFrom < text.length() && begin.find(searchFrom)) {
+            rest = PRIVATE_KEY_CUT_OFF.matcher(rest).replaceAll(REDACTED);
+        }
+
+        return redacted == null ? rest : redacted.append(rest).toString();
     }
 
     /**
@@ -1621,15 +1642,18 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             return new AssignmentValue(continues ? continuationEnd(text, end, level) : end, REDACTED);
         }
         String prefix = "";
-        if (text.regionMatches(true, start, "Bearer", 0, 6)
-                && start + 6 < text.length()
-                && Character.isWhitespace(text.charAt(start + 6))) {
-            int tokenStart = start + 6;
+        // "Basic" is an ordinary word too, so its credential has to follow on the same line.
+        String scheme = text.regionMatches(true, start, "Basic ", 0, 6) ? "Basic" : "Bearer";
+        int schemeEnd = start + scheme.length();
+        if (text.regionMatches(true, start, scheme, 0, scheme.length())
+                && schemeEnd < text.length()
+                && Character.isWhitespace(text.charAt(schemeEnd))) {
+            int tokenStart = schemeEnd;
             while (tokenStart < text.length() && Character.isWhitespace(text.charAt(tokenStart))) {
                 tokenStart++;
             }
             if (tokenStart < text.length()) {
-                prefix = "Bearer ";
+                prefix = scheme + " ";
                 start = tokenStart;
             }
         }
