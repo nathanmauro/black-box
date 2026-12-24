@@ -8,6 +8,10 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import dev.nathan.sbaagentic.recording.CaptureHandoffRequest;
 import dev.nathan.sbaagentic.recording.ClosedLoop;
 import dev.nathan.sbaagentic.recording.HandoffCaptureResponse;
@@ -23,19 +27,36 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.stream.IntStream;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.springframework.boot.test.system.CapturedOutput;
-import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.slf4j.LoggerFactory;
 
-@ExtendWith(OutputCaptureExtension.class)
 @DisplayName("Account for open loops across a session's handoffs and list the ones nobody closed")
 class HandoffCarryForwardTest {
 
     private static final Instant START = Instant.parse("2026-12-01T12:00:00Z");
 
     private final InMemoryHandoffStore store = new InMemoryHandoffStore(START);
+    private final Logger captureLog = (Logger) LoggerFactory.getLogger(StructuredCaptureService.class);
+    private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
+    private Level originalLevel;
+
+    /** A server test that ran earlier in this process may have left the root level at WARN. */
+    @BeforeEach
+    void captureInfoLogs() {
+        originalLevel = captureLog.getLevel();
+        captureLog.setLevel(Level.INFO);
+        logs.start();
+        captureLog.addAppender(logs);
+    }
+
+    @AfterEach
+    void releaseLogs() {
+        captureLog.detachAppender(logs);
+        captureLog.setLevel(originalLevel);
+    }
 
     @Test
     void anOpenLoopExpiresAWeekAfterItsSessionGoesQuietAndReturnsWhenTheSessionDoes() {
@@ -159,7 +180,7 @@ class HandoffCarryForwardTest {
     }
 
     @Test
-    void aCloseByWordingWorksIsLoggedByIdAndTheReplyPointsAtIds(CapturedOutput output) {
+    void aCloseByWordingWorksIsLoggedByIdAndTheReplyPointsAtIds() {
         HandoffCarryForward loops = loops(Settings.defaults());
         String id = capture(loops, "s", List.of("Rerun CI")).openLoopIds().getFirst();
         store.at(START.plusSeconds(60));
@@ -169,9 +190,10 @@ class HandoffCarryForwardTest {
 
         assertThat(next.closed()).containsExactly("rerun  ci");
         assertThat(next.hint()).contains("1 close matched by wording");
-        assertThat(output.getOut())
-                .contains("closed loop " + id + " by wording, not by id")
-                .doesNotContainIgnoringCase("rerun");
+        assertThat(logs.list)
+                .extracting(ILoggingEvent::getFormattedMessage)
+                .anySatisfy(line -> assertThat(line).contains("closed loop " + id + " by wording, not by id"))
+                .allSatisfy(line -> assertThat(line).doesNotContainIgnoringCase("rerun"));
         assertThat(loops.unaccounted(null, 720, 50, "all").total()).isZero();
     }
 
