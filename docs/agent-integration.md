@@ -482,6 +482,8 @@ but stays on record under its id, where a later handoff can close it or bring it
   still has open loops, the reply opens with a `hint` that says NOT TAKEN OVER and gives the exact
   `takesOver` to send, and `notTakenOver` lists the handoff and how many loops stay on it. A handoff
   that cannot be taken over is reported under `unresolved`, and nothing changes there.
+  That includes a checkpoint, so a session that left only a checkpoint cannot be taken over; state
+  its open loops in the new handoff instead.
 - **What was replaced.** Every handoff stores `replaces`, the full ids of the handoffs it replaced, and
   recall returns it. An empty list means it replaced none. A handoff stored before this was recorded
   has no `replaces`; for those, an id in a later summary still counts as a replacement, because that is
