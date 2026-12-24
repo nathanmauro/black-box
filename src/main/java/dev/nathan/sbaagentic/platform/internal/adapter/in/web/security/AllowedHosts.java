@@ -1,8 +1,8 @@
 package dev.nathan.sbaagentic.platform.internal.adapter.in.web.security;
 
-import java.net.URI;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -13,6 +13,7 @@ final class AllowedHosts {
 
     private static final Pattern LOOPBACK = Pattern.compile("localhost|127(?:\\.\\d{1,3}){3}|\\[::1]");
     private static final Pattern ENTRY = Pattern.compile("(?:[a-z0-9._-]+|\\[[0-9a-f:.]+])(?::\\d{1,5})?");
+    private static final Pattern WEB_ORIGIN = Pattern.compile("https?://([^/?#]+)", Pattern.CASE_INSENSITIVE);
     private static final Pattern PORT = Pattern.compile(":\\d*$");
 
     private final Set<String> configured;
@@ -38,15 +39,11 @@ final class AllowedHosts {
 
     /** A page may call the server that served it, or be served from a configured host name. */
     boolean allowsOrigin(String origin, String host) {
-        String authority;
-        try {
-            authority = URI.create(origin.strip()).getRawAuthority();
-        } catch (IllegalArgumentException malformed) {
+        Matcher page = WEB_ORIGIN.matcher(origin.strip());
+        if (!page.matches()) {
             return false;
         }
-        if (authority == null) {
-            return false;
-        }
+        String authority = page.group(1);
 
         return authority.equalsIgnoreCase(host.strip()) || isConfigured(authority.toLowerCase(Locale.ROOT));
     }

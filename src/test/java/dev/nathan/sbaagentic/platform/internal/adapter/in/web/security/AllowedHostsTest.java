@@ -44,12 +44,26 @@ class AllowedHostsTest {
         assertThat(standard.allowsOrigin("https://box.example", "localhost:8766"))
                 .isFalse();
         assertThat(standard.allowsOrigin("null", "localhost:8766")).isFalse();
+        assertThat(standard.allowsOrigin("app://localhost:8766", "localhost:8766"))
+                .isFalse();
         assertThat(standard.allowsOrigin("", "localhost:8766")).isFalse();
         assertThat(standard.allowsOrigin("http://not a host", "localhost:8766")).isFalse();
 
         // A proxy may pass the page's origin on and address the server by its loopback name.
         assertThat(new AllowedHosts("box.example").allowsOrigin("https://box.example", "localhost:8766"))
                 .isTrue();
+    }
+
+    @Test
+    void anEntryWithAPortKeepsOutTheOtherAppsOfThatName() {
+        var hosts = new AllowedHosts("box.example:8766");
+
+        assertThat(hosts.allowsOrigin("https://box.example:8766", "box.example:8766"))
+                .isTrue();
+        assertThat(hosts.allowsOrigin("https://box.example:9000", "box.example:8766"))
+                .isFalse();
+        assertThat(hosts.allowsOrigin("https://box.example", "box.example:8766"))
+                .isFalse();
     }
 
     @ParameterizedTest

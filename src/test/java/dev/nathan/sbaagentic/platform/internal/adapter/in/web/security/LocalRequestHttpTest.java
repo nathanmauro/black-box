@@ -99,6 +99,49 @@ class LocalRequestHttpTest {
         assertThat(post("/mcp", TOOLS, host, ACCEPT)).startsWith("HTTP/1.1 415");
     }
 
+    @Test
+    void headerNamesInLowerCaseWorkTheSame() throws Exception {
+        String[] headers = {
+            "host: localhost:" + port, "accept: application/json, text/event-stream", "content-type: application/json"
+        };
+
+        assertThat(post("/mcp", TOOLS, headers)).startsWith("HTTP/1.1 200");
+    }
+
+    @Test
+    void askingMcpForAStreamStillAnswersMethodNotAllowed() throws Exception {
+        assertThat(get("/mcp", "Host: localhost:" + port, "Accept: text/event-stream"))
+                .startsWith("HTTP/1.1 405");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"HEAD", "OPTIONS", "DELETE"})
+    void anUnknownHostNameIsRefusedForEveryMethod(String method) throws Exception {
+        assertThat(exchange(method + " /no-such-page", "", "Host: other.example"))
+                .startsWith("HTTP/1.1 403");
+    }
+
+    @Test
+    void aRequestWithoutAHostIsRefused() throws Exception {
+        assertThat(get("/api/status", "Accept: */*")).startsWith("HTTP/1.1 400");
+        assertThat(get("/api/status", "Host:")).containsPattern("^HTTP/1.1 40[03]");
+    }
+
+    @Test
+    void anotherSiteMayLinkHereButNotEmbedAnything() throws Exception {
+        String host = "Host: localhost:" + port;
+        String crossSite = "Sec-Fetch-Site: cross-site";
+
+        assertThat(get("/", host, crossSite, "Sec-Fetch-Mode: navigate")).startsWith("HTTP/1.1 200");
+        assertThat(get("/api/status", host, crossSite, "Sec-Fetch-Mode: no-cors"))
+                .startsWith("HTTP/1.1 403")
+                .contains("cross_site_not_allowed");
+        assertThat(post("/api/sessions/summarize-missing", "", host, crossSite, "Sec-Fetch-Mode: navigate"))
+                .startsWith("HTTP/1.1 403");
+        assertThat(get("/api/status", host, "Sec-Fetch-Site: same-origin", "Sec-Fetch-Mode: cors"))
+                .startsWith("HTTP/1.1 200");
+    }
+
     private String mcp(String contentType, String... headers) throws IOException {
         String[] all = Arrays.copyOf(headers, headers.length + 2);
         all[headers.length] = ACCEPT;

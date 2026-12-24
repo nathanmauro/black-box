@@ -723,13 +723,15 @@ database, not the service database. See [PostgreSQL](postgres-backend.md).
 With authentication off, the server answers only requests addressed to `localhost`, `127.0.0.1` or
 `[::1]`, and among web pages only its own. Agents, hooks and command-line clients that call one of
 those names need no setting. Any other name gets `403` with `host_not_allowed` or
-`origin_not_allowed`, and the log names the refused value once.
+`origin_not_allowed`, and the log names the refused value once. Another site may link to a page here,
+but a browser that reports a cross-site image, script or form gets `403` with `cross_site_not_allowed`.
 
 Set `SBA_ALLOWED_HOSTS` when clients reach the server by another name: a reverse proxy, a LAN or VPN
 name, another container, or `host.docker.internal`. For example,
-`SBA_ALLOWED_HOSTS=box.example,black-box:8766`. An entry without a port covers every port. Schemes,
-paths and wildcards are not accepted. The setting is not a login: whoever can reach the port under an
-allowed name can read and write the history.
+`SBA_ALLOWED_HOSTS=box.example:8766,black-box:8766`. Schemes, paths and wildcards are not accepted.
+Give the port when other apps share the name, as in `box.example:8766`: an entry without a port
+covers every port, so pages of every other app on that name can write here too. The setting is not a
+login: whoever can reach the port under an allowed name can read and write the history.
 
 `/mcp` accepts `Content-Type: application/json` only and answers `415` to anything else.
 
