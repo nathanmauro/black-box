@@ -173,16 +173,41 @@ class HandoffCarryForwardTest {
         assertThat(loops.unaccounted(null, 720, 50, "all").total()).isZero();
     }
 
+    @Test
+    void carryingLimitedToOneRepoCopiesEveryLoopThereAndSetsThemAsideElsewhere() {
+        Settings coordinatorOnly = new Settings(true, true, 0, 168, null, null, "/example/coordinator");
+        HandoffCarryForward loops = loops(coordinatorOnly);
+        List<String> many =
+                IntStream.rangeClosed(1, 25).mapToObj(i -> "Loop " + i).toList();
+        captureIn("/example/coordinator", loops, "coordinator", many);
+        captureIn("/example/other", loops, "other", many);
+
+        HandoffCaptureResponse coordinator = captureIn("/example/coordinator", loops, "coordinator", List.of());
+        HandoffCaptureResponse other = captureIn("/example/other", loops, "other", List.of());
+
+        assertThat(coordinator.openLoops()).containsExactlyInAnyOrderElementsOf(many);
+        assertThat(coordinator.carried()).hasSize(25);
+        assertThat(coordinator.setAside()).isEmpty();
+        assertThat(other.openLoops()).isEmpty();
+        assertThat(other.carried()).isEmpty();
+        assertThat(other.setAside()).extracting(SetAsideLoop::loop).containsExactlyInAnyOrderElementsOf(many);
+    }
+
     private HandoffCarryForward loops(Settings settings) {
         return new HandoffCarryForward(store, settings, store);
     }
 
     private HandoffCaptureResponse capture(
             HandoffCarryForward loops, String session, List<String> open, ClosedLoop... closes) {
+        return captureIn("/example/repo", loops, session, open, closes);
+    }
+
+    private HandoffCaptureResponse captureIn(
+            String repo, HandoffCarryForward loops, String session, List<String> open, ClosedLoop... closes) {
         StructuredCaptureService service = new StructuredCaptureService(
                 store, new RedactionService(new IngestionProperties()), scope -> List.of(scope), loops);
 
-        return service.captureHandoff(new CaptureHandoffRequest(
-                "claude", session, "/example/repo", null, "Summary", open, null, null, List.of(closes)));
+        return service.captureHandoff(
+                new CaptureHandoffRequest("claude", session, repo, null, "Summary", open, null, null, List.of(closes)));
     }
 }

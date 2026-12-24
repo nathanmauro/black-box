@@ -31,7 +31,8 @@ All notable changes to this project will be documented in this file.
   a `hint`.
 - `SBA_HANDOFF_CARRY_FORWARD` (default `false`) copies unmentioned loops onto the new handoff instead
   of setting them aside, up to `SBA_HANDOFF_CARRY_CAP` (default 20).
-  `SBA_HANDOFF_CARRY_SESSION_PATTERN` and `SBA_HANDOFF_CARRY_REPO_PATTERN` narrow it.
+  `SBA_HANDOFF_CARRY_SESSION_PATTERN` and `SBA_HANDOFF_CARRY_REPO_PATTERN` narrow it. The
+  `captureHandoff` description says what happens to an unmentioned loop in each case.
   `SBA_HANDOFF_LOOP_LEDGER=false` turns the accounting off. `scripts/replay-open-loops.sh` replays
   recorded handoffs under each set of rules; see the [open-loop replay](docs/carry-forward-loop-ids.md).
 - `unaccountedLoops` (MCP), `GET /api/handoffs/unaccounted` and the `unaccounted` CLI command list

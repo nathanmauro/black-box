@@ -10,9 +10,9 @@ import java.util.List;
  * amnesiac agent recalls to avoid re-deciding what was already decided.
  *
  * <p>A new handoff replaces its session's previous one, and every open loop the previous one held
- * gets one outcome: stated again, closed in {@code closedLoops}, or set aside under its id (copied
- * forward instead when carry-forward is on). An entry of {@code openLoops} may start with an earlier
- * loop's id to keep that loop or reword it.
+ * gets one outcome: stated again, closed in {@code closedLoops}, or set aside under its id. Where
+ * carry-forward applies to the session and repo, it is copied forward instead, up to the carry cap.
+ * An entry of {@code openLoops} may start with an earlier loop's id to keep that loop or reword it.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record CaptureHandoffRequest(

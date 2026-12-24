@@ -506,6 +506,17 @@ an agent that rewords a loop without sending its id then leaves both wordings op
 aside with reason `cap`. `SBA_HANDOFF_CARRY_SESSION_PATTERN` and `SBA_HANDOFF_CARRY_REPO_PATTERN`
 limit carrying to client session ids or repo paths that fully match; other sessions set loops aside.
 
+For example, to carry every loop for one long-lived coordinator and set loops aside everywhere else:
+
+```bash
+SBA_HANDOFF_CARRY_FORWARD=true
+SBA_HANDOFF_CARRY_REPO_PATTERN=/path/to/coordinator
+SBA_HANDOFF_CARRY_CAP=0
+```
+
+A pattern alone carries nothing: `SBA_HANDOFF_CARRY_FORWARD` must also be `true`. With the default
+cap, a handoff carries 20 loops at most and sets the least recently touched ones aside.
+
 `SBA_HANDOFF_LOOP_LEDGER=false`, with carrying off as well, stores each handoff exactly as given,
 with no lookup of earlier ones. Accounting reads and writes under one in-process lock, which relies
 on the single API process the storage profiles already require.

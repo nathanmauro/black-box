@@ -54,8 +54,8 @@ public record HandoffCaptureResponse(
     /**
      * A loop that left the chain's current handoff without being closed.
      *
-     * @param reason {@code not-restated} when carry-forward is off, {@code cap} when the handoff
-     *     already carried as many loops as it may
+     * @param reason {@code not-restated} when carry-forward does not apply, {@code cap} when the
+     *     handoff already carried as many loops as it may
      */
     public record SetAsideLoop(String id, String loop, String reason) {}
 
