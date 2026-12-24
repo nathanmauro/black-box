@@ -6,7 +6,19 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      "/api": { target: "http://127.0.0.1:8766", changeOrigin: true },
+      "/api": {
+        target: "http://127.0.0.1:8766",
+        changeOrigin: true,
+        // The server answers only its own pages. Requests from the dev server's pages count as
+        // that; any other Origin is passed on unchanged, and refused there.
+        configure: (proxy) => {
+          proxy.on("proxyReq", (proxied, request) => {
+            if (request.headers.origin === `http://${request.headers.host}`) {
+              proxied.removeHeader("origin");
+            }
+          });
+        },
+      },
     },
   },
   build: {

@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- With authentication off, the server answers only requests addressed to `localhost`, `127.0.0.1` or
+  `[::1]`, and only its own web pages; `/mcp` takes `application/json` only. If you reach it by another
+  name (a reverse proxy, a LAN or VPN name, another container), list that name in the new
+  `SBA_ALLOWED_HOSTS`; see [Host names](docs/operations.md#host-names). Agents, hooks and scripts that
+  use a loopback address need no change.
 - Recall with no embedding model running now answers questions, not only exact phrases. Notes that
   share the question's words follow the exact-phrase hits, so "why did we choose token rotation"
   finds the decision that says "refresh-token rotation". Ids, paths and symbols still match only

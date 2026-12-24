@@ -5,6 +5,10 @@ cloud deployment must enable authentication before exposing its listener. This i
 prototype workspace with one user and one agent token. It does not provide tenant isolation,
 per-agent permissions, invitations, or an OAuth authorization server.
 
+While authentication is off, the server answers only loopback names and the ones listed in
+[`SBA_ALLOWED_HOSTS`](operations.md#host-names). With authentication on, that setting has no effect:
+the browser session with its CSRF check, or the agent token, decides instead.
+
 ## Configuration
 
 | Environment variable | Meaning |

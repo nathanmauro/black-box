@@ -37,6 +37,7 @@ import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.session.DisableEncodeUrlFilter;
 
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
@@ -154,9 +155,11 @@ public class WebSecurityConfiguration {
 
     @Bean
     @Order(3)
-    SecurityFilterChain localSecurity(HttpSecurity http) throws Exception {
+    SecurityFilterChain localSecurity(HttpSecurity http, Environment environment) throws Exception {
+        var hosts = new AllowedHosts(environment.getProperty(AllowedHosts.SETTING, ""));
 
         return http.csrf(csrf -> csrf.disable())
+                .addFilterBefore(new LocalRequestFilter(hosts), DisableEncodeUrlFilter.class)
                 .authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll())
                 .build();
     }

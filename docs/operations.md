@@ -267,6 +267,7 @@ These tables cover the application variables; hook and wrapper variables are sep
 | `SBA_HANDOFF_CARRY_REPO_PATTERN`       | blank                                        | Limit carry-forward to repo paths this regex fully matches; carries nothing unless `SBA_HANDOFF_CARRY_FORWARD` is `true`                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `SBA_PORT`                             | `8766`                                       | HTTP port                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `SBA_BIND_ADDRESS`                     | `127.0.0.1`                                  | Bind address; authentication is optional and disabled by default. Enable [authentication](authentication.md) and HTTPS before network exposure.                                                                                                                                                                                                                                                                                                                                                                                         |
+| `SBA_ALLOWED_HOSTS`                    | Empty                                        | Extra host names this server answers to while authentication is off, comma-separated, each with an optional port. [Host names](#host-names)                                                                                                                                                                                                                                                                                                                                                                                             |
 | `SBA_DATASOURCE_URL`                   | `jdbc:sqlite:sba-agentic.db`                 | Default SQLite location; the PostgreSQL profile defaults to `jdbc:postgresql://localhost:5432/blackbox`.                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `SPRING_PROFILES_ACTIVE`               | No PostgreSQL profile                        | Set `postgres` to select the PostgreSQL driver, schema, and SQL behavior.                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `SBA_DATASOURCE_USERNAME`              | `blackbox`                                   | PostgreSQL database role                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
@@ -713,6 +714,21 @@ PostgreSQL support starts with one authoritative API replica. It adds neither lo
 multi-replica coordination. The opt-in contract test reads `SBA_POSTGRES_TEST_URL`,
 `SBA_POSTGRES_TEST_USERNAME`, and `SBA_POSTGRES_TEST_PASSWORD`; these select a disposable test
 database, not the service database. See [PostgreSQL](postgres-backend.md).
+
+#### Host names
+
+With authentication off, the server answers only requests addressed to `localhost`, `127.0.0.1` or
+`[::1]`, and among web pages only its own. Agents, hooks and command-line clients that call one of
+those names need no setting. Any other name gets `403` with `host_not_allowed` or
+`origin_not_allowed`, and the log names the refused value once.
+
+Set `SBA_ALLOWED_HOSTS` when clients reach the server by another name: a reverse proxy, a LAN or VPN
+name, another container, or `host.docker.internal`. For example,
+`SBA_ALLOWED_HOSTS=box.example,black-box:8766`. An entry without a port covers every port. Schemes,
+paths and wildcards are not accepted. The setting is not a login: whoever can reach the port under an
+allowed name can read and write the history.
+
+`/mcp` accepts `Content-Type: application/json` only and answers `415` to anything else.
 
 ### Summaries and local AI
 
