@@ -1,8 +1,12 @@
 package dev.nathan.sbaagentic.recording;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class HumanTurnsTest {
 
@@ -199,5 +203,31 @@ class HumanTurnsTest {
         assertThat(HumanTurns.stripBoilerplate("<task-notification>\n<task-id>x</task-id>\n</task-notification>"))
                 .isEmpty();
         assertThat(HumanTurns.stripBoilerplate(null)).isEmpty();
+    }
+
+    @Test
+    void whitespaceAroundAWrappedCommandIsDropped() {
+        assertThat(HumanTurns.extract(
+                        "UserPromptSubmit",
+                        "<command-name>\n /review \n</command-name>\n<command-args>\n the parser \n</command-args>"))
+                .contains("/review the parser");
+        assertThat(HumanTurns.extract("UserPromptSubmit", "<bash-input>\n git status \n</bash-input>"))
+                .contains("! git status");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"command-name", "command-args", "bash-input"})
+    void aLongRunOfSpacesInAnUnclosedTagIsReadQuickly(String tag) {
+        String text = "<" + tag + ">" + " ".repeat(19_000) + "x";
+
+        assertTimeoutPreemptively(Duration.ofSeconds(2), () -> HumanTurns.stripBoilerplate(text));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"source", "input"})
+    void aLongRunOfSpacesInAVoiceDelegationIsReadQuickly(String tag) {
+        String text = "<realtime_delegation><" + tag + ">" + " ".repeat(19_000) + "x";
+
+        assertTimeoutPreemptively(Duration.ofSeconds(2), () -> HumanTurns.extract("UserPromptSubmit", text));
     }
 }

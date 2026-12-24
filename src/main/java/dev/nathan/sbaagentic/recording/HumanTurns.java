@@ -63,13 +63,13 @@ public final class HumanTurns {
     private static final Pattern PASTED_CONTENT =
             Pattern.compile("<pasted_content\\b[^>]*>.*?(?:</pasted_content>|\\z)", Pattern.DOTALL);
 
-    private static final Pattern COMMAND_NAME =
-            Pattern.compile("<command-name>\\s*(.*?)\\s*</command-name>", Pattern.DOTALL);
+    // These capture the padding and strip it afterwards. Optional whitespace on both sides of a lazy
+    // group makes the matcher try every split of a long run of spaces.
+    private static final Pattern COMMAND_NAME = Pattern.compile("<command-name>(.*?)</command-name>", Pattern.DOTALL);
 
-    private static final Pattern COMMAND_ARGS =
-            Pattern.compile("<command-args>\\s*(.*?)\\s*</command-args>", Pattern.DOTALL);
+    private static final Pattern COMMAND_ARGS = Pattern.compile("<command-args>(.*?)</command-args>", Pattern.DOTALL);
 
-    private static final Pattern BASH_INPUT = Pattern.compile("<bash-input>\\s*(.*?)\\s*</bash-input>", Pattern.DOTALL);
+    private static final Pattern BASH_INPUT = Pattern.compile("<bash-input>(.*?)</bash-input>", Pattern.DOTALL);
 
     private static final String CODEX_REQUEST_HEADER = "## My request for Codex:";
 
@@ -77,9 +77,9 @@ public final class HumanTurns {
 
     private static final String REALTIME_DELEGATION = "<realtime_delegation>";
 
-    private static final Pattern REALTIME_SOURCE = Pattern.compile("<source>\\s*(.*?)\\s*(?:</source>|\\z)", Pattern.DOTALL);
+    private static final Pattern REALTIME_SOURCE = Pattern.compile("<source>(.*?)(?:</source>|\\z)", Pattern.DOTALL);
 
-    private static final Pattern REALTIME_INPUT = Pattern.compile("<input>\\s*(.*?)\\s*(?:</input>|\\z)", Pattern.DOTALL);
+    private static final Pattern REALTIME_INPUT = Pattern.compile("<input>(.*?)(?:</input>|\\z)", Pattern.DOTALL);
 
     private static final Pattern REALTIME_DELTA =
             Pattern.compile("<transcript_delta>(.*?)(?:</transcript_delta>|\\z)", Pattern.DOTALL);
@@ -153,7 +153,9 @@ public final class HumanTurns {
         }
         result = PASTED_CONTENT.matcher(result).replaceAll("[pasted]");
         result = unwrapCommand(result);
-        result = BASH_INPUT.matcher(result).replaceAll(match -> Matcher.quoteReplacement("! " + match.group(1)));
+        result = BASH_INPUT
+                .matcher(result)
+                .replaceAll(match -> Matcher.quoteReplacement("! " + match.group(1).strip()));
 
         return tidy(result);
     }
@@ -178,7 +180,7 @@ public final class HumanTurns {
      */
     private static String voiceTurn(String text) {
         Matcher source = REALTIME_SOURCE.matcher(text);
-        boolean tailFlush = source.find() && source.group(1).equals("transcript_tail_flush");
+        boolean tailFlush = source.find() && source.group(1).strip().equals("transcript_tail_flush");
         if (tailFlush) {
             Matcher delta = REALTIME_DELTA.matcher(text);
             if (!delta.find()) {
@@ -207,7 +209,10 @@ public final class HumanTurns {
             return text;
         }
         Matcher args = COMMAND_ARGS.matcher(text);
-        String command = args.find() && !args.group(1).isBlank() ? name.group(1) + " " + args.group(1) : name.group(1);
+        String command = name.group(1).strip();
+        if (args.find() && !args.group(1).isBlank()) {
+            command += " " + args.group(1).strip();
+        }
         String rest = COMMAND_ARGS.matcher(COMMAND_NAME.matcher(text).replaceAll("")).replaceAll("");
 
         return command + "\n" + rest;
