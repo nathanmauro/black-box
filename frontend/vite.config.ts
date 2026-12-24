@@ -11,12 +11,10 @@ export default defineConfig({
         changeOrigin: true,
         // The server answers only its own pages. Requests from the dev server's pages count as
         // that; any other Origin is passed on unchanged, and refused there.
-        configure: (proxy) => {
-          proxy.on("proxyReq", (proxied, request) => {
-            if (request.headers.origin === `http://${request.headers.host}`) {
-              proxied.removeHeader("origin");
-            }
-          });
+        bypass: (request) => {
+          if (request.headers.origin === `http://${request.headers.host}`) {
+            delete request.headers.origin;
+          }
         },
       },
     },
