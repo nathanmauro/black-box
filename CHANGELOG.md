@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- The server and its commands no longer read an `application.yml` or `application.properties` that
+  happens to be in the working directory. If you keep settings in such a file, name it with
+  `SPRING_CONFIG_ADDITIONAL_LOCATION=file:/path/to/application.yml`. A location you already set
+  explicitly works as before.
 - With authentication off, the server answers only requests addressed to `localhost`, `127.0.0.1` or
   `[::1]`, and only its own web pages; `/mcp` takes `application/json` only. If you reach it by another
   name (a reverse proxy, a LAN or VPN name, another container), list that name in the new

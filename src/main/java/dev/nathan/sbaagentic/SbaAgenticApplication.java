@@ -3,6 +3,7 @@ package dev.nathan.sbaagentic;
 import dev.nathan.sbaagentic.platform.CliCommands;
 import dev.nathan.sbaagentic.recording.ToolOutputMaintenance;
 import java.time.Clock;
+import java.util.HashMap;
 import java.util.Map;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
@@ -44,14 +45,18 @@ public class SbaAgenticApplication {
         if (args.length > 0 && !args[0].startsWith("--") && !CliCommands.isCommand(args[0])) {
             throw new IllegalArgumentException("Unknown command: " + args[0]);
         }
+        Map<String, Object> defaults = new HashMap<>();
+        // Spring would also read application.yml from whatever directory the command runs in. As a
+        // default, this gives way to a location the user sets, and additional locations still load.
+        defaults.put("spring.config.location", "classpath:/");
         SpringApplication application = new SpringApplication(SbaAgenticApplication.class);
         boolean cli = args.length > 0 && CliCommands.isCommand(args[0]);
         if (cli) {
             application.setWebApplicationType(WebApplicationType.NONE);
-            application.setDefaultProperties(Map.of(
-                    "spring.main.banner-mode", "off",
-                    "logging.level.root", "ERROR"));
+            defaults.put("spring.main.banner-mode", "off");
+            defaults.put("logging.level.root", "ERROR");
         }
+        application.setDefaultProperties(defaults);
         var context = application.run(args);
         if (cli) {
             context.close();

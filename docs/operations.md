@@ -251,6 +251,9 @@ compacted transcript. The cloud build uses [`Dockerfile.cloud`](../Dockerfile.cl
 Defaults are defined in [`application.yml`](../src/main/resources/application.yml),
 [`application-postgres.yml`](../src/main/resources/application-postgres.yml), and
 [`AuthSettings`](../src/main/java/dev/nathan/sbaagentic/platform/internal/adapter/in/web/security/AuthSettings.java).
+Only the packaged files are read by default; an `application.yml` in the working directory or beside
+the JAR is not. To add a file of your own, name it:
+`SPRING_CONFIG_ADDITIONAL_LOCATION=file:/path/to/application.yml`.
 These tables cover the application variables; hook and wrapper variables are separate below.
 
 ### Server, storage, authentication, and navigation
