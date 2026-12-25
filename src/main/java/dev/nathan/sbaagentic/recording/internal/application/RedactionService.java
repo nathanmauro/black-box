@@ -164,11 +164,26 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
     private static final Pattern PRIVATE_KEY_END =
             Pattern.compile("-----END [^-\\r\\n]*PRIVATE KEY-----", Pattern.CASE_INSENSITIVE);
     // A private key block cut off before its END line: the BEGIN line and the full lines of key text
-    // after it. The BEGIN line alone, as in a search pattern or a sentence, is not a key.
+    // after it. The BEGIN line alone, as in a search pattern or a sentence, is not a key. Tools print
+    // the lines behind quote markers, a file name with a dash (grep -A) or a line number (cat -n); the
+    // file name has to be the same on every line. Header lines and blank lines may come first.
+    private static final String KEY_LINE_BREAK = "(?:\\s|\\\\[nr])";
+    private static final String KEY_LINE_QUOTE = "(?:>[ \\t]*+)*+";
+    private static final String KEY_LINE_FILE = "(?:[^\\s\\\\]{0,200}?-)??";
+    private static final String KEY_LINE_NUMBER = "(?:\\d{1,9} {0,4}+(?:\\t|\\\\t|→|[:|-])[ \\t]*+)?";
     private static final Pattern PRIVATE_KEY_CUT_OFF = Pattern.compile(
-            "-----BEGIN [^-\\r\\n]*PRIVATE KEY-----(?:\\s|\\\\[nr])*+[A-Za-z0-9+/=]{40,}+"
-                    + "(?:(?:\\s|\\\\[nr])++[A-Za-z0-9+/=]{16,}+)*+",
+            "-----BEGIN [^-\\r\\n]*PRIVATE KEY-----"
+                    + "(?:" + KEY_LINE_BREAK + "++" + KEY_LINE_QUOTE + KEY_LINE_FILE + KEY_LINE_NUMBER
+                    + "(?:[A-Za-z][A-Za-z0-9-]{0,40}+:[^\\r\\n\\\\]{0,200}+|(?=" + KEY_LINE_BREAK + ")))"
+                    + "{0,8}+"
+                    + KEY_LINE_BREAK + "*+" + KEY_LINE_QUOTE + "(" + KEY_LINE_FILE + ")" + KEY_LINE_NUMBER
+                    + "[A-Za-z0-9+/=]{40,}+"
+                    + "(?:" + KEY_LINE_BREAK + "++" + KEY_LINE_QUOTE + "\\1" + KEY_LINE_NUMBER
+                    + "[A-Za-z0-9+/=]{16,}+)*+",
             Pattern.CASE_INSENSITIVE);
+    // Generated keys have a digit or a capital early on; names such as glpat-prefix-is-for-tokens
+    // don't, and stay.
+    private static final String GENERATED = "(?=[a-z_-]{0,64}+[A-Z0-9])";
     // Provider keys shaped apikey_<hex>[_<hex>...]. Possessive runs keep this linear on long
     // hexadecimal near misses; where a key may start is decided by keyBoundary.
     private static final Pattern HEX_API_KEY = Pattern.compile("apikey_[0-9a-fA-F]++(?:_[0-9a-fA-F]++)*+");
@@ -936,11 +951,11 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
                 literal("\\bgh[pousr]_[A-Za-z0-9]{36,}\\b", "ghp_", "gho_", "ghu_", "ghs_", "ghr_"),
                 literal("\\bsk-[A-Za-z0-9_-]{20,}\\b", "sk-"),
                 literal("\\bxox[baprs]-[A-Za-z0-9-]{10,}\\b", "xox"),
-                literal("\\bxapp-[A-Za-z0-9-]{10,}", "xapp-"),
-                literal("\\bgithub_pat_[A-Za-z0-9_]{22,}", "github_pat_"),
-                literal("\\bglpat-[A-Za-z0-9_-]{20,}", "glpat-"),
-                literal("\\bnpm_[A-Za-z0-9]{36}\\b", "npm_"),
-                literal("\\b[rs]k_(?:live|test)_[A-Za-z0-9]{16,}", "k_live_", "k_test_"),
+                literal("\\bxapp-" + GENERATED + "[A-Za-z0-9-]{10,}", "xapp-"),
+                literal("\\bgithub_pat_" + GENERATED + "[A-Za-z0-9_]{22,}", "github_pat_"),
+                literal("\\bglpat-" + GENERATED + "[A-Za-z0-9_-]{20,}", "glpat-"),
+                literal("\\bnpm_" + GENERATED + "[A-Za-z0-9]{36}\\b", "npm_"),
+                literal("\\b[rs]k_(?:live|test)_" + GENERATED + "[A-Za-z0-9]{16,}", "k_live_", "k_test_"),
                 literal("\\bAIza[A-Za-z0-9_-]{35}", "AIza"),
                 // A signed JSON web token. It starts where a run of its characters does, so that a
                 // long run is read once.

@@ -20,18 +20,18 @@ class RedactionServiceTest {
         RedactionService redactionService = redactionService();
 
         String redacted = redactionService.redact("""
-                before
-                -----BEGIN RSA PRIVATE KEY-----
-                private material
-                -----END RSA PRIVATE KEY-----
-                after
-                """);
+            before
+            -----BEGIN RSA PRIVATE KEY-----
+            private material
+            -----END RSA PRIVATE KEY-----
+            after
+            """);
 
         assertThat(redacted).isEqualTo("""
-                before
-                [REDACTED]
-                after
-                """);
+            before
+            [REDACTED]
+            after
+            """);
     }
 
     @Test
@@ -84,8 +84,72 @@ class RedactionServiceTest {
                 .isEqualTo("grep -- '-----BEGIN PRIVATE KEY-----' notes.txt");
     }
 
+    static Stream<String> printedCutOffKeys() {
+        String begin = "-----BEGIN PRIVATE KEY-----";
+        String line = "F4KE7fake".repeat(7);
+
+        return Stream.of(
+                "     1\t" + begin + "\n     2\t" + line + "\n     3\t" + line,
+                "     1\\t" + begin + "\\n     2\\t" + line + "\\n     3\\t" + line,
+                "     1→" + begin + "\n     2→" + line + "\n     3→" + line,
+                "tls.key:" + begin + "\ntls.key-" + line + "\ntls.key-" + line,
+                "my-tls.key:9:" + begin + "\nmy-tls.key-10-" + line + "\nmy-tls.key-11-" + line,
+                "9:" + begin + "\n10-" + line + "\n11-" + line,
+                "> " + begin + "\n> " + line + "\n> " + line,
+                "-" + begin + "\n-" + line + "\n-" + line,
+                begin + "\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-256-CBC,F4KE\n\n" + line + "\n" + line,
+                "1\t" + begin + "\n2\tProc-Type: 4,ENCRYPTED\n3\t\n4\t" + line + "\n5\t" + line);
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = {"-eyJ", "eyJaaaaaaaaa.", "-----BEGIN PRIVATE KEY-----\n", "glpat-", "Basic "})
+    @MethodSource("printedCutOffKeys")
+    void redactsACutOffPrivateKeyAsToolsPrintIt(String text) {
+        assertThat(redactionService().redact(text + "\nafter it"))
+                .endsWith("[REDACTED]\nafter it")
+                .doesNotContain("F4KE7");
+    }
+
+    @Test
+    void keepsTheLinesAfterACutOffPrivateKeyThatBelongToOtherFiles() {
+        String line = "F4KE7fake".repeat(7);
+
+        assertThat(redactionService()
+                        .redact("tls.key:-----BEGIN PRIVATE KEY-----\ntls.key-" + line
+                                + "\nnotes.txt-internationalization"))
+                .isEqualTo("tls.key:[REDACTED]\nnotes.txt-internationalization");
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "github_pat_expiration_days_remaining",
+                "xapp-token-rotation",
+                "glpat-prefix-is-for-personal-tokens",
+                "sk_test_internationalization"
+            })
+    void keepsNamesThatOnlyStartLikeAProviderKey(String name) {
+        assertThat(redactionService().redact("rename " + name + " here")).isEqualTo("rename " + name + " here");
+    }
+
+    @Test
+    void readsALongCutOffPrivateKeyWithoutRunningOutOfStack() {
+        String text = "-----BEGIN PRIVATE KEY-----" + ("\n> " + "F4KE7fake".repeat(7)).repeat(20_000);
+
+        // Long text is shortened first, which can leave the start of one key line.
+        assertThat(redactionService().redact(text)).startsWith("[REDACTED]").hasSizeLessThan(60);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "-eyJ",
+                "eyJaaaaaaaaa.",
+                "-----BEGIN PRIVATE KEY-----\n",
+                "-----BEGIN PRIVATE KEY-----\na-b-c-d: e-f\n",
+                "-----BEGIN PRIVATE KEY-----\n1-2-3-4-",
+                "glpat-",
+                "Basic "
+            })
     void staysLinearOnRepeatedNearMisses(String nearMiss) {
         RedactionService redactionService = redactionService();
         String text = nearMiss.repeat(100_000 / nearMiss.length());

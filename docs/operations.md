@@ -572,7 +572,9 @@ Known limits:
   `password …`, a password in a URL (`postgres://app:…@db.internal/app`) and an em-dash flag
   (`—password …`). In `Authorization: Token …` the scheme word is taken as the value, so the
   credential after it is kept. A private key block without its END line (`head -4 tls.key`) loses its
-  full lines of key text; a last line of fewer than 16 characters stays.
+  full lines of key text, also behind the line numbers, file names or `>` that `cat -n`, `grep -A`
+  and quoting add; a last line of fewer than 16 characters stays. A provider key with neither a
+  digit nor a capital in its first 64 characters stays, since names look like that.
 - Code is redacted too when it assigns to a credential name: `passphrase: cert.passphrase`,
   `privateKeyLoc = null` and `PrivateKeyword = 123` lose their values, as `password: …` and
   `token = …` already did, and an environment-style `_KEY` code followed by a colon loses the next
