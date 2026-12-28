@@ -474,3 +474,4 @@ fi
 echo "never-fail with several JSON documents: exit=0, nothing recorded"
 
 python3 "$SCRIPT_DIR/hooks/test_capture_outbox.py"
+python3 "$SCRIPT_DIR/hooks/test_hook_transport.py"

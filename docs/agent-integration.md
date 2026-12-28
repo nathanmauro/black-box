@@ -773,7 +773,9 @@ counts the service result before that clamp; see [Recall observability](recall-o
 ## Optional capture and recall hooks
 
 The bundled capture hooks do not record sessions until registered. Capture and recall are
-independent choices: registering a write hook does not enable SessionStart recall.
+independent choices. Registering a write hook does not enable SessionStart recall.
+The curl hooks ignore curl startup files and bypass proxies for localhost, 127.0.0.1 and ::1.
+The capture request can contain raw prompts and tool results before server-side redaction.
 
 - `scripts/hooks/sba-agent-hook.sh` normalizes supported Claude Code or Codex hook payloads and posts
   them to `/api/events`. Prompt, final-response, and tool hooks receive semantic `user`, `assistant`,

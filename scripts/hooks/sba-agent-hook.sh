@@ -336,7 +336,7 @@ fi
   } |
   compact_post_tool($raw; false) |
   if $clipScalars then (.text, .toolInput, .toolOutput, .metadata) |= clip_scalars else . end' |
-    curl -fsS --max-time 3 \
+    curl -q --noproxy "localhost,127.0.0.1,::1,${no_proxy-${NO_PROXY:-}}" -fsS --max-time 3 \
         -H "Content-Type: application/json" \
         -X POST \
         --data-binary @- \
