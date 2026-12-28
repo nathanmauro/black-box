@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import shlex
 import shutil
 import subprocess
 import sys
@@ -95,6 +96,22 @@ def archive(path, marker):
         out.writestr('org/springframework/boot/loader/launch/JarLauncher.class', b'loader')
         out.writestr('BOOT-INF/classes/dev/nathan/sbaagentic/SbaAgenticApplication.class', marker)
         out.writestr('BOOT-INF/lib/library.jar', b'library')
+
+
+class ServiceTemplateTests(unittest.TestCase):
+    def test_systemd_paths_with_spaces_stay_single_arguments(self):
+        unit = (ROOT / 'scripts/black-box.service').read_text()
+        jar = '/example/source tree/target/black-box-0.6.0.jar'
+        db = '/example/data directory/black-box.db'
+        rendered = unit.replace('/path/to/black-box/target/black-box-0.6.0.jar', jar)
+        rendered = rendered.replace('%h/.local/share/black-box/black-box.db', db)
+
+        # The template uses only basic double quoting, shared with the systemd unit syntax.
+        fields = [line.split('=', 1) for line in rendered.splitlines() if '=' in line]
+        start = next(value for key, value in fields if key == 'ExecStart')
+        env = [word for key, value in fields if key == 'Environment' for word in shlex.split(value)]
+        self.assertEqual(shlex.split(start), ['/usr/bin/env', 'java', '-jar', jar])
+        self.assertIn('SBA_DATASOURCE_URL=jdbc:sqlite:' + db, env)
 
 
 class DeployTests(unittest.TestCase):

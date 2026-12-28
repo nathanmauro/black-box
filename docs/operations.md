@@ -218,8 +218,9 @@ separate operator action; do not start an old runner against the updated API. Se
 ### Linux systemd
 
 Copy [`scripts/black-box.service`](../scripts/black-box.service) to a user-managed unit file,
-edit its JAR and database paths, and create the database's parent directory. For example, after
-preparing `/path/to/black-box.service`:
+edit its JAR and database paths, and create the database's parent directory. Keep the quotes
+around the JAR path and the entire database environment assignment so spaces are preserved.
+After preparing `/path/to/black-box.service`, run the following commands.
 
 ```bash
 systemctl --user link /path/to/black-box.service

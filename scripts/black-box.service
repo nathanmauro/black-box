@@ -9,9 +9,9 @@ After=network.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/env java -jar /path/to/black-box/target/black-box-0.6.0.jar
+ExecStart=/usr/bin/env java -jar "/path/to/black-box/target/black-box-0.6.0.jar"
 Environment=SBA_PORT=8766
-Environment=SBA_DATASOURCE_URL=jdbc:sqlite:%h/.local/share/black-box/black-box.db
+Environment="SBA_DATASOURCE_URL=jdbc:sqlite:%h/.local/share/black-box/black-box.db"
 Restart=on-failure
 # New files (database, logs, exports) are readable by this user only.
 UMask=0077
