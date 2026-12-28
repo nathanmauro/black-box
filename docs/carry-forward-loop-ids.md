@@ -61,7 +61,8 @@ Three details follow from that:
 - **Ids stay out of the loop's text.** `openLoops` is still a list of plain strings, so existing
   readers are unaffected.
 - **Expiry only changes the listing.** Loops from a session quiet for 168 hours are listed as expired
-  instead of open. Nothing is deleted.
+  instead of open. Activity under another source with the same client session id counts toward
+  that session's last activity. Nothing is deleted.
 
 ## Run it
 
@@ -87,6 +88,3 @@ the "flagged" row.
   turning on.
 - Whether the server should suggest a likely match when a new loop resembles one it is setting aside.
   It does not do this today.
-- A session can have newer activity recorded under another source with the same client session id.
-  Expiry reads only the handoff's own session record, so those
-  loops can expire early.

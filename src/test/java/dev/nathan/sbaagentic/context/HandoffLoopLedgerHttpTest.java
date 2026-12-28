@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.databind.JsonNode;
 import dev.nathan.sbaagentic.TemporarySqliteDatabase;
 import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -23,6 +25,49 @@ import org.springframework.test.context.ContextConfiguration;
             "sba.handoffs.checkpoint-pattern=^Mechanical checkpoint"
         })
 class HandoffLoopLedgerHttpTest extends HandoffHttpClient {
+
+    @Test
+    void newActivityUnderAnotherSourceReopensTheSameClientSessionsLoops() throws Exception {
+        String repo = repo();
+        String session = "s-" + UUID.randomUUID();
+        postEvent(Map.of(
+                "source",
+                "handoff",
+                "clientSessionId",
+                session,
+                "eventType",
+                "Handoff",
+                "cwd",
+                repo,
+                "observedAt",
+                Instant.now().minus(Duration.ofDays(8)).toString(),
+                "metadata",
+                Map.of(
+                        "kind",
+                        "handoff",
+                        "repo",
+                        repo,
+                        "contextSummary",
+                        "Older work",
+                        "openLoops",
+                        List.of("Check the snapshot"))));
+        assertThat(texts(unaccounted(repo, "expired").path("items"), "loop")).containsExactly("Check the snapshot");
+
+        postEvent(Map.of(
+                "source",
+                "hook",
+                "clientSessionId",
+                session,
+                "eventType",
+                "UserPromptSubmit",
+                "cwd",
+                repo,
+                "text",
+                "Continue the same work"));
+
+        assertThat(texts(unaccounted(repo, "open").path("items"), "loop")).containsExactly("Check the snapshot");
+        assertThat(unaccounted(repo, "expired").path("items")).isEmpty();
+    }
 
     @Test
     void anUnstatedLoopLeavesTheHandoffButStaysOnRecordUnderItsId() throws Exception {

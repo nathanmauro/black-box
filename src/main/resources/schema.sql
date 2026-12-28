@@ -18,6 +18,9 @@ CREATE TABLE IF NOT EXISTS agent_sessions (
 CREATE INDEX IF NOT EXISTS idx_agent_sessions_last_seen
     ON agent_sessions (last_seen_at DESC);
 
+CREATE INDEX IF NOT EXISTS idx_agent_sessions_client_session
+    ON agent_sessions (client_session_id);
+
 CREATE TABLE IF NOT EXISTS project_aliases (
     id TEXT PRIMARY KEY,
     alias_key TEXT NOT NULL UNIQUE,

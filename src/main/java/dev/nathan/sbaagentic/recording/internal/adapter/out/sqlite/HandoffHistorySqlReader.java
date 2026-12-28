@@ -24,9 +24,11 @@ public class HandoffHistorySqlReader implements HandoffHistory {
 
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
 
-    private static final String COLUMNS = """
+    private static final String SELECT_HANDOFFS = """
             SELECT e.id, e.source, e.client_session_id, e.observed_at, e.metadata_json,
-                   (SELECT s.last_seen_at FROM agent_sessions s WHERE s.id = e.session_id) AS session_last_seen
+                   (SELECT s.last_seen_at FROM agent_sessions s
+                     WHERE s.client_session_id = e.client_session_id
+                     ORDER BY %s LIMIT 1) AS session_last_seen
               FROM agent_events e
              WHERE e.event_type = 'Handoff'
             """;
@@ -35,6 +37,7 @@ public class HandoffHistorySqlReader implements HandoffHistory {
     private final ObjectMapper objectMapper;
     private final boolean postgres;
     private final SqlInstant observedTime;
+    private final String columns;
 
     public HandoffHistorySqlReader(
             JdbcTemplate jdbcTemplate,
@@ -44,6 +47,9 @@ public class HandoffHistorySqlReader implements HandoffHistory {
         this.objectMapper = objectMapper;
         this.postgres = "postgres".equals(backend);
         this.observedTime = SqlInstant.column("e.observed_at", postgres);
+        // A client can report handoffs and activity through different sources in the same chain.
+        this.columns = SELECT_HANDOFFS.formatted(
+                SqlInstant.column("s.last_seen_at", postgres).descending("s.id"));
     }
 
     @Override
@@ -52,7 +58,7 @@ public class HandoffHistorySqlReader implements HandoffHistory {
         if (clientSessionId == null || clientSessionId.isBlank()) {
             return List.of();
         }
-        String sql = COLUMNS
+        String sql = columns
                 + "   AND e.session_id IN (SELECT s.id FROM agent_sessions s WHERE s.client_session_id = ?)\n"
                 + newestFirst();
 
@@ -65,7 +71,7 @@ public class HandoffHistorySqlReader implements HandoffHistory {
         if (text == null || text.isBlank()) {
             return List.of();
         }
-        String sql = COLUMNS + "   AND length(e.id) >= 8 AND " + position(parameter(), "substr(e.id, 1, 8)") + " > 0\n"
+        String sql = columns + "   AND length(e.id) >= 8 AND " + position(parameter(), "substr(e.id, 1, 8)") + " > 0\n"
                 + newestFirst();
 
         return jdbcTemplate.query(sql, this::map, text, limit);
@@ -77,7 +83,7 @@ public class HandoffHistorySqlReader implements HandoffHistory {
         if (needle == null || needle.isBlank() || after == null) {
             return List.of();
         }
-        String sql = COLUMNS + "   AND " + observedTime.expression() + " > ? AND "
+        String sql = columns + "   AND " + observedTime.expression() + " > ? AND "
                 + position("e.metadata_json", parameter()) + " > 0\n" + oldestFirst();
 
         return jdbcTemplate.query(sql, this::map, SqlInstant.key(after), needle, limit);
@@ -87,7 +93,7 @@ public class HandoffHistorySqlReader implements HandoffHistory {
     @Transactional(readOnly = true)
     public List<Handoff> since(Instant since, int limit) {
         List<Object> args = new ArrayList<>();
-        String sql = COLUMNS;
+        String sql = columns;
         if (since != null) {
             sql += "   AND " + observedTime.expression() + " >= ?\n";
             SqlInstant.bind(args, since);
