@@ -98,6 +98,29 @@ class RecorderJarTest(unittest.TestCase):
             timeout=15,
         )
 
+    def test_java_banner_can_follow_options_without_exposing_them(self):
+        for version, code in (("21.0.1", 0), ("17.0.4", 0), ("", 1)):
+            with self.subTest(version=version):
+                self.maven_record.unlink(missing_ok=True)
+                self.executable(
+                    "java",
+                    "#!/bin/sh\n"
+                    "echo 'Picked up JAVA_TOOL_OPTIONS: -Dexample=private-marker' >&2\n"
+                    f"echo 'openjdk version \"{version}\"' >&2\nexit {code}\n",
+                )
+
+                result = self.run_launcher("quickstart.sh")
+
+                self.assertNotIn("private-marker", result.stdout + result.stderr)
+                if version.startswith("21"):
+                    self.assertTrue(self.maven_record.exists(), result.stderr)
+                else:
+                    self.assertFalse(self.maven_record.exists())
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("java 21+", result.stderr)
+                    if version:
+                        self.assertIn(version, result.stderr)
+
     def test_stale_project_jar_is_rebuilt_without_deleting_the_older_jar(self):
         for name in LAUNCHERS:
             with self.subTest(launcher=name):

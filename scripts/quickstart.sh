@@ -48,11 +48,13 @@ step "Preflight checks"
 if ! command -v java >/dev/null 2>&1; then
     need "java 21+" "brew install --cask temurin" "apt install openjdk-21-jdk, or install Temurin 21"
 else
-    java_line="$(java -version 2>&1 | sed -n '1p')"
-    java_version="$(printf '%s\n' "$java_line" | sed -n 's/.*version "\([^"]*\)".*/\1/p')"
+    # The JVM may print private environment options or warnings before its version.
+    if ! java_version="$(java -version 2>&1 | sed -nE 's/^(openjdk|java) version "([0-9][a-zA-Z0-9._+-]*)".*/\2/p')"; then
+        java_version=""
+    fi
     major="$(java_major "$java_version")"
     if [[ -z "$major" || "$major" -lt 21 ]]; then
-        need "java 21+ (found: ${java_line})" "brew install --cask temurin" "apt install openjdk-21-jdk, or install Temurin 21"
+        need "java 21+ (found: ${java_version:-unavailable})" "brew install --cask temurin" "apt install openjdk-21-jdk, or install Temurin 21"
     fi
 fi
 
