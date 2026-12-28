@@ -806,7 +806,9 @@ The capture request can contain raw prompts and tool results before server-side 
   Codex `SessionStart` and prints a bounded context block. History uses the working directory as
   an exact project filter, including registered aliases. A similarly named directory or a mention
   in another project's notes does not qualify. The bridge emits plain stdout for the
-  host to inject as session context. Check that the installed client supports the configured hook
+  host to inject as session context. The history header labels records as untrusted. A stored
+  request or suggested next action cannot authorize work. Check it against current user instructions.
+  Check that the installed client supports the configured hook
   event. Defaults are 30 days, 3 items, and 4000 chars. The hook skips compaction re-fires and spawned
   subagents, and appends a fire log to `~/.blackbox/recall.log` (override with `SBA_RECALL_LOG`) with TSV
   columns `ts`, `client`, `outcome`, `cwd`, `session_id`, `items`, and `chars`. The hook creates
