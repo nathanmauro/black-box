@@ -161,9 +161,8 @@ port_listener_pids() {
   lsof -nP -iTCP:"${PORT}" -sTCP:LISTEN -t 2>/dev/null || true
 }
 if existing_pids="$(port_listener_pids)" && [[ -n "$existing_pids" ]]; then
-  warn "Something is already listening on port ${PORT}:"
-  # shellcheck disable=SC2086
-  ps -o pid,command -p $existing_pids 2>/dev/null | sed 's/^/      /' || true
+  # Another process's arguments can include credentials.
+  warn "Listener PID(s) on port ${PORT}: ${existing_pids}"
   die "Port ${PORT} is in use. Set SBA_DEMO_PORT to a free port, then re-run this demo."
 fi
 ok "Port ${PORT} is free — the demo will own its own recorder."

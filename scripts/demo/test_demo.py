@@ -119,8 +119,11 @@ class DemoIsolationTest(unittest.TestCase):
 
     def test_busy_port_fails_before_launch(self):
         self.executable("lsof", "#!/bin/sh\nprintf '999999\\n'\n")
+        self.executable("ps", "#!/bin/sh\ncase \"$*\" in *command*) echo 'private-argument';; esac\n")
         result = self.run_demo()
         self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("private-argument", result.stdout + result.stderr)
+        self.assertIn("18988", result.stdout + result.stderr)
         self.assertFalse(self.record.exists())
 
     def test_port_taken_during_startup_never_receives_seed(self):
