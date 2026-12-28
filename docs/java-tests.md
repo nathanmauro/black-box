@@ -81,6 +81,9 @@ mvn test -Dtest=AgenticControllerTest,ProjectAliasIntegrationTest
 # One behavior inside a chapter
 mvn test '-Dtest=ContextLoopTest*#projectionPostEndpointValidatesAndStoresPaths'
 
+# Stress word recall with 152 MB of synthetic note text under a 128 MiB heap
+mvn test '-Dtest=ContextServiceWordRecallTest#longHistory*' -DwordRecallRows=8000 -DargLine=-Xmx128m
+
 # All Java tests
 mvn test
 ```

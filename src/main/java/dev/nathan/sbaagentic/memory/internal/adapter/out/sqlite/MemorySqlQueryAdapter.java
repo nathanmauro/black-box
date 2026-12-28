@@ -23,6 +23,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Consumer;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
@@ -624,18 +625,27 @@ public class MemorySqlQueryAdapter
     }
 
     @Override
-    public List<RecallText> recallTexts(
-            List<String> kinds, Instant since, List<String> scopes, boolean includeSuperseded) {
-        return lexicalRecall(
-                kinds,
-                null,
-                since,
-                Integer.MAX_VALUE,
-                scopes,
-                true,
-                includeSuperseded,
-                "e.id, e.text",
-                (rs, row) -> new RecallText(rs.getString(1), rs.getString(2)));
+    public void scanRecallTexts(List<String> kinds, Instant since, List<String> scopes, boolean includeSuperseded,
+                                Consumer<RecallText> visitor) {
+        if (kinds.isEmpty()) {
+            return;
+        }
+        List<Object> args = new ArrayList<>(kinds);
+        SqlInstant.bind(args, since);
+        StringBuilder sql = recallSql(kinds, "e.id, e.text");
+        appendRecallFilters(sql, args, scopes, includeSuperseded);
+        sql.append(" ORDER BY ").append(observedTime.descending("e.id"));
+        jdbcTemplate.query(sql.toString(), statement -> {
+            // PostgreSQL needs a fetch size inside the read transaction to use a cursor.
+            if (postgres) {
+                statement.setFetchSize(128);
+            }
+            for (int i = 0; i < args.size(); i++) {
+                statement.setObject(i + 1, args.get(i));
+            }
+        }, row -> {
+            visitor.accept(new RecallText(row.getString(1), row.getString(2)));
+        });
     }
 
     @Override

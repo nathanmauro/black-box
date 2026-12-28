@@ -68,8 +68,8 @@ class WordRecallTest {
         notes.add(new RecallText("target", "session storage lives in Postgres"));
         WordRecall words = WordRecall.of("where does session storage live");
 
-        List<String> all = words.rank(notes, ids(notes), 50);
-        List<String> windowed = words.rank(notes, Set.of("target"), 50);
+        List<String> all = rank(words, notes, ids(notes), 50);
+        List<String> windowed = rank(words, notes, Set.of("target"), 50);
 
         assertThat(all).startsWith("target");
         assertThat(windowed).containsExactly("target");
@@ -87,7 +87,14 @@ class WordRecallTest {
             notes.add(new RecallText(String.valueOf(notes.size()), text));
         }
 
-        return WordRecall.of(query).rank(notes, ids(notes), 50);
+        return rank(WordRecall.of(query), notes, ids(notes), 50);
+    }
+
+    private static List<String> rank(WordRecall words, List<RecallText> notes, Set<String> eligible, int limit) {
+        WordRecall.Ranking ranking = words.new Ranking(eligible);
+        notes.forEach(ranking::add);
+
+        return ranking.results(limit);
     }
 
     private static Set<String> ids(List<RecallText> notes) {

@@ -106,49 +106,60 @@ final class WordRecall {
     }
 
     /**
-     * Ranks the eligible notes. {@code background} is newest first and holds every eligible note; it
-     * also supplies how rare each term is, so a narrower time window never changes which notes pass.
+     * Only term counts and lengths are needed after each row. All notes contribute to rarity,
+     * even those outside the window or otherwise excluded from the results.
      */
-    List<String> rank(List<RecallText> background, Set<String> eligible, int limit) {
-        if (isEmpty()) {
-            return List.of();
+    final class Ranking {
+        private final Set<String> eligible;
+        private final int[] notesWithTerm = new int[words.size() + identifiers.size()];
+        private final Map<String, Integer> positions = new HashMap<>();
+        private final List<Note> candidates = new ArrayList<>();
+        private long totalLength;
+        private int size;
+
+        Ranking(Set<String> eligible) {
+            this.eligible = eligible;
+            for (int i = 0; i < words.size(); i++) {
+                positions.put(words.get(i), i);
+            }
         }
-        int terms = words.size() + identifiers.size();
-        int[] notesWithTerm = new int[terms];
-        long totalLength = 0;
-        List<Note> candidates = new ArrayList<>();
-        for (RecallText source : background) {
-            Note note = read(source);
+
+        void add(RecallText source) {
+            Note note = read(source, positions);
             totalLength += note.length();
-            for (int term = 0; term < terms; term++) {
+            size++;
+            boolean matched = false;
+            for (int term = 0; term < notesWithTerm.length; term++) {
                 if (note.counts()[term] > 0) {
                     notesWithTerm[term]++;
+                    matched = true;
                 }
             }
-            if (eligible.contains(source.id())) {
+            if (matched && eligible.contains(source.id())) {
                 candidates.add(note);
             }
         }
 
-        double[] weights = weights(notesWithTerm, background.size());
-        double averageLength = Math.max(1.0, (double) totalLength / Math.max(1, background.size()));
-
-        return candidates.stream()
-                .filter(note -> passes(note, weights))
-                .map(note -> new Ranked(note.id(), bm25(note, weights, averageLength)))
-                .sorted(Comparator.comparingDouble(Ranked::score).reversed())
-                .limit(limit)
-                .map(Ranked::id)
-                .toList();
-    }
-
-    private Note read(RecallText source) {
-        String text = source.text() == null ? "" : source.text().toLowerCase(Locale.ROOT);
-        Map<String, Integer> positions = new HashMap<>();
-        for (int i = 0; i < words.size(); i++) {
-            positions.put(words.get(i), i);
+        int size() {
+            return size;
         }
 
+        List<String> results(int limit) {
+            double[] weights = weights(notesWithTerm, size);
+            double averageLength = Math.max(1.0, (double) totalLength / Math.max(1, size));
+
+            return candidates.stream()
+                    .filter(note -> passes(note, weights))
+                    .map(note -> new Ranked(note.id(), bm25(note, weights, averageLength)))
+                    .sorted(Comparator.comparingDouble(Ranked::score).reversed())
+                    .limit(limit)
+                    .map(Ranked::id)
+                    .toList();
+        }
+    }
+
+    private Note read(RecallText source, Map<String, Integer> positions) {
+        String text = source.text() == null ? "" : source.text().toLowerCase(Locale.ROOT);
         int[] counts = new int[words.size() + identifiers.size()];
         int length = 0;
         Matcher matcher = WORD.matcher(text);

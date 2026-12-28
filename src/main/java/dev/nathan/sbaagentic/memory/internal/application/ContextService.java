@@ -382,13 +382,14 @@ public class ContextService implements MemoryRecallOperations {
             }
             // How rare a word is comes from the project's whole history, not the requested window.
             List<String> allTypes = List.copyOf(EVENT_TYPE_BY_KIND.values());
-            List<RankedRecallReader.RecallText> background =
-                    reader.recallTexts(allTypes, Instant.EPOCH, projectScopes, true);
-            if (projectScopes != null && background.size() < WordRecall.MIN_BACKGROUND) {
-                background = reader.recallTexts(allTypes, Instant.EPOCH, null, true);
+            WordRecall.Ranking ranking = words.new Ranking(eligible);
+            reader.scanRecallTexts(allTypes, Instant.EPOCH, projectScopes, true, ranking::add);
+            if (projectScopes != null && ranking.size() < WordRecall.MIN_BACKGROUND) {
+                ranking = words.new Ranking(eligible);
+                reader.scanRecallTexts(allTypes, Instant.EPOCH, null, true, ranking::add);
             }
 
-            List<String> wordIds = words.rank(background, eligible, RECALL_LIMIT);
+            List<String> wordIds = ranking.results(RECALL_LIMIT);
             if (!explicit) {
                 reader.recallPageEvents(wordIds, RECALL_LIMIT, eventTypes, since, projectScopes, includeSuperseded)
                         .forEach(event -> eventsById.putIfAbsent(event.id(), event));
