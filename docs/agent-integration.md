@@ -29,7 +29,9 @@ a database or contacting a provider. The MCP registration commands in the report
 For the Claude and Codex hook targets, pass `--repo-root=/path/to/black-box` to locate the checkout's
 `scripts/hooks/`. That checkout is also the destination for the project skill. A standalone JAR
 without these scripts reports `skipped_missing_hooks` and leaves the affected client configs alone.
-Use `--apply` to write available targets.
+Use `--apply` to write available targets. If a client file has duplicate JSON keys, trailing
+content, or an incompatible hook layout, the plan reports `skipped_invalid_json` and leaves that
+file untouched. Check both clients in the report before relying on their hooks.
 
 ### Memory tools
 

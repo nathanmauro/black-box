@@ -125,6 +125,42 @@ class ClientOnboardingPlannerTest {
                 .isEqualTo("fixture recall --client codex");
     }
 
+    @Test
+    void skipsAmbiguousSettingsInsteadOfDiscardingClientData() throws Exception {
+        Path repo = tempDir.resolve("repo");
+        fixtureHooks(repo);
+        Path home = tempDir.resolve("home");
+        Path claude = Files.createDirectories(home.resolve(".claude")).resolve("settings.json");
+        Path codex = Files.createDirectories(home.resolve(".codex")).resolve("hooks.json");
+        for (String original : java.util.List.of(
+                """
+                {"hooks":["keep me"]}
+                """,
+                """
+                {"hooks":{"SessionStart":{"custom":true}}}
+                """,
+                """
+                {"hooks":{"SessionStart":[{"hooks":[]}, "keep me"]}}
+                """,
+                """
+                {"hooks":{},"hooks":{"custom":[]}}
+                """,
+                """
+                {"hooks":{}} {"extra":"unparsed"}
+                """)) {
+            Files.writeString(claude, original);
+            Files.writeString(codex, original);
+
+            var report = planner.plan(home, repo, "http://localhost:9001", true);
+
+            assertThat(Files.readString(claude)).isEqualTo(original);
+            assertThat(Files.readString(codex)).isEqualTo(original);
+            assertThat(report.targets().subList(0, 2))
+                    .extracting(ClientOnboardingPlanner.TargetResult::status)
+                    .containsOnly("skipped_invalid_json");
+        }
+    }
+
     private void fixtureHooks(Path repo) throws Exception {
         Path hooks = Files.createDirectories(repo.resolve("scripts/hooks"));
         Files.writeString(hooks.resolve("sba-recall-hook.sh"), "printf 'fixture recall %s %s' \"$1\" \"$2\"");

@@ -1,6 +1,7 @@
 package dev.nathan.sbaagentic.platform.internal.adapter.in.cli;
 
-import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -19,8 +20,6 @@ import org.springframework.boot.ApplicationArguments;
  * user dotfiles without {@code --apply}.
  */
 public final class ClientOnboardingPlanner {
-
-    private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
 
     private final ObjectMapper objectMapper;
 
@@ -79,7 +78,7 @@ public final class ClientOnboardingPlanner {
 
             return missingHook("claude-hooks", settingsFile, captureHook, "readable and executable");
         }
-        Map<String, Object> root = readExistingJsonObject(settingsFile);
+        Map<String, Object> root = readExistingJsonObject(settingsFile, "SessionStart", "SubagentStart", "SubagentStop");
         if (root == null) {
 
             return new TargetResult(
@@ -87,7 +86,7 @@ public final class ClientOnboardingPlanner {
                     settingsFile.toString(),
                     "skipped_invalid_json",
                     false,
-                    "Existing file is not a valid JSON object; refusing to overwrite.");
+                    "Cannot safely merge this JSON object and its hooks. Existing file left unchanged.");
         }
         boolean existed = Files.exists(settingsFile, LinkOption.NOFOLLOW_LINKS);
         String beforeJson = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(root);
@@ -136,7 +135,7 @@ public final class ClientOnboardingPlanner {
 
             return missingHook("codex-hooks", hooksFile, recallHook, "readable");
         }
-        Map<String, Object> root = readExistingJsonObject(hooksFile);
+        Map<String, Object> root = readExistingJsonObject(hooksFile, "SessionStart");
         if (root == null) {
 
             return new TargetResult(
@@ -144,7 +143,7 @@ public final class ClientOnboardingPlanner {
                     hooksFile.toString(),
                     "skipped_invalid_json",
                     false,
-                    "Existing file is not a valid JSON object; refusing to overwrite.");
+                    "Cannot safely merge this JSON object and its hooks. Existing file left unchanged.");
         }
         boolean existed = Files.exists(hooksFile, LinkOption.NOFOLLOW_LINKS);
         String beforeJson = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(root);
@@ -246,8 +245,7 @@ public final class ClientOnboardingPlanner {
                 "Pass --apply to write the Black Box agent skill.");
     }
 
-    @SuppressWarnings("unchecked")
-    private Map<String, Object> readExistingJsonObject(Path path) throws IOException {
+    private Map<String, Object> readExistingJsonObject(Path path, String... events) throws IOException {
         if (Files.isSymbolicLink(path)) {
 
             return null;
@@ -266,8 +264,12 @@ public final class ClientOnboardingPlanner {
             return new LinkedHashMap<>();
         }
         try {
-            Object parsed = objectMapper.readValue(content, Object.class);
-            if (parsed instanceof Map<?, ?> map) {
+            Object parsed = objectMapper.readerFor(Object.class)
+                    .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+                    .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                    .readValue(content);
+            if (parsed instanceof Map<?, ?> map && canMergeHooks(map, events)) {
                 Map<String, Object> copy = new LinkedHashMap<>();
                 map.forEach((k, v) -> copy.put(String.valueOf(k), v));
 
@@ -279,6 +281,25 @@ public final class ClientOnboardingPlanner {
 
             return null;
         }
+    }
+
+    // Check only the fields we would replace. Unknown client settings must survive the merge.
+    private static boolean canMergeHooks(Map<?, ?> root, String[] events) {
+        if (!root.containsKey("hooks")) {
+            return true;
+        }
+        if (!(root.get("hooks") instanceof Map<?, ?> hooks)) {
+            return false;
+        }
+        for (String name : events) {
+            if (hooks.containsKey(name)
+                    && (!(hooks.get(name) instanceof List<?> groups)
+                            || !groups.stream().allMatch(Map.class::isInstance))) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     @SuppressWarnings("unchecked")
