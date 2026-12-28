@@ -34,6 +34,14 @@ content, or an incompatible hook layout, the plan reports `skipped_invalid_json`
 file untouched. Setup writes each changed file privately and replaces it atomically. An interrupted
 run can finish one client before the other. Check both clients in the report and rerun as needed.
 
+When using a different local port, preview `init --url=http://127.0.0.1:8797` and repeat with
+`--apply`. Generated hook commands set `SBA_AGENTIC_URL` themselves. Running setup again updates
+the address in standard registrations from the same checkout. Check customized commands and
+registrations from older checkout paths yourself. Automatic hooks accept HTTP on `127.0.0.1`,
+`localhost` or `[::1]` with an explicit port. Use a numeric address for durable capture.
+Other MCP URLs report `skipped_hook_url` and leave existing hooks in place. Check those hooks before
+switching servers, since they can still send events to the previous recorder.
+
 ### Memory tools
 
 The default server advertises all 17 tools below. To give clients a smaller discovery

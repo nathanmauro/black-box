@@ -128,6 +128,63 @@ class ClientOnboardingPlannerTest {
     }
 
     @Test
+    void generatedCommandsFollowTheSelectedPortWithoutDuplicateHooks() throws Exception {
+        Path repo = tempDir.resolve("source tree's copy");
+        Path home = tempDir.resolve("home");
+        fixtureHooks(repo);
+        for (String script : List.of("sba-recall-hook.sh", "sba-agent-hook.sh")) {
+            Files.writeString(
+                    repo.resolve("scripts/hooks").resolve(script), "#!/bin/sh\nprintf '%s' \"$SBA_AGENTIC_URL\"\n");
+        }
+        Path claude = Files.createDirectories(home.resolve(".claude")).resolve("settings.json");
+        Path codex = home.resolve(".codex/hooks.json");
+        String legacy = "bash '" + repo.toString().replace("'", "'\"'\"'")
+                + "/scripts/hooks/sba-recall-hook.sh' --client claude";
+        Files.writeString(claude, """
+                {"hooks":{"SessionStart":[{"matcher":"startup|resume","hooks":[
+                {"type":"command","command":%s,"timeout":12},
+                {"type":"command","command":"other-script"}]}]}}
+                """.formatted(mapper.writeValueAsString(legacy)));
+
+        for (String url : List.of("http://127.0.0.1:19191", "http://localhost:19192", "http://[::1]:19193")) {
+            planner.plan(home, repo, url + "/", true);
+            for (Path file : List.of(claude, codex)) {
+                var hooks = mapper.readTree(file.toFile()).path("hooks");
+                assertThat(hooks).hasSize(file.equals(claude) ? 3 : 1);
+                for (JsonNode groups : hooks) {
+                    assertThat(groups).hasSize(1);
+                    String command = groups.at("/0/hooks/0/command").asText();
+                    var builder = new ProcessBuilder("sh", "-c", command);
+                    builder.environment().put("SBA_AGENTIC_URL", "ambient");
+                    var process = builder.start();
+                    assertThat(process.waitFor()).isZero();
+                    assertThat(new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8))
+                            .isEqualTo(url);
+                }
+            }
+            var start = mapper.readTree(claude.toFile()).at("/hooks/SessionStart/0/hooks");
+            assertThat(start).hasSize(2);
+            assertThat(start.at("/0/timeout").asInt()).isEqualTo(12);
+            assertThat(start.at("/1/command").asText()).isEqualTo("other-script");
+        }
+    }
+
+    @Test
+    void doesNotInstallUnauthenticatedHooksForARemoteMcpEndpoint() throws Exception {
+        Path repo = tempDir.resolve("repo");
+        Path home = tempDir.resolve("home");
+        fixtureHooks(repo);
+
+        var report = planner.plan(home, repo, "https://example.invalid", true);
+
+        assertThat(report.targets())
+                .extracting(ClientOnboardingPlanner.TargetResult::status)
+                .containsExactly("skipped_hook_url", "skipped_hook_url", "created");
+        assertThat(report.mcpEndpoint()).isEqualTo("https://example.invalid/mcp");
+        assertThat(home).doesNotExist();
+    }
+
+    @Test
     void skipsAmbiguousSettingsInsteadOfDiscardingClientData() throws Exception {
         Path repo = tempDir.resolve("repo");
         fixtureHooks(repo);

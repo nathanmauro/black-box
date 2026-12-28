@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
+import java.net.URI;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -52,9 +53,9 @@ public final class ClientOnboardingPlanner {
         Path captureHook = normalizedRepo.resolve("scripts/hooks/sba-agent-hook.sh");
 
         List<TargetResult> targets = new ArrayList<>();
-        targets.add(
-                planClaudeSettings(normalizedHome.resolve(".claude/settings.json"), recallHook, captureHook, apply));
-        targets.add(planCodexHooks(normalizedHome.resolve(".codex/hooks.json"), recallHook, apply));
+        targets.add(planClaudeSettings(
+                normalizedHome.resolve(".claude/settings.json"), recallHook, captureHook, baseUrl, apply));
+        targets.add(planCodexHooks(normalizedHome.resolve(".codex/hooks.json"), recallHook, baseUrl, apply));
         targets.add(planSkillFile(normalizedRepo.resolve(".claude/skills/black-box/SKILL.md"), baseUrl, apply));
 
         Map<String, String> mcpCommands = new LinkedHashMap<>();
@@ -71,8 +72,11 @@ public final class ClientOnboardingPlanner {
                 agentInstructionsSnippet(baseUrl));
     }
 
-    private TargetResult planClaudeSettings(Path settingsFile, Path recallHook, Path captureHook, boolean apply)
-            throws IOException {
+    private TargetResult planClaudeSettings(
+            Path settingsFile, Path recallHook, Path captureHook, String baseUrl, boolean apply) throws IOException {
+        if (!localHookUrl(baseUrl)) {
+            return unsupportedHookUrl("claude-hooks", settingsFile);
+        }
         if (!readableScript(recallHook)) {
             return missingHook("claude-hooks", settingsFile, recallHook, "readable");
         }
@@ -96,9 +100,9 @@ public final class ClientOnboardingPlanner {
         String recallCmd = "bash " + shellPath(recallHook) + " --client claude";
         String captureCmd = shellPath(captureHook) + " claude";
 
-        ensureHookEntry(hooks, "SessionStart", "startup|resume", recallCmd, 5);
-        ensureHookEntry(hooks, "SubagentStart", "*", captureCmd, null);
-        ensureHookEntry(hooks, "SubagentStop", "*", captureCmd, null);
+        ensureHookEntry(hooks, "SessionStart", "startup|resume", recallCmd, baseUrl, 5);
+        ensureHookEntry(hooks, "SubagentStart", "*", captureCmd, baseUrl, null);
+        ensureHookEntry(hooks, "SubagentStop", "*", captureCmd, baseUrl, null);
 
         String afterJson = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(root) + "\n";
         boolean changed = !beforeJson.equals(afterJson.stripTrailing());
@@ -130,7 +134,11 @@ public final class ClientOnboardingPlanner {
                 "Pass --apply to write Claude Code hook configuration.");
     }
 
-    private TargetResult planCodexHooks(Path hooksFile, Path recallHook, boolean apply) throws IOException {
+    private TargetResult planCodexHooks(Path hooksFile, Path recallHook, String baseUrl, boolean apply)
+            throws IOException {
+        if (!localHookUrl(baseUrl)) {
+            return unsupportedHookUrl("codex-hooks", hooksFile);
+        }
         if (!readableScript(recallHook)) {
             return missingHook("codex-hooks", hooksFile, recallHook, "readable");
         }
@@ -148,7 +156,7 @@ public final class ClientOnboardingPlanner {
 
         Map<String, Object> hooks = ensureObjectMap(root, "hooks");
         String recallCmd = "bash " + shellPath(recallHook) + " --client codex";
-        ensureHookEntry(hooks, "SessionStart", "startup|resume", recallCmd, 5);
+        ensureHookEntry(hooks, "SessionStart", "startup|resume", recallCmd, baseUrl, 5);
 
         String afterJson = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(root) + "\n";
         boolean changed = !beforeJson.equals(afterJson.stripTrailing());
@@ -178,6 +186,26 @@ public final class ClientOnboardingPlanner {
                 existed ? "would_update" : "would_create",
                 false,
                 "Pass --apply to write Codex hook configuration.");
+    }
+
+    // These hooks send raw capture data and have no authentication. Never redirect them to a
+    // remote MCP host or fall back silently to whichever recorder owns the default port.
+    private static boolean localHookUrl(String url) {
+        if (!url.matches("http://(localhost|127\\.0\\.0\\.1|\\[::1\\]):[0-9]{1,5}")) {
+            return false;
+        }
+        int port = URI.create(url).getPort();
+
+        return port >= 1 && port <= 65535;
+    }
+
+    private static TargetResult unsupportedHookUrl(String id, Path file) {
+        return new TargetResult(
+                id,
+                file.toString(),
+                "skipped_hook_url",
+                false,
+                "Automatic hooks require an HTTP loopback URL with a port. Check existing hooks manually.");
     }
 
     private static boolean readableScript(Path path) {
@@ -309,7 +337,13 @@ public final class ClientOnboardingPlanner {
 
     @SuppressWarnings("unchecked")
     private static void ensureHookEntry(
-            Map<String, Object> hooks, String eventName, String matcher, String command, Integer timeoutSeconds) {
+            Map<String, Object> hooks,
+            String eventName,
+            String matcher,
+            String script,
+            String baseUrl,
+            Integer timeoutSeconds) {
+        String command = "SBA_AGENTIC_URL='" + baseUrl + "' " + script;
         Object existingEvent = hooks.get(eventName);
         List<Map<String, Object>> eventList = new ArrayList<>();
         if (existingEvent instanceof List<?> list) {
@@ -326,7 +360,12 @@ public final class ClientOnboardingPlanner {
             if (innerHooks instanceof List<?> list) {
                 for (Object hookObj : list) {
                     if (hookObj instanceof Map<?, ?> hookMap
-                            && command.equals(String.valueOf(hookMap.get("command")))) {
+                            && hookMap.get("command") instanceof String current
+                            && (command.equals(current)
+                                    || (matcher.equals(matcherGroup.get("matcher"))
+                                            && "command".equals(hookMap.get("type"))
+                                            && sameHook(current, script)))) {
+                        ((Map<String, Object>) hookMap).put("command", command);
                         hooks.put(eventName, eventList);
 
                         return;
@@ -345,6 +384,18 @@ public final class ClientOnboardingPlanner {
         group.put("hooks", List.of(hookCommand));
         eventList.add(group);
         hooks.put(eventName, eventList);
+    }
+
+    private static boolean sameHook(String current, String script) {
+        if (current.equals(script)) {
+            return true; // Original generated hooks had no URL prefix.
+        }
+        String prefix = "SBA_AGENTIC_URL='";
+        String suffix = "' " + script;
+
+        return current.startsWith(prefix)
+                && current.endsWith(suffix)
+                && localHookUrl(current.substring(prefix.length(), current.length() - suffix.length()));
     }
 
     private static void writeSafe(Path file, String content) throws IOException {
