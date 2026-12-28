@@ -474,7 +474,7 @@ but stays on record under its id, where a later handoff can close it or bring it
   already have one. The id stays the same when a later handoff keeps, rewords, restores or carries
   the loop. Captures return ids in `openLoopIds`, in the order of `openLoops`; recall returns the
   same field for handoffs, and the unaccounted listing gives each item's `id`.
-- **What a handoff replaces.** The newest authored handoff from the same `clientSessionId`, and any
+- **What a handoff replaces.** The newest authored handoff from the same trimmed `clientSessionId`, and any
   other session's current handoff that `takesOver` lists. A checkpoint, a handoff whose
   summary opening matches `SBA_HANDOFF_CHECKPOINT_PATTERN`, never replaces an authored handoff; it
   replaces only an earlier checkpoint of a session that wrote no handoff itself.

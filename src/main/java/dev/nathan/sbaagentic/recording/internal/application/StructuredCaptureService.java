@@ -207,7 +207,7 @@ public class StructuredCaptureService implements RecordingCaptureOperations {
                     ? Plan.none(request.takesOver())
                     : carryForward
                             .plan(
-                                    request.clientSessionId(),
+                                    request.clientSessionId().trim(),
                                     request.repo(),
                                     request.contextSummary(),
                                     request.takesOver())
