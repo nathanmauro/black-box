@@ -266,9 +266,10 @@ BLOCK="$(jq -r \
     . as $text
     | if ($text | length) <= $max then $text
       else
-        ($max - 14) as $target
+        # Reserve enough digits for the largest possible count before trimming at a word.
+        ($max - (" … (+\($text | length) more)" | length)) as $target
         | if $target < 1 then
-            "… (+\($text | length) more)"
+            "…"
           else
             ($text[0:$target] | sub("\\s+[^\\s]*$"; "")) as $trimmed
             | "\($trimmed) … (+\(($text | length) - ($trimmed | length)) more)"
