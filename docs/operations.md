@@ -127,11 +127,13 @@ JAR in this checkout, which must exactly match the installed `WorkingDirectory` 
 Tests are skipped unless `--with-tests` is passed. Build and review a candidate separately when the
 installed checkout has unrelated dirty work.
 
-Choose your own reverse-DNS label when installing the template, for example
-`com.example.black-box`, and point the script at it. `SBA_LAUNCHD_LABEL` selects
-`~/Library/LaunchAgents/<label>.plist` and must match that plist's `Label`; `SBA_LAUNCHD_PLIST`
-selects a plist at any path. Without either, the script falls back to the maintainer's historical
-label, `com.nathan.sba-agentic`, which may not match your installation. Only the current user's `gui/<uid>` domain is supported. `SBA_JAR_PATH` and
+For a new installation use `local.black-box` for `@LABEL@` and name the file
+`~/Library/LaunchAgents/local.black-box.plist`. Keep an existing `com.nathan.sba-agentic` service
+under its original name. The script finds the loaded service and updates it in place. If both
+are loaded, automatic selection stops before changing either. For a custom installation,
+`SBA_LAUNCHD_LABEL` selects `~/Library/LaunchAgents/<label>.plist` and must match its `Label`.
+`SBA_LAUNCHD_PLIST` selects an explicit plist path.
+Only the current user's `gui/<uid>` domain is supported. `SBA_JAR_PATH` and
 `SBA_PORT` are optional assertions and must agree with the plist. `SBA_STATUS_URL` must address
 `/api/status` on that installed local port, with no credentials or redirects. The default is
 `http://127.0.0.1:<installed-port>/api/status`. The readiness port must belong to the exact new

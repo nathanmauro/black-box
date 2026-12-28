@@ -2,6 +2,7 @@
 <!--
   Black Box launchd template.
 
+  For a new installation use local.black-box for @LABEL@. Keep an existing label on update.
   Copy to ~/Library/LaunchAgents/@LABEL@.plist, replace placeholders, then:
     launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/@LABEL@.plist
 

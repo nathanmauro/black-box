@@ -29,7 +29,8 @@ if cmd == 'uname': print('Darwin')
 elif cmd == 'launchctl':
     op = args[0]
     if op == 'print':
-        if not s['registered']:
+        if not s['registered'] or (s.get('label') and s['scenario'] != 'both_loaded'
+                                   and args[1].split('/')[-1] != s['label']):
             print('Could not find service "com.test.blackbox" in domain', file=sys.stderr); sys.exit(113)
         print('path = '+s['plist'])
         print('program = '+('/different/java' if s['scenario'] == 'program_mismatch' else s['arguments'][0]))
@@ -50,7 +51,8 @@ elif cmd == 'launchctl':
         save()
         if not old() and s['scenario'] == 'interrupt_bootstrap': os.kill(os.getppid(), signal.SIGTERM)
     elif op == 'kickstart':
-        if not s['registered']: fail()
+        if not s['registered'] or (s.get('label') and s['scenario'] != 'both_loaded'
+                                   and args[1].split('/')[-1] != s['label']): fail()
 elif cmd == 'ps':
     if '-p' in args:
         pid = int(args[args.index('-p')+1])
@@ -139,6 +141,50 @@ class DeployTests(unittest.TestCase):
         state = json.loads((self.base / 'state.json').read_text())
         self.assertTrue(state['alive'] and state['registered'], result.stdout+result.stderr)
         self.assertIn('Rollback verified', result.stdout+result.stderr)
+
+    def use_default_plist(self, label):
+        home = self.base / 'user home'
+        self.env['HOME'] = str(home)
+        self.env.pop('SBA_LAUNCHD_LABEL')
+        self.env.pop('SBA_LAUNCHD_PLIST')
+        self.plist = home / 'Library/LaunchAgents' / (label + '.plist')
+        self.plist.parent.mkdir(parents=True)
+        self.definition['Label'] = label
+        self.plist_bytes = plistlib.dumps(self.definition)
+        self.plist.write_bytes(self.plist_bytes)
+        self.state.update(plist=str(self.plist), label=label)
+
+    def test_neutral_default(self):
+        self.use_default_plist('local.black-box')
+        result = self.deploy(prebuilt=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('launchctl bootstrap ' + self.env['SBA_LAUNCHD_DOMAIN'] + ' ' + str(self.plist), self.calls)
+
+    def test_existing_legacy_service_is_updated_under_its_own_label(self):
+        self.use_default_plist('com.nathan.sba-agentic')
+        result = self.deploy(prebuilt=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls.count('launchctl bootstrap '), 1)
+        self.assertIn('launchctl kickstart ' + self.env['SBA_LAUNCHD_DOMAIN'] + '/' + self.definition['Label'], self.calls)
+        self.assertFalse(self.plist.with_name('local.black-box.plist').exists())
+
+    def test_when_both_plists_exist_update_only_the_loaded_service(self):
+        self.use_default_plist('com.nathan.sba-agentic')
+        other = self.plist.with_name('local.black-box.plist')
+        other.write_bytes(plistlib.dumps(dict(self.definition, Label='local.black-box')))
+        result = self.deploy(prebuilt=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls.count('launchctl bootstrap '), 1)
+        self.assertNotIn('launchctl bootstrap ' + self.env['SBA_LAUNCHD_DOMAIN'] + ' ' + str(other), self.calls)
+
+    def test_refuse_two_loaded_default_services_before_stopping_either(self):
+        self.use_default_plist('com.nathan.sba-agentic')
+        other = self.plist.with_name('local.black-box.plist')
+        other.write_bytes(plistlib.dumps(dict(self.definition, Label='local.black-box')))
+        result = self.deploy('both_loaded', prebuilt=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn('launchctl bootout', self.calls)
+        self.assertNotIn('launchctl bootstrap', self.calls)
 
     def test_rebuild_success(self):
         result = self.deploy()

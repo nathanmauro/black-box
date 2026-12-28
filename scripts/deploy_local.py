@@ -86,13 +86,40 @@ def boot_archive(path):
         raise DeployError(f'Invalid Spring Boot archive: {path} ({error})') from error
 
 
+DEFAULT_LABEL = 'local.black-box'
+LEGACY_LABEL = 'com.nathan.sba-agentic'
+
+
+def installed_plist(label_override):
+    if 'SBA_LAUNCHD_PLIST' in os.environ:
+        return os.environ['SBA_LAUNCHD_PLIST']
+    agents = Path.home() / 'Library/LaunchAgents'
+    if label_override:
+        return agents / (label_override + '.plist')
+
+    # Only a running service can be updated. A stale plist from another checkout is not evidence
+    # that the recorder changed labels. Resolve the service before touching either installation.
+    loaded = []
+    for label in (DEFAULT_LABEL, LEGACY_LABEL):
+        result = run('launchctl', 'print', f'gui/{os.getuid()}/{label}')
+        if result.returncode == 0:
+            loaded.append(label)
+        elif result.returncode != 113 and 'Could not find service' not in result.stderr:
+            raise DeployError('Cannot determine launchd service state')
+    if len(loaded) > 1:
+        raise DeployError('Both recorder services are loaded. Resolve the duplicate before deploying.')
+    if loaded:
+        return agents / (loaded[0] + '.plist')
+    legacy = agents / (LEGACY_LABEL + '.plist')
+    return legacy if legacy.exists() else agents / (DEFAULT_LABEL + '.plist')
+
+
 class Deployment:
     def __init__(self, args):
         self.args = args
         self.repo = Path(__file__).resolve().parent.parent
         label_override = os.environ.get('SBA_LAUNCHD_LABEL')
-        selected_label = label_override or 'com.nathan.sba-agentic'
-        self.plist = canonical(os.environ.get('SBA_LAUNCHD_PLIST', str(Path.home() / 'Library/LaunchAgents' / (selected_label+'.plist'))), 'plist')
+        self.plist = canonical(installed_plist(label_override), 'plist')
         self.plist_bytes = self.plist.read_bytes()
         # Earlier service templates began with an XML comment, which plistlib cannot autodetect.
         fmt = plistlib.FMT_XML if self.plist_bytes.lstrip().startswith(b'<!--') else None
