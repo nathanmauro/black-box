@@ -185,16 +185,17 @@ public class LocalMemoryRetrieval implements MemoryRetrievalOperations {
             return "";
         }
         String flat = text.strip();
-        String lower = flat.toLowerCase(Locale.ROOT);
-        int first = -1;
-        for (String term : terms) {
-            int at = lower.indexOf(term);
-            if (at >= 0 && (first < 0 || at < first)) {
-                first = at;
-            }
-        }
         if (flat.length() <= SNIPPET_CHARS) {
             return flat;
+        }
+        // Lowercasing the entire note can change its length. Find offsets in the original string.
+        int first = -1;
+        for (String term : terms) {
+            var match = Pattern.compile(term, Pattern.LITERAL | Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE)
+                    .matcher(flat);
+            if (match.find() && (first < 0 || match.start() < first)) {
+                first = match.start();
+            }
         }
         int start = first < 0 ? 0 : Math.max(0, first - SNIPPET_CHARS / 4);
         int end = Math.min(flat.length(), start + SNIPPET_CHARS);

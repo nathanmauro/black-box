@@ -40,6 +40,13 @@ class LocalMemoryRetrievalTest {
     }
 
     @Test
+    void snippetKeepsTheOriginalOffsetWhenLowercaseExpandsOneLetterIntoTwoCharacters() {
+        String text = "İ".repeat(500) + " CACHE " + "x".repeat(900);
+
+        assertThat(LocalMemoryRetrieval.snippet(text, List.of("cache"))).contains("CACHE");
+    }
+
+    @Test
     void lexicalHitsCiteTheEventAndCutASnippetAroundTheFirstTerm() {
         String text = "x".repeat(900) + " the quokka cache decision " + "y".repeat(900);
         events.ranked.add(match("event-1", 3.5, text, "Bash", "Fix the cache"));
