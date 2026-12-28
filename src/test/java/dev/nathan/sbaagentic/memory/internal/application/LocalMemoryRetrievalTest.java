@@ -47,6 +47,19 @@ class LocalMemoryRetrievalTest {
     }
 
     @Test
+    void snippetBoundariesNeverSplitASupplementaryCharacter() {
+        String end = "x".repeat(479) + "🚲" + "x".repeat(400);
+        String start = "x".repeat(99) + "🚲" + "x".repeat(119) + "cache" + "x".repeat(400);
+
+        for (String text : List.of(end, start)) {
+            String snippet = LocalMemoryRetrieval.snippet(text, List.of("cache"));
+            assertThat(snippet.length()).isLessThanOrEqualTo(482);
+            assertThat(java.nio.charset.StandardCharsets.UTF_8.newEncoder().canEncode(snippet))
+                    .isTrue();
+        }
+    }
+
+    @Test
     void lexicalHitsCiteTheEventAndCutASnippetAroundTheFirstTerm() {
         String text = "x".repeat(900) + " the quokka cache decision " + "y".repeat(900);
         events.ranked.add(match("event-1", 3.5, text, "Bash", "Fix the cache"));

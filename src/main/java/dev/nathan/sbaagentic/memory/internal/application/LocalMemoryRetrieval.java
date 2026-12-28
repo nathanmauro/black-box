@@ -200,6 +200,12 @@ public class LocalMemoryRetrieval implements MemoryRetrievalOperations {
         int start = first < 0 ? 0 : Math.max(0, first - SNIPPET_CHARS / 4);
         int end = Math.min(flat.length(), start + SNIPPET_CHARS);
         start = Math.max(0, end - SNIPPET_CHARS);
+        if (start > 0 && Character.isLowSurrogate(flat.charAt(start))) {
+            start++;
+        }
+        if (end < flat.length() && Character.isHighSurrogate(flat.charAt(end - 1))) {
+            end--;
+        }
         String window = flat.substring(start, end);
 
         return (start > 0 ? "…" : "") + window + (end < flat.length() ? "…" : "");
