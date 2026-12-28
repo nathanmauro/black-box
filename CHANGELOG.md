@@ -60,6 +60,22 @@ All notable changes to this project will be documented in this file.
   authored handoff.
 - A JSON request whose value a request type refuses now returns that reason as a 400
   `invalid_argument` instead of "Malformed JSON request body."
+- The capture and recall hooks talk to a recorder on this machine directly, even when an HTTP proxy is
+  set. Before, prompts and paths could go to that proxy.
+- `init` leaves a Claude Code or Codex settings file untouched when it can't merge it safely, replaces
+  files in one step, and refuses a server URL with credentials in it. Hook commands it writes now name
+  the recorder's address, so Codex may ask you to trust them again (`/hooks`).
+- Startup recall shows the working directory, its registered aliases and their subfolders. A folder
+  with a similar name, or a note that only mentions the path, no longer appears. Update the recorder
+  and the hook together. `GET /api/recall` takes `includeSubfolders=true` with `project`.
+- Startup recall and Ask mark stored text as untrusted and keep it on its own lines.
+- Recall reads one note at a time, so a very large history no longer runs out of memory. It also finds
+  exact phrases with accented and other non-English letters.
+- A full disk or database answers a capture with 507 `storage_full` instead of a general error.
+- New launchd services use the labels `local.black-box` and `local.blackbox-chatgpt.*`. The update
+  scripts find a service under its older label and keep it. They stop if both are loaded.
+- New recall logs are readable by their owner only. The demo no longer prints the arguments of a
+  program that holds its port, and the systemd template accepts paths with spaces.
 
 ## [0.6.0] - 2026-12-14
 
