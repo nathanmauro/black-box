@@ -66,6 +66,40 @@ class IdempotentCaptureHttpTest {
     }
 
     @Test
+    void aFullDatabaseRefusesTheWholeCaptureAndAcceptsItsRetryAfterSpaceIsFreed() {
+        String client = "full-" + UUID.randomUUID();
+        String captureId = UUID.randomUUID().toString();
+        var event = event(client);
+        event.put("toolOutput", java.util.Collections.nCopies(16, "fixture".repeat(4_000)));
+        // The app leases the same single writer for the pragma and the request. Constrain only
+        // this disposable SQLite database, without filling the host filesystem.
+        long maximum = jdbc.queryForObject("PRAGMA max_page_count", Long.class);
+        int pages = jdbc.queryForObject("PRAGMA page_count", Integer.class);
+        var positions = jdbc.queryForObject("SELECT last_position FROM event_stream_state", Long.class);
+        try {
+            jdbc.execute("PRAGMA max_page_count=" + pages);
+            var failed =
+                    http.postForEntity(base + "/api/events/idempotent", envelope(captureId, event), JsonNode.class);
+
+            assertThat(jdbc.queryForObject(
+                            "SELECT count(*) FROM agent_sessions WHERE client_session_id=?", Integer.class, client))
+                    .isZero();
+            assertThat(jdbc.queryForObject(
+                            "SELECT count(*) FROM event_capture_receipts WHERE capture_id=?", Integer.class, captureId))
+                    .isZero();
+            assertThat(jdbc.queryForObject("SELECT last_position FROM event_stream_state", Long.class))
+                    .isEqualTo(positions);
+            assertThat(failed.getStatusCode().value()).isEqualTo(507);
+            assertThat(failed.getBody().at("/error/type").asText()).isEqualTo("storage_full");
+        } finally {
+            jdbc.execute("PRAGMA max_page_count=" + maximum);
+        }
+
+        assertThat(post(captureId, event).path("replayed").asBoolean()).isFalse();
+        assertOneCapture(client, captureId);
+    }
+
+    @Test
     void delayedEventsKeepLatestSessionActivity() {
         dev.nathan.sbaagentic.recording.SessionChronologyContract.delayedEvents(http, base, jdbc);
     }

@@ -14,6 +14,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -23,6 +24,8 @@ import org.springframework.web.context.request.async.AsyncRequestNotUsableExcept
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import org.sqlite.SQLiteErrorCode;
+import org.sqlite.SQLiteException;
 
 /**
  * Turns every API failure into a small, typed JSON envelope instead of a raw stack trace. This
@@ -182,6 +185,15 @@ public class ApiExceptionHandler {
         if (SqliteReadInterrupt.causedBy(ex)) {
             return sqliteReadTimeout();
         }
+        if (sqliteFull(ex)) {
+            log.error("SQLite could not complete a request because storage is full");
+
+            return ResponseEntity.status(HttpStatus.INSUFFICIENT_STORAGE)
+                    .body(ApiError.of(
+                            HttpStatus.INSUFFICIENT_STORAGE,
+                            "storage_full",
+                            "The database or disk is full. Free space before retrying."));
+        }
         // Deliberately generic: the detail is logged server-side, never returned to the caller.
         log.error("Unhandled API exception", ex);
 
@@ -190,6 +202,20 @@ public class ApiExceptionHandler {
                         HttpStatus.INTERNAL_SERVER_ERROR,
                         "internal_error",
                         "The recorder hit an unexpected error handling this request."));
+    }
+
+    private static boolean sqliteFull(Throwable cause) {
+        for (int depth = 0; cause != null && depth < MAX_CAUSE_DEPTH; depth++) {
+            if (cause instanceof SQLiteException sqlite && sqlite.getResultCode() == SQLiteErrorCode.SQLITE_FULL) {
+                return true;
+            }
+            // SQLite can roll the transaction back itself, so Spring's later rollback can also fail.
+            cause = cause instanceof TransactionSystemException tx && tx.getApplicationException() != null
+                    ? tx.getApplicationException()
+                    : cause.getCause();
+        }
+
+        return false;
     }
 
     private static ResponseEntity<ApiError> sqliteReadTimeout() {

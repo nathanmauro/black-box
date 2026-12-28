@@ -40,6 +40,10 @@ invalid IDs, missing event bodies, and invalid required event fields return HTTP
 The acknowledgement confirms canonical relational persistence. It does not assert that optional
 search indexing, embeddings, summaries, or other listeners completed; there is no `indexed` field.
 
+When SQLite reports that the database or disk is full, the API returns HTTP 507 with
+`error.type = storage_full`. Free space and retry the same capture ID and event. A failed request
+is never an acknowledgement.
+
 ## Identity and conflicts
 
 The receipt key is `(normalized source, trimmed clientSessionId, canonical captureId)`. Different
