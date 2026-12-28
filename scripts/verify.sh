@@ -51,6 +51,7 @@ step "Hook durability and deployment recovery"
 ./scripts/test-agent-hook.sh
 ./scripts/test-recall-hook.sh
 ./scripts/test-deploy-local.sh
+python3 -B scripts/chatgpt_mcp/test_launch_labels.py
 
 step "Cloud startup configuration guard (offline)"
 python3 -B -m unittest discover -s scripts/cloud -p 'cloud_entrypoint_test.py'

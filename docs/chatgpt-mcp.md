@@ -247,8 +247,10 @@ Black Box work. `update-tunnel` downloads the latest official vendor release and
 SHA-256 digest before replacement. The tested vendor client was v0.0.14. Dependency changes belong
 in `requirements.in`; regenerate `requirements.lock` with `uv pip compile --generate-hashes`.
 
-LaunchAgent labels are `com.nathan.blackbox-chatgpt.gateway` and `.tunnel`; the prefix is currently
-fixed in `scripts/chatgpt_mcp/manage.py` for every installation. They start at login,
+New LaunchAgents use `local.blackbox-chatgpt.gateway` and `local.blackbox-chatgpt.tunnel`.
+Existing jobs and plists with the `com.nathan.blackbox-chatgpt` prefix keep their names through
+updates, restarts and removal. If a component has both labels, resolve the duplicate before
+updating. The manager refuses to start a second copy. The jobs start at login,
 restart after failure, throttle retries for 15 seconds, and check child health every 10 seconds.
 Six consecutive failed liveness checks trigger restart. Logs contain supervisor lifecycle only,
 rotated at 1 MiB with three backups per component; child output is drained without persistence.

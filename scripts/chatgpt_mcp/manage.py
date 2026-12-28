@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """User-local launchd lifecycle. Tunnel key in Keychain; local credential in owner-only runtime file; neither in argv."""
 import argparse
+from functools import lru_cache
 import getpass
 import hashlib
 import io
@@ -25,7 +26,8 @@ import urllib.request
 import zipfile
 
 ROOT = Path.home() / ".local/share/blackbox-chatgpt"
-LABEL = "com.nathan.blackbox-chatgpt"
+LABEL = "local.blackbox-chatgpt"
+LEGACY_LABEL = "com.nathan.blackbox-chatgpt"
 KEYCHAIN_SERVICE = "blackbox-chatgpt-mcp"
 CONFIG = ROOT / "config.json"
 
@@ -71,12 +73,37 @@ def save_config(config):
     temporary.replace(CONFIG)
 
 
+def service_target(label):
+    return f"gui/{os.getuid()}/{label}"
+
+
+def loaded(label):
+    result = launchctl("print", service_target(label))
+    if result.returncode == 0:
+        return True
+    if result.returncode == 113 or "Could not find service" in result.stderr:
+        return False
+    raise RuntimeError("Cannot determine launchd state for " + label)
+
+
+@lru_cache(maxsize=None)
+def service_label(home, component):
+    # A command may unload a job before rewriting its missing plist. Remember the name across
+    # that gap, independently for the gateway and tunnel.
+    agents = home / "Library/LaunchAgents"
+    names = [prefix + "." + component for prefix in (LABEL, LEGACY_LABEL)]
+    existing = [name for name in names if loaded(name) or (agents / (name + ".plist")).exists()]
+    if len(existing) > 1:
+        raise RuntimeError("Both launchd labels exist for " + component + ". Resolve the duplicate first.")
+    return existing[0] if existing else names[0]
+
+
 def plist_path(component):
-    return Path.home() / "Library/LaunchAgents" / (LABEL + "." + component + ".plist")
+    return Path.home() / "Library/LaunchAgents" / (service_label(Path.home(), component) + ".plist")
 
 
 def target(component):
-    return "gui/%d/%s.%s" % (os.getuid(), LABEL, component)
+    return service_target(service_label(Path.home(), component))
 
 
 def launchctl(*args):
@@ -84,7 +111,7 @@ def launchctl(*args):
 
 
 def install_plist(component):
-    value = {"Label": LABEL + "." + component,
+    value = {"Label": service_label(Path.home(), component),
              "ProgramArguments": [str(ROOT / "venv/bin/python"), str(ROOT / "app/manage.py"),
                                   "supervise", component],
              "WorkingDirectory": str(ROOT), "RunAtLoad": True, "KeepAlive": True,
@@ -100,7 +127,12 @@ def install_plist(component):
 def start(component):
     if not plist_path(component).exists():
         raise RuntimeError(component + " is not configured")
-    if launchctl("print", target(component)).returncode:
+    label = service_label(Path.home(), component)
+    for prefix in (LABEL, LEGACY_LABEL):
+        other = prefix + "." + component
+        if other != label and loaded(other):
+            raise RuntimeError("Another launchd service is already loaded for " + component)
+    if not loaded(label):
         result = launchctl("bootstrap", "gui/%d" % os.getuid(), str(plist_path(component)))
         if result.returncode:
             raise RuntimeError("launchd bootstrap failed for " + component)
@@ -119,7 +151,7 @@ def stop(component):
     launchctl("bootout", target(component))
     # bootout can return before the service finishes leaving the domain.
     for _ in range(100):
-        if launchctl("print", target(component)).returncode:
+        if not loaded(service_label(Path.home(), component)):
             return
         time.sleep(.2)
     raise RuntimeError("launchd has not finished stopping " + component + "; retry status before starting")
@@ -173,6 +205,8 @@ def install():
     source = Path(__file__).resolve().parent
     if source == ROOT / "app":
         raise RuntimeError("Run install/update from the repository script")
+    for component in ("gateway", "tunnel"):
+        service_label(Path.home(), component)
     ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
     config = load_config() if CONFIG.exists() else {"upstream": "http://127.0.0.1:8766", "port": 8767,
                                                       "tunnel_health_port": 8768}
