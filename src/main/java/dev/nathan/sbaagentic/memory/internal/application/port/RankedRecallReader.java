@@ -9,21 +9,10 @@ import java.util.function.Consumer;
 public interface RankedRecallReader {
     List<String> eligibleRecallIds(List<String> kinds, Instant since, List<String> scopes, boolean includeSuperseded);
 
-    List<String> lexicalRecallIds(
-            List<String> kinds,
-            String topicLike,
-            Instant since,
-            int limit,
-            List<String> scopes,
-            boolean includeSuperseded);
+    List<String> lexicalRecallIds(List<String> kinds, String topicLike, Instant since, int limit, RecallFilter filter);
 
     List<AgentEvent> recallPageEvents(
-            List<String> rankedIds,
-            int limit,
-            List<String> kinds,
-            Instant since,
-            List<String> scopes,
-            boolean includeSuperseded);
+            List<String> rankedIds, int limit, List<String> kinds, Instant since, RecallFilter filter);
 
     /** Visit one note at a time, newest first, so the bodies need not fit in the heap. */
     void scanRecallTexts(
@@ -32,6 +21,8 @@ public interface RankedRecallReader {
             List<String> scopes,
             boolean includeSuperseded,
             Consumer<RecallText> visitor);
+
+    record RecallFilter(List<String> projectScopes, boolean includeSuperseded, boolean includeSubfolders) {}
 
     record RecallText(String id, String text) {}
 }

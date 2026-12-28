@@ -14,6 +14,7 @@ import dev.nathan.sbaagentic.memory.internal.application.RecallTelemetry.Sample;
 import dev.nathan.sbaagentic.memory.internal.application.port.MemoryVectorStore;
 import dev.nathan.sbaagentic.memory.internal.application.port.MemoryVectorStore.ScoredKey;
 import dev.nathan.sbaagentic.memory.internal.application.port.RankedRecallReader;
+import dev.nathan.sbaagentic.memory.internal.application.port.RankedRecallReader.RecallFilter;
 import dev.nathan.sbaagentic.memory.internal.application.port.TextEmbedder;
 import dev.nathan.sbaagentic.memory.internal.domain.BroadcastDigest;
 import dev.nathan.sbaagentic.memory.internal.domain.EmbeddingVector;
@@ -149,22 +150,25 @@ public class ContextService implements MemoryRecallOperations {
             int withinHours,
             List<String> kinds,
             Integer limit,
-            boolean includeSuperseded) {
+            boolean includeSuperseded,
+            boolean includeSubfolders) {
+        if (includeSubfolders && (project == null || project.isBlank() || (query != null && !query.isBlank()))) {
+            throw new IllegalArgumentException("includeSubfolders requires a project and an empty query.");
+        }
         boolean explicit = project != null || query != null;
         if (explicit && scope != null && !scope.isBlank()) {
             throw new IllegalArgumentException("Use project/query or legacy scope, not both.");
         }
         List<String> projectScopes = project == null || project.isBlank() ? null : projects.scopesFor(project.strip());
+        var filter = new RecallFilter(projectScopes, includeSuperseded, includeSubfolders);
         String effectiveQuery = explicit ? query : scope;
         RecallResult result;
         if (RecallRequestContext.current() == null) {
             try (var ignored = RecallRequestContext.open("internal", null, null, null)) {
-                result = measuredRecall(
-                        effectiveQuery, withinHours, kinds, limit, projectScopes, explicit, includeSuperseded);
+                result = measuredRecall(effectiveQuery, withinHours, kinds, limit, filter, explicit);
             }
         } else {
-            result = measuredRecall(
-                    effectiveQuery, withinHours, kinds, limit, projectScopes, explicit, includeSuperseded);
+            result = measuredRecall(effectiveQuery, withinHours, kinds, limit, filter, explicit);
         }
 
         return withBroadcasts(result, broadcastScopes(projectScopes, explicit ? null : scope));
@@ -204,20 +208,13 @@ public class ContextService implements MemoryRecallOperations {
     }
 
     private RecallResult measuredRecall(
-            String scope,
-            int withinHours,
-            List<String> kinds,
-            Integer limit,
-            List<String> projectScopes,
-            boolean explicit,
-            boolean includeSuperseded) {
+            String scope, int withinHours, List<String> kinds, Integer limit, RecallFilter filter, boolean explicit) {
         String category =
                 scope == null || scope.isBlank() ? "blank" : !explicit && pathOrIdScope(scope) ? "path_or_id" : "topic";
         Sample sample = new Sample(RecallRequestContext.current(), category);
         sample.relevanceFloor = recallProperties.getRelevanceFloor();
         try {
-            RecallResult result =
-                    recall(scope, withinHours, kinds, limit, sample, projectScopes, explicit, includeSuperseded);
+            RecallResult result = recall(scope, withinHours, kinds, limit, sample, filter, explicit);
             sample.outcome = "success";
             sample.resultCount = result.count();
 
@@ -240,9 +237,10 @@ public class ContextService implements MemoryRecallOperations {
             List<String> kinds,
             Integer limit,
             Sample sample,
-            List<String> projectScopes,
-            boolean explicit,
-            boolean includeSuperseded) {
+            RecallFilter filter,
+            boolean explicit) {
+        List<String> projectScopes = filter.projectScopes();
+        boolean includeSuperseded = filter.includeSuperseded();
         int resolvedLimit = limit == null || limit <= 0 ? DEFAULT_RECALL_ITEMS : Math.min(limit, RECALL_LIMIT);
         List<String> resolvedKinds = resolveKinds(kinds);
         List<String> eventTypes =
@@ -259,18 +257,17 @@ public class ContextService implements MemoryRecallOperations {
                         + "%";
 
         RankedRecallReader ranked = explicit && repository instanceof RankedRecallReader reader ? reader : null;
+        if (filter.includeSubfolders() && ranked == null) {
+            throw new UnsupportedOperationException("This reader does not support subfolder history.");
+        }
         long lexicalStarted = System.nanoTime();
         Map<String, AgentEvent> eventsById = new LinkedHashMap<>();
         List<MemoryHit> lexicalHits;
         try {
             if (ranked != null) {
-                lexicalHits =
-                        ranked
-                                .lexicalRecallIds(
-                                        eventTypes, scopeLike, since, RECALL_LIMIT, projectScopes, includeSuperseded)
-                                .stream()
-                                .map(id -> rankHit(id, 0.0))
-                                .toList();
+                lexicalHits = ranked.lexicalRecallIds(eventTypes, scopeLike, since, RECALL_LIMIT, filter).stream()
+                        .map(id -> rankHit(id, 0.0))
+                        .toList();
             } else {
                 List<AgentEvent> lexicalEvents = explicit || includeSuperseded
                         ? repository.recallFiltered(
@@ -319,8 +316,7 @@ public class ContextService implements MemoryRecallOperations {
         // bounded. Narrowing the pool instead would change which items win, not just how many.
         if (ranked != null && !rankedHits.isEmpty()) {
             List<String> ids = rankedHits.stream().map(MemoryHit::id).toList();
-            for (AgentEvent event :
-                    ranked.recallPageEvents(ids, resolvedLimit, eventTypes, since, projectScopes, includeSuperseded)) {
+            for (AgentEvent event : ranked.recallPageEvents(ids, resolvedLimit, eventTypes, since, filter)) {
                 eventsById.put(event.id(), event);
             }
         }
@@ -391,7 +387,12 @@ public class ContextService implements MemoryRecallOperations {
 
             List<String> wordIds = ranking.results(RECALL_LIMIT);
             if (!explicit) {
-                reader.recallPageEvents(wordIds, RECALL_LIMIT, eventTypes, since, projectScopes, includeSuperseded)
+                reader.recallPageEvents(
+                                wordIds,
+                                RECALL_LIMIT,
+                                eventTypes,
+                                since,
+                                new RecallFilter(projectScopes, includeSuperseded, false))
                         .forEach(event -> eventsById.putIfAbsent(event.id(), event));
             }
             Set<String> ids = new LinkedHashSet<>();

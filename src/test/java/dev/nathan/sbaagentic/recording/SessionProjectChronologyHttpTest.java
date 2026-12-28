@@ -393,6 +393,115 @@ class SessionProjectChronologyHttpTest {
                 .isEqualTo("Synthetic chronology prompt");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"sqlite", "postgres"})
+    void startupHistoryIncludesOnlyTheDirectoryAndItsAliasTreesBeforeLimiting(String backend) {
+        Fixture f = fixture(backend);
+        String parent = scope();
+        String shop = parent + "/shop";
+        String alias = parent + "/checkout";
+        http.put(f.base() + "/api/project-aliases", Map.of("aliasKey", alias, "canonicalKey", shop));
+
+        handoff(f, shop, "folder");
+        handoff(f, shop + "/", "trailing slash");
+        handoff(f, shop + "/web", "web");
+        handoff(f, alias, "worktree");
+        handoff(f, alias + "/web/client", "nested worktree");
+        handoff(f, shop + "-two", "sibling");
+        handoff(f, alias + "-two", "worktree sibling");
+        handoff(f, parent + "/elsewhere", "mentions " + shop);
+        for (int i = 0; i < 51; i++) {
+            handoff(f, parent + "/outside", "newer " + i);
+        }
+
+        assertThat(history(f, shop, false, 50)).containsExactlyInAnyOrder("folder", "trailing slash", "worktree");
+        for (String path : List.of(shop, shop + "/", alias)) {
+            assertThat(history(f, path, true, 50))
+                    .containsExactly("nested worktree", "worktree", "web", "trailing slash", "folder");
+            assertThat(history(f, path, true, 1)).containsExactly("nested worktree");
+        }
+        assertThat(history(f, shop + "/web", true, 50)).containsExactly("web");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"sqlite", "postgres"})
+    void startupHistoryTreatsWildcardsAndCaseLiterallyAndUnderstandsRoot(String backend) {
+        Fixture f = fixture(backend);
+        String prefix = scope();
+        String folder = prefix + "/Été 100%_";
+        handoff(f, folder + "/design", "on target");
+        handoff(f, prefix + "/Été 100XX_/design", "percent");
+        handoff(f, prefix + "/Été 100%X/design", "underscore");
+        handoff(f, prefix + "/ÉTÉ 100%_/design", "different case");
+        handoff(f, "/", "filesystem root");
+        handoff(f, "shop", "relative name");
+        handoff(f, " ", "unassigned");
+
+        assertThat(history(f, folder, true, 5)).containsExactly("on target");
+        assertThat(history(f, "/", true, 5))
+                .containsExactly("filesystem root", "different case", "underscore", "percent", "on target");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"sqlite", "postgres"})
+    void startupHistoryNeverGuessesWhichShopABareRepoNames(String backend) {
+        Fixture f = fixture(backend);
+        for (String shop : List.of(scope() + "/shop", scope() + "/shop")) {
+            String client = UUID.randomUUID().toString();
+            var session = capture(f, shop, client, Instant.now().minusSeconds(5).toString(), false);
+            var receipt = post(
+                    f,
+                    "/api/handoffs",
+                    Map.of(
+                            "source",
+                            "codex",
+                            "clientSessionId",
+                            client,
+                            "repo",
+                            "shop",
+                            "contextSummary",
+                            "ambiguous"));
+            assertThat(receipt.path("sessionId").asText()).isEqualTo(session.id());
+            assertThat(history(f, shop, true, 50)).isEmpty();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"sqlite", "postgres"})
+    void startupHistoryRequiresAProjectWithoutATopic(String backend) {
+        Fixture f = fixture(backend);
+        for (String extra : List.of("", "&project=", "&project=/shop&query=web", "&project=/shop&scope=web")) {
+            var response = http.getForEntity(f.base() + "/api/recall?includeSubfolders=true" + extra, JsonNode.class);
+            assertThat(response.getStatusCode().value()).as(extra).isEqualTo(400);
+        }
+    }
+
+    private void handoff(Fixture f, String path, String title) {
+        post(
+                f,
+                "/api/handoffs",
+                Map.of(
+                        "source",
+                        "fixture",
+                        "clientSessionId",
+                        UUID.randomUUID().toString(),
+                        "repo",
+                        path,
+                        "contextSummary",
+                        title));
+    }
+
+    private List<String> history(Fixture f, String project, boolean subfolders, int limit) {
+        String path = "/api/recall?project={project}&kinds=decision,handoff&limit=" + limit
+                + (subfolders ? "&includeSubfolders=true" : "");
+        var response = http.getForEntity(f.base() + path, JsonNode.class, project);
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+
+        return nodes(response.getBody().path("items")).stream()
+                .map(item -> item.path("headline").asText())
+                .toList();
+    }
+
     private static double elapsedMs(long start) {
         return (System.nanoTime() - start) / 1_000_000.0;
     }

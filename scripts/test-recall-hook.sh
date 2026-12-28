@@ -25,7 +25,7 @@ mkdir -p "$FAKE_BIN" "$RUN_HOME"
 cat >"$FAKE_BIN/curl" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
-printf '%s\n' "$*" >"$SBA_RECALL_TEST_REQUEST_FILE"
+printf '%s\n' "$*" >>"$SBA_RECALL_TEST_REQUEST_FILE"
 if [[ "${SBA_RECALL_TEST_CURL_EXIT:-0}" != "0" ]]; then
   exit "$SBA_RECALL_TEST_CURL_EXIT"
 fi
@@ -416,6 +416,9 @@ case_ok_response() {
     [[ "$request" == *"withinHours=720"* ]] || fail_case "$label" "request did not include withinHours=720"
     [[ "$request" == *"limit=3"* ]] || fail_case "$label" "request did not include limit=3"
     [[ "$request" == *"project=$encoded_cwd"* ]] || fail_case "$label" "missing exact project filter"
+    [[ "$request" == *"includeSubfolders=true"* ]] || fail_case "$label" "missing subfolder opt-in"
+    [[ "$request" == *"--max-time 3 "* ]] || fail_case "$label" "unexpected timeout"
+    [[ "$(wc -l <"$REQUEST_CAPTURE")" -eq 1 ]] || fail_case "$label" "expected one history request"
     [[ "$request" != *"scope="* ]] || fail_case "$label" "legacy scope can match a sibling project"
     pass_case "$label"
 }

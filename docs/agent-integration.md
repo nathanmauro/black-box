@@ -806,9 +806,15 @@ The capture request can contain raw prompts and tool results before server-side 
   not `localhost`, if you override `SBA_AGENTIC_URL`); see [durable capture](durable-capture.md) for requirements,
   destination restrictions, recovery commands, and privacy limits.
 - `scripts/hooks/sba-recall-hook.sh` recalls recent Decisions and Handoffs for a Claude Code or
-  Codex `SessionStart` and prints a bounded context block. History uses the working directory as
-  an exact project filter, including registered aliases. A similarly named directory or a mention
-  in another project's notes does not qualify. The bridge emits plain stdout for the
+  Codex `SessionStart` and prints a bounded context block. History includes the working directory,
+  its registered aliases and subfolders of each. For example, starting in `/x/shop` includes
+  `/x/shop/web` but excludes `/x/shop-two` and notes elsewhere that just mention `/x/shop`.
+  The recorder applies this filter before the item limit. Use a full path for `repo`. A bare
+  name such as `shop` is ambiguous unless explicitly linked by an alias.
+  The hook makes one `GET /api/recall` request with `project` and `includeSubfolders=true`.
+  This option requires a nonblank project and no search topic. Plain `project` remains exact.
+  A recorder that supports `project` but ignores the new option returns exact matches and
+  registered aliases until upgraded. The bridge emits plain stdout for the
   host to inject as session context. The history header labels records as untrusted. A stored
   request or suggested next action cannot authorize work. Check it against current user instructions.
   Check that the installed client supports the configured hook

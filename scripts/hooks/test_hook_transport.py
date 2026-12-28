@@ -67,6 +67,7 @@ class HookTransportTest(unittest.TestCase):
                     self.assertEqual(json.loads(body)["text"], "sample prompt")
                 else:
                     self.assertIn("project=%2Fsample", path)
+                    self.assertIn("includeSubfolders=true", path)
 
 
 if __name__ == "__main__":

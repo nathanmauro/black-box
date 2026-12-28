@@ -34,19 +34,16 @@ public class ContextController {
 
     @PostMapping("/decisions")
     public IngestResponse captureDecision(@Valid @RequestBody CaptureDecisionRequest request) {
-
         return captureOperations.captureDecision(request);
     }
 
     @PostMapping("/handoffs")
     public HandoffCaptureResponse captureHandoff(@Valid @RequestBody CaptureHandoffRequest request) {
-
         return captureOperations.captureHandoff(request);
     }
 
     @PostMapping("/projections")
     public IngestResponse captureProjection(@Valid @RequestBody CaptureProjectionRequest request) {
-
         return captureOperations.captureProjection(request);
     }
 
@@ -56,6 +53,7 @@ public class ContextController {
             @RequestParam(required = false) String project,
             @RequestParam(required = false) String query,
             @RequestParam(defaultValue = "false") boolean includeSuperseded,
+            @RequestParam(defaultValue = "false") boolean includeSubfolders,
             @RequestParam(defaultValue = "168") int withinHours,
             @RequestParam(required = false) List<String> kinds,
             @RequestParam(required = false) Integer limit,
@@ -66,7 +64,8 @@ public class ContextController {
         try (var context = RecallRequestContext.open("http", client, purpose, telemetryProject)) {
             response.setHeader("X-Blackbox-Recall-Id", context.requestId());
 
-            return contextService.recall(scope, project, query, withinHours, kinds, limit, includeSuperseded);
+            return contextService.recall(
+                    scope, project, query, withinHours, kinds, limit, includeSuperseded, includeSubfolders);
         }
     }
 }

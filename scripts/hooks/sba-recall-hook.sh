@@ -145,7 +145,7 @@ state_git() (
 case "$MODE" in
 history)
     # Legacy scope is a substring search. A sibling path or a mention in text is not this project.
-    RECALL_URL="$SBA_AGENTIC_URL/api/recall?project=$ENCODED_CWD&withinHours=$SBA_RECALL_WITHIN_HOURS&kinds=decision,handoff&limit=$SBA_RECALL_LIMIT"
+    RECALL_URL="$SBA_AGENTIC_URL/api/recall?project=$ENCODED_CWD&includeSubfolders=true&withinHours=$SBA_RECALL_WITHIN_HOURS&kinds=decision,handoff&limit=$SBA_RECALL_LIMIT"
     ;;
 state)
     SUBAGENT=false

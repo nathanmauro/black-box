@@ -8,7 +8,6 @@ public interface MemoryRecallOperations {
      * Recalls with the default result count. Retained so existing callers keep compiling.
      */
     default RecallResult recall(String scope, int withinHours, List<String> kinds) {
-
         return recall(scope, withinHours, kinds, null);
     }
 
@@ -29,7 +28,19 @@ public interface MemoryRecallOperations {
             List<String> kinds,
             Integer limit,
             boolean includeSuperseded) {
-        if (project != null || query != null || includeSuperseded) {
+        return recall(scope, project, query, withinHours, kinds, limit, includeSuperseded, false);
+    }
+
+    default RecallResult recall(
+            String scope,
+            String project,
+            String query,
+            int withinHours,
+            List<String> kinds,
+            Integer limit,
+            boolean includeSuperseded,
+            boolean includeSubfolders) {
+        if (project != null || query != null || includeSuperseded || includeSubfolders) {
             throw new UnsupportedOperationException("Project recall is not supported by this implementation.");
         }
 

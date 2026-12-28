@@ -531,9 +531,8 @@ public class MemorySqlQueryAdapter
                 scopeLike,
                 since,
                 limit,
-                projectScopes,
+                new RecallFilter(projectScopes, includeSuperseded, false),
                 topicOnly,
-                includeSuperseded,
                 RECALL_EVENT_COLUMNS,
                 this::mapEvent);
     }
@@ -544,16 +543,14 @@ public class MemorySqlQueryAdapter
             String topicLike,
             Instant since,
             int limit,
-            List<String> projects,
-            boolean includeSuperseded) {
+            RecallFilter filter) {
         return lexicalRecall(
                 kinds,
                 topicLike,
                 since,
                 limit,
-                projects,
+                filter,
                 true,
-                includeSuperseded,
                 "e.id",
                 (rs, row) -> rs.getString(1));
     }
@@ -563,9 +560,8 @@ public class MemorySqlQueryAdapter
             String scopeLike,
             Instant since,
             int limit,
-            List<String> projectScopes,
+            RecallFilter filter,
             boolean topicOnly,
-            boolean includeSuperseded,
             String columns,
             RowMapper<T> mapper) {
         if (eventTypes == null || eventTypes.isEmpty()) {
@@ -574,7 +570,7 @@ public class MemorySqlQueryAdapter
         List<Object> args = new ArrayList<>(eventTypes);
         SqlInstant.bind(args, since);
         StringBuilder sql = recallSql(eventTypes, columns);
-        appendRecallFilters(sql, args, projectScopes, includeSuperseded);
+        appendRecallFilters(sql, args, filter);
         boolean unicode = !postgres && scopeLike != null && scopeLike.chars().anyMatch(c -> c > 127);
         if (scopeLike != null) {
             String lower = unicode ? "bb_lower" : "lower";
@@ -684,8 +680,7 @@ public class MemorySqlQueryAdapter
             int limit,
             List<String> kinds,
             Instant since,
-            List<String> scopes,
-            boolean includeSuperseded) {
+            RecallFilter filter) {
         if (limit <= 0 || ids.isEmpty() || kinds.isEmpty()) return List.of();
         List<Object> args = new ArrayList<>(kinds);
         SqlInstant.bind(args, since);
@@ -695,7 +690,7 @@ public class MemorySqlQueryAdapter
                 .append(")");
         args.addAll(ids);
         // The vector provider runs outside a database transaction; recheck eligibility on hydration.
-        appendRecallFilters(sql, args, scopes, includeSuperseded);
+        appendRecallFilters(sql, args, filter);
 
         sql.append(" ORDER BY CASE e.id");
         for (int rank = 0; rank < ids.size(); rank++) {
@@ -719,7 +714,12 @@ public class MemorySqlQueryAdapter
 
     private void appendRecallFilters(
             StringBuilder sql, List<Object> args, List<String> projectScopes, boolean includeSuperseded) {
-        if (!includeSuperseded) {
+        appendRecallFilters(sql, args, new RecallFilter(projectScopes, includeSuperseded, false));
+    }
+
+    private void appendRecallFilters(StringBuilder sql, List<Object> args, RecallFilter filter) {
+        List<String> projectScopes = filter.projectScopes();
+        if (!filter.includeSuperseded()) {
             // A replacement remains authoritative even when its event is outside this query/window.
             sql.append(" AND NOT EXISTS (SELECT 1 FROM decision_replacements r WHERE r.superseded_event_id = e.id)");
         }
@@ -733,6 +733,20 @@ public class MemorySqlQueryAdapter
             String repoValue =
                     postgres ? "e.metadata_json::jsonb ->> 'repo'" : "json_extract(e.metadata_json, '$.repo')";
             String project = "coalesce(nullif(trim(" + repoValue + "), ''), s.cwd)";
+            if (filter.includeSubfolders()) {
+                // Append the boundary on both sides so a folder matches itself and its children.
+                // A literal prefix keeps %, _ and case significant on both databases.
+                String path = "nullif(trim(" + project + "), '') || '/'";
+                String prefix = (postgres ? "strpos" : "instr") + "(" + path + ", ?) = 1";
+                sql.append(" AND (")
+                        .append(String.join(" OR ", Collections.nCopies(projectScopes.size(), prefix)))
+                        .append(")");
+                for (String root : projectScopes) {
+                    args.add(root.equals("/") ? "/" : root + "/");
+                }
+
+                return;
+            }
             String canonical = "CASE WHEN " + project + " IS NULL OR trim(" + project + ") = '' THEN '__no_project__' "
                     + "WHEN rtrim(trim(" + project + "), '/') = '' THEN '/' ELSE rtrim(trim(" + project + "), '/') END";
             sql.append(" AND ")
