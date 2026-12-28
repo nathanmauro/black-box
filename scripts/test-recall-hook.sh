@@ -446,6 +446,20 @@ case_truncation() {
     pass_case "$label"
 }
 
+case_log_privacy() {
+    local label="default log protects session ids and working directories"
+    reset_run_env
+    RUN_LOG_UNSET=1
+    RUN_HOME="$TMP_DIR/default log"
+    write_empty_response
+    (umask 022; run_hook "$VALID_PAYLOAD")
+    local dir="$RUN_HOME/.blackbox"
+    [[ -f "$dir/recall.log" ]] || fail_case "$label" "missing log"
+    [[ "$(LC_ALL=C ls -ld "$dir")" == drwx------* ]] || fail_case "$label" "directory is shared"
+    [[ "$(LC_ALL=C ls -l "$dir/recall.log")" == -rw-------* ]] || fail_case "$label" "file is shared"
+    pass_case "$label"
+}
+
 case_log_off() {
     local label="logging disabled"
     reset_run_env
@@ -494,6 +508,7 @@ case_empty_response
 case_ok_response
 case_client_arg
 case_truncation
+case_log_privacy
 case_log_off
 case_readonly_home
 

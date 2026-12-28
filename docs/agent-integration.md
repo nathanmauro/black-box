@@ -809,8 +809,9 @@ The capture request can contain raw prompts and tool results before server-side 
   host to inject as session context. Check that the installed client supports the configured hook
   event. Defaults are 30 days, 3 items, and 4000 chars. The hook skips compaction re-fires and spawned
   subagents, and appends a fire log to `~/.blackbox/recall.log` (override with `SBA_RECALL_LOG`) with TSV
-  columns `ts`,
-  `client`, `outcome`, `cwd`, `session_id`, `items`, and `chars`.
+  columns `ts`, `client`, `outcome`, `cwd`, `session_id`, `items`, and `chars`. The hook creates
+  private logs. On upgrade, check the permissions of existing logs and use
+  `chmod 600 ~/.blackbox/recall.log` for an existing default log.
 
 For an explicitly registered SessionStart hook, add `--mode state` to the command, or set
 `SBA_RECALL_MODE=state`, to request current keyed project state. The hook queries

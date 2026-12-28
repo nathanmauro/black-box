@@ -9,6 +9,8 @@
 # not use `set -e`, we cap the request with a short timeout, we swallow any network failure, and we
 # always exit 0.
 set -uo pipefail
+# New logs contain working directories and session ids, even on skipped requests.
+umask 077
 
 SBA_AGENTIC_URL="${SBA_AGENTIC_URL:-http://localhost:8766}"
 SBA_RECALL_WITHIN_HOURS="${SBA_RECALL_WITHIN_HOURS:-720}"
