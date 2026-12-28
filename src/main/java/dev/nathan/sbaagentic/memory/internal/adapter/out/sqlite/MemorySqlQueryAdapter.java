@@ -16,6 +16,7 @@ import dev.nathan.sbaagentic.query.SqlInstant;
 import dev.nathan.sbaagentic.recording.AgentEvent;
 import dev.nathan.sbaagentic.recording.EventTextIndex;
 import dev.nathan.sbaagentic.recording.SqliteReadInterrupt;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -27,10 +28,14 @@ import java.util.function.Consumer;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
+import org.sqlite.Function;
+import org.sqlite.SQLiteConnection;
 
 /** Read-only SQLite projections over the recording-owned event tables. */
 @Repository
@@ -570,23 +575,48 @@ public class MemorySqlQueryAdapter
         SqlInstant.bind(args, since);
         StringBuilder sql = recallSql(eventTypes, columns);
         appendRecallFilters(sql, args, projectScopes, includeSuperseded);
+        boolean unicode = !postgres && scopeLike != null && scopeLike.chars().anyMatch(c -> c > 127);
         if (scopeLike != null) {
-            if (topicOnly) {
-                sql.append(" AND (lower(e.id) LIKE ? ESCAPE '\\' OR lower(coalesce(e.text, '')) LIKE ? ESCAPE '\\')");
-                args.add(scopeLike);
-                args.add(scopeLike);
-            } else {
-                sql.append(
-                        " AND (lower(e.id) LIKE ? OR lower(coalesce(s.cwd, '')) LIKE ? OR lower(coalesce(e.text, '')) LIKE ?)");
-                args.add(scopeLike);
-                args.add(scopeLike);
+            String lower = unicode ? "bb_lower" : "lower";
+            String like = topicOnly ? " LIKE ? ESCAPE '\\'" : " LIKE ?";
+            sql.append(" AND (lower(e.id)").append(like);
+            args.add(scopeLike);
+            if (!topicOnly) {
+                sql.append(" OR ").append(lower).append("(coalesce(s.cwd, ''))").append(like);
                 args.add(scopeLike);
             }
+            sql.append(" OR ").append(lower).append("(coalesce(e.text, ''))").append(like).append(")");
+            args.add(scopeLike);
         }
         sql.append(" ORDER BY ").append(observedTime.descending("e.id")).append(" LIMIT ?");
         args.add(limit);
+        if (unicode) {
+            return unicodeRecall(sql.toString(), mapper, args.toArray());
+        }
 
         return jdbcTemplate.query(sql.toString(), mapper, args.toArray());
+    }
+
+    // SQLite lower() only handles ASCII. Match the query's Locale.ROOT conversion before LIMIT,
+    // and keep the function on the borrowed connection for just this statement.
+    private <T> List<T> unicodeRecall(String sql, RowMapper<T> mapper, Object[] args) {
+        return jdbcTemplate.execute((ConnectionCallback<List<T>>) connection -> {
+            SQLiteConnection sqlite = connection.unwrap(SQLiteConnection.class);
+            Function lower = new Function() {
+                @Override
+                protected void xFunc() throws SQLException {
+                    result(value_text(0).toLowerCase(Locale.ROOT));
+                }
+            };
+            Function.create(sqlite, "bb_lower", lower, 1, Function.FLAG_DETERMINISTIC);
+            try {
+                JdbcTemplate local = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
+
+                return local.query(sql, mapper, args);
+            } finally {
+                Function.destroy(sqlite, "bb_lower", 1);
+            }
+        });
     }
 
     @Override

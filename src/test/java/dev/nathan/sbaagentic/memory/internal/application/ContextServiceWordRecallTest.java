@@ -150,6 +150,19 @@ class ContextServiceWordRecallTest {
         assertThat(ids(path)).isEmpty();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"ÉTÉ", "ЗИМА", "Über", "東京"})
+    void nonAsciiPhraseMatchesInOriginalAndLowerCase(String term) {
+        decision("unicode", REPO, "Fixture " + term);
+        for (String query : List.of(term, term.toLowerCase(Locale.ROOT))) {
+            RecallResult result = recall(query);
+            assertThat(ids(result)).containsExactly("unicode");
+            assertThat(result.items().getFirst().match()).isNull();
+            assertThat(ids(recallOperations.recall(query, 168, List.of("decision"))))
+                    .containsExactly("unicode");
+        }
+    }
+
     @Test
     void longHistoryStillFindsAnOlderDecisionWithoutKeepingEveryBodyInMemory() {
         // For a heap regression run, use -DwordRecallRows=8000 -DargLine=-Xmx128m.
