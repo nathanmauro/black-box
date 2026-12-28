@@ -1,6 +1,7 @@
 package dev.nathan.sbaagentic.platform.internal.adapter.in.cli;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -182,6 +183,28 @@ class ClientOnboardingPlannerTest {
                 .containsExactly("skipped_hook_url", "skipped_hook_url", "created");
         assertThat(report.mcpEndpoint()).isEqualTo("https://example.invalid/mcp");
         assertThat(home).doesNotExist();
+
+        var nested = planner.plan(home, repo, "https://example.invalid/one&two", false);
+        assertThat(nested.mcpCommands().get("codex")).endsWith(" 'https://example.invalid/one&two/mcp'");
+    }
+
+    @Test
+    void neverCopiesCredentialsOrQueryValuesIntoTheSkillOrRegistrationCommands() throws Exception {
+        Path home = tempDir.resolve("home");
+        Path repo = tempDir.resolve("repo");
+        fixtureHooks(repo);
+        for (String url : List.of(
+                "https://sample:private-marker@example.invalid",
+                "https://example.invalid/service?key=private-marker",
+                "https://example.invalid/#private-marker",
+                "https://example.invalid/invalid path/private-marker")) {
+            assertThatThrownBy(() -> planner.plan(home, repo, url, true))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageNotContaining("private-marker")
+                    .hasNoCause();
+            assertThat(repo.resolve(".claude/skills/black-box/SKILL.md")).doesNotExist();
+            assertThat(home).doesNotExist();
+        }
     }
 
     @Test

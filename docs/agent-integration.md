@@ -34,6 +34,9 @@ content, or an incompatible hook layout, the plan reports `skipped_invalid_json`
 file untouched. Setup writes each changed file privately and replaces it atomically. An interrupted
 run can finish one client before the other. Check both clients in the report and rerun as needed.
 
+Setup prints the server URL and writes it into the project skill. Use an HTTP or HTTPS base URL
+without credentials, query parameters or a fragment. Keep secrets out of URL paths too.
+
 When using a different local port, preview `init --url=http://127.0.0.1:8797` and repeat with
 `--apply`. Generated hook commands set `SBA_AGENTIC_URL` themselves. Running setup again updates
 the address in standard registrations from the same checkout. Check customized commands and

@@ -59,8 +59,8 @@ public final class ClientOnboardingPlanner {
         targets.add(planSkillFile(normalizedRepo.resolve(".claude/skills/black-box/SKILL.md"), baseUrl, apply));
 
         Map<String, String> mcpCommands = new LinkedHashMap<>();
-        mcpCommands.put("claude", "claude mcp add --transport http --scope user black-box " + mcpUrl);
-        mcpCommands.put("codex", "codex mcp add black-box --url " + mcpUrl);
+        mcpCommands.put("claude", "claude mcp add --transport http --scope user black-box " + shellArgument(mcpUrl));
+        mcpCommands.put("codex", "codex mcp add black-box --url " + shellArgument(mcpUrl));
 
         return new OnboardingReport(
                 apply ? "applied" : "dry-run",
@@ -97,8 +97,8 @@ public final class ClientOnboardingPlanner {
         String beforeJson = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(root);
 
         Map<String, Object> hooks = ensureObjectMap(root, "hooks");
-        String recallCmd = "bash " + shellPath(recallHook) + " --client claude";
-        String captureCmd = shellPath(captureHook) + " claude";
+        String recallCmd = "bash " + shellArgument(recallHook.toString()) + " --client claude";
+        String captureCmd = shellArgument(captureHook.toString()) + " claude";
 
         ensureHookEntry(hooks, "SessionStart", "startup|resume", recallCmd, baseUrl, 5);
         ensureHookEntry(hooks, "SubagentStart", "*", captureCmd, baseUrl, null);
@@ -155,7 +155,7 @@ public final class ClientOnboardingPlanner {
         String beforeJson = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(root);
 
         Map<String, Object> hooks = ensureObjectMap(root, "hooks");
-        String recallCmd = "bash " + shellPath(recallHook) + " --client codex";
+        String recallCmd = "bash " + shellArgument(recallHook.toString()) + " --client codex";
         ensureHookEntry(hooks, "SessionStart", "startup|resume", recallCmd, baseUrl, 5);
 
         String afterJson = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(root) + "\n";
@@ -222,11 +222,11 @@ public final class ClientOnboardingPlanner {
                         + ". Pass --repo-root=<Black Box source checkout> to use its scripts.");
     }
 
-    private static String shellPath(Path path) {
-        String value = path.toString();
-
+    private static String shellArgument(String value) {
         // Preserve existing registrations for ordinary paths. Quote paths with shell syntax.
-        return value.matches("[A-Za-z0-9_./-]+") ? value : "'" + value.replace("'", "'\"'\"'") + "'";
+        return value.matches("[A-Za-z0-9_./-]+") || value.matches("https?://[A-Za-z0-9_./:-]+")
+                ? value
+                : "'" + value.replace("'", "'\"'\"'") + "'";
     }
 
     private TargetResult planSkillFile(Path skillFile, String baseUrl, boolean apply) throws IOException {
@@ -428,7 +428,29 @@ public final class ClientOnboardingPlanner {
             candidate = candidate.substring(0, candidate.length() - 1);
         }
 
+        // The URL is printed in the plan and saved in a project skill. Never include credentials
+        // or repeat malformed input in an error, including the parser's exception message.
+        URI endpoint;
+        try {
+            endpoint = URI.create(candidate);
+        } catch (IllegalArgumentException invalid) {
+            throw invalidUrl();
+        }
+        if (endpoint.getHost() == null
+                || !("http".equalsIgnoreCase(endpoint.getScheme()) || "https".equalsIgnoreCase(endpoint.getScheme()))
+                || endpoint.getPort() == 0
+                || endpoint.getPort() > 65535
+                || endpoint.getRawUserInfo() != null
+                || endpoint.getRawQuery() != null
+                || endpoint.getRawFragment() != null) {
+            throw invalidUrl();
+        }
+
         return candidate;
+    }
+
+    private static IllegalArgumentException invalidUrl() {
+        return new IllegalArgumentException("Use an HTTP(S) server URL without credentials, query or fragment.");
     }
 
     public static String skillMarkdown(String baseUrl) {
