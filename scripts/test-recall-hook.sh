@@ -478,6 +478,24 @@ JSON
     pass_case "$label"
 }
 
+case_fractional_order() {
+    local label="subsecond UTC timestamps at the recall limit"
+    reset_run_env
+    cat >"$RESPONSE_FILE" <<'JSON'
+{"items":[
+  {"kind":"decision","observedAt":"2026-01-02T00:00:00.001001Z","headline":"third"},
+  {"kind":"decision","observedAt":"2026-01-02T00:00:00Z","headline":"older"},
+  {"kind":"decision","observedAt":"2026-01-02T00:00:00.900Z","headline":"first"},
+  {"kind":"decision","observedAt":"2026-01-02T00:00:00.001002Z","headline":"second"}]}
+JSON
+    run_hook "$VALID_PAYLOAD"
+    assert_exit_zero "$label"
+    grep -q '^1\. DECISION .*first' "$STDOUT_FILE" || fail_case "$label" "newest lost priority"
+    grep -q '^2\. DECISION .*second' "$STDOUT_FILE" || fail_case "$label" "lost precision"
+    grep -q '^3\. DECISION .*third' "$STDOUT_FILE" || fail_case "$label" "wrong item dropped"
+    pass_case "$label"
+}
+
 case_log_off() {
     local label="logging disabled"
     reset_run_env
@@ -528,6 +546,7 @@ case_client_arg
 case_truncation
 case_log_privacy
 case_untrusted_history
+case_fractional_order
 case_log_off
 case_readonly_home
 
