@@ -61,7 +61,7 @@ All notable changes to this project will be documented in this file.
 - A JSON request whose value a request type refuses now returns that reason as a 400
   `invalid_argument` instead of "Malformed JSON request body."
 - The capture and recall hooks talk to a recorder on this machine directly, even when an HTTP proxy is
-  set. Before, prompts and paths could go to that proxy.
+  set. Before, prompts and paths could go to that proxy. `NO_PROXY=*` still switches every proxy off.
 - `init` leaves a Claude Code or Codex settings file untouched when it can't merge it safely, replaces
   files in one step, and refuses a server URL with credentials in it. Hook commands it writes now name
   the recorder's address, so Codex may ask you to trust them again (`/hooks`).

@@ -185,7 +185,10 @@ case "$CLIENT" in codex | claude | manual | sidebar | other) TELEMETRY_CLIENT="$
 case "${SBA_RECALL_PURPOSE:-normal}" in normal | audit | test) TELEMETRY_PURPOSE="${SBA_RECALL_PURPOSE:-normal}" ;; *) TELEMETRY_PURPOSE="unknown" ;; esac
 TELEMETRY_PROJECT="${SBA_RECALL_PROJECT_ALIAS:-unknown}"
 [[ "$TELEMETRY_PROJECT" =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || TELEMETRY_PROJECT="unknown"
-if ! RESPONSE="$(curl -q --noproxy "localhost,127.0.0.1,::1,${no_proxy-${NO_PROXY:-}}" -fsS --max-time 3 \
+# curl takes "*" (no proxy at all) only as the whole value, so it is never put into a list.
+DIRECT_HOSTS="${no_proxy:-${NO_PROXY:-}}"
+[[ "$DIRECT_HOSTS" == "*" ]] || DIRECT_HOSTS="localhost,127.0.0.1,::1,$DIRECT_HOSTS"
+if ! RESPONSE="$(curl -q --noproxy "$DIRECT_HOSTS" -fsS --max-time 3 \
     -H "X-Blackbox-Client: $TELEMETRY_CLIENT" \
     -H "X-Blackbox-Purpose: $TELEMETRY_PURPOSE" \
     -H "X-Blackbox-Project: $TELEMETRY_PROJECT" \

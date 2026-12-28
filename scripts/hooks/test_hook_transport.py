@@ -69,6 +69,36 @@ class HookTransportTest(unittest.TestCase):
                     self.assertIn("project=%2Fsample", path)
                     self.assertIn("includeSubfolders=true", path)
 
+    def test_a_star_still_switches_every_proxy_off(self):
+        # curl knows the star only as the whole value, not as one entry of a list.
+        with tempfile.TemporaryDirectory() as home, listener() as proxy:
+            env = {
+                "HOME": home,
+                "PATH": os.environ["PATH"],
+                "http_proxy": f"http://127.0.0.1:{proxy[0]}",
+                "SBA_AGENTIC_URL": "http://box.invalid",
+                "SBA_RECALL_LOG": "off",
+            }
+            # Like curl, an empty no_proxy counts as not set and leaves the choice to NO_PROXY.
+            for direct, arrived in (
+                ({"NO_PROXY": "*"}, 0),
+                ({"no_proxy": "*"}, 0),
+                ({"no_proxy": "", "NO_PROXY": "*"}, 0),
+                ({"no_proxy": "", "NO_PROXY": "box.invalid"}, 0),
+                ({"NO_PROXY": ""}, 2),
+            ):
+                with self.subTest(direct=direct):
+                    proxy[1].clear()
+                    for script in ("sba-agent-hook.sh", "sba-recall-hook.sh"):
+                        subprocess.run(
+                            ["bash", str(Path(__file__).with_name(script))],
+                            env={**env, **direct},
+                            input=b'{"session_id":"fixture","cwd":"/sample","prompt":"sample prompt"}',
+                            check=True,
+                            timeout=10,
+                        )
+                    self.assertEqual(len(proxy[1]), arrived)
+
 
 if __name__ == "__main__":
     unittest.main()

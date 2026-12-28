@@ -13,6 +13,9 @@ if [[ "${SBA_CAPTURE_DURABLE:-0}" == "1" ]]; then
 else
     SBA_AGENTIC_URL="${SBA_AGENTIC_URL:-http://localhost:8766}"
 fi
+# curl takes "*" (no proxy at all) only as the whole value, so it is never put into a list.
+DIRECT_HOSTS="${no_proxy:-${NO_PROXY:-}}"
+[[ "$DIRECT_HOSTS" == "*" ]] || DIRECT_HOSTS="localhost,127.0.0.1,::1,$DIRECT_HOSTS"
 SOURCE="${SBA_AGENT_SOURCE:-${1:-unknown}}"
 
 if [[ "${SBA_CAPTURE_DURABLE:-0}" == "1" && "${2:-}" != "--outbox-supervised" ]]; then
@@ -336,7 +339,7 @@ fi
   } |
   compact_post_tool($raw; false) |
   if $clipScalars then (.text, .toolInput, .toolOutput, .metadata) |= clip_scalars else . end' |
-    curl -q --noproxy "localhost,127.0.0.1,::1,${no_proxy-${NO_PROXY:-}}" -fsS --max-time 3 \
+    curl -q --noproxy "$DIRECT_HOSTS" -fsS --max-time 3 \
         -H "Content-Type: application/json" \
         -X POST \
         --data-binary @- \
