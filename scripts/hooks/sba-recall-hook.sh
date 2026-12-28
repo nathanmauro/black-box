@@ -219,8 +219,18 @@ BLOCK="$(jq -r \
     --arg agenticUrl "$SBA_AGENTIC_URL" '
   def positive_int($fallback):
     (tonumber? // $fallback) as $n | if $n > 0 then ($n | floor) else $fallback end;
+  # Repeated regex substitutions can exceed the startup timeout on a single long note.
+  # Fold whitespace, terminal controls and bidirectional overrides in one pass.
+  def separator:
+    . <= 32 or (. >= 127 and . <= 160) or (. >= 8192 and . <= 8202) or
+    (. >= 8232 and . <= 8239) or (. >= 8294 and . <= 8297) or . == 12288;
   def clean:
-    (. // "" | tostring | gsub("[[:space:][:cntrl:]\u202a-\u202e\u2066-\u2069]+"; " ") | sub("^\\s+"; "") | sub("\\s+$"; ""));
+    (. // "" | tostring | explode
+     | reduce .[] as $c ([];
+         if ($c | separator) then
+           if length == 0 or .[-1] == 32 then . else . + [32] end
+         else . + [$c] end)
+     | implode | rtrimstr(" "));
   def clean_list:
     (. // [] | map(clean) | map(select(length > 0)));
   def item_kind:

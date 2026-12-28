@@ -513,6 +513,19 @@ case_character_budget() {
     pass_case "$label"
 }
 
+case_long_note() {
+    local label="long multilingual handoff within the hook timeout"
+    local started
+    reset_run_env
+    jq -n '{items:[{kind:"handoff", headline:("東京 café " * 12000)}]}' >"$RESPONSE_FILE"
+    started=$SECONDS
+    run_hook "$VALID_PAYLOAD"
+    assert_exit_zero "$label"
+    grep -Fq '東京 café' "$STDOUT_FILE" || fail_case "$label" "lost handoff"
+    (( SECONDS - started <= 5 )) || fail_case "$label" "exceeded the client's five-second timeout"
+    pass_case "$label"
+}
+
 case_log_off() {
     local label="logging disabled"
     reset_run_env
@@ -565,6 +578,7 @@ case_log_privacy
 case_untrusted_history
 case_fractional_order
 case_character_budget
+case_long_note
 case_log_off
 case_readonly_home
 
