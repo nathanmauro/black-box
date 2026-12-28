@@ -129,7 +129,7 @@ if [ -n "$AGENT_ID" ] && [ "$MODE" != "state" ]; then
     exit 0
 fi
 
-if [ -z "$CWD" ]; then
+if [[ -z "${CWD//[[:space:]]/}" ]]; then
     recall_log "skipped:no-cwd" "-" "$SESSION_ID" 0 0
     exit 0
 fi
@@ -142,7 +142,8 @@ state_git() (
 
 case "$MODE" in
 history)
-    RECALL_URL="$SBA_AGENTIC_URL/api/recall?scope=$ENCODED_CWD&withinHours=$SBA_RECALL_WITHIN_HOURS&kinds=decision,handoff&limit=$SBA_RECALL_LIMIT"
+    # Legacy scope is a substring search. A sibling path or a mention in text is not this project.
+    RECALL_URL="$SBA_AGENTIC_URL/api/recall?project=$ENCODED_CWD&withinHours=$SBA_RECALL_WITHIN_HOURS&kinds=decision,handoff&limit=$SBA_RECALL_LIMIT"
     ;;
 state)
     SUBAGENT=false

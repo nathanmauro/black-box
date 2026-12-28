@@ -66,7 +66,7 @@ class HookTransportTest(unittest.TestCase):
                 if body:
                     self.assertEqual(json.loads(body)["text"], "sample prompt")
                 else:
-                    self.assertIn("scope=%2Fsample", path)
+                    self.assertIn("project=%2Fsample", path)
 
 
 if __name__ == "__main__":

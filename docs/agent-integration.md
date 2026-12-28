@@ -795,7 +795,9 @@ The capture request can contain raw prompts and tool results before server-side 
   not `localhost`, if you override `SBA_AGENTIC_URL`); see [durable capture](durable-capture.md) for requirements,
   destination restrictions, recovery commands, and privacy limits.
 - `scripts/hooks/sba-recall-hook.sh` recalls recent Decisions and Handoffs for a Claude Code or
-  Codex `SessionStart` and prints a bounded context block. The bridge emits plain stdout for the
+  Codex `SessionStart` and prints a bounded context block. History uses the working directory as
+  an exact project filter, including registered aliases. A similarly named directory or a mention
+  in another project's notes does not qualify. The bridge emits plain stdout for the
   host to inject as session context. Check that the installed client supports the configured hook
   event. Defaults are 30 days, 3 items, and 4000 chars. The hook skips compaction re-fires and spawned
   subagents, and appends a fire log to `~/.blackbox/recall.log` (override with `SBA_RECALL_LOG`) with TSV

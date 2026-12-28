@@ -415,7 +415,8 @@ case_ok_response() {
     encoded_cwd="$(jq -nr --arg v "$VALID_CWD" '$v | @uri')"
     [[ "$request" == *"withinHours=720"* ]] || fail_case "$label" "request did not include withinHours=720"
     [[ "$request" == *"limit=3"* ]] || fail_case "$label" "request did not include limit=3"
-    [[ "$request" == *"scope=$encoded_cwd"* ]] || fail_case "$label" "request did not include encoded cwd"
+    [[ "$request" == *"project=$encoded_cwd"* ]] || fail_case "$label" "missing exact project filter"
+    [[ "$request" != *"scope="* ]] || fail_case "$label" "legacy scope can match a sibling project"
     pass_case "$label"
 }
 
