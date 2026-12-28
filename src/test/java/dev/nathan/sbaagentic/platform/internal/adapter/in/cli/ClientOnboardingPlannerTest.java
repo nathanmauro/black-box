@@ -7,6 +7,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -132,20 +134,15 @@ class ClientOnboardingPlannerTest {
         Path home = tempDir.resolve("home");
         Path claude = Files.createDirectories(home.resolve(".claude")).resolve("settings.json");
         Path codex = Files.createDirectories(home.resolve(".codex")).resolve("hooks.json");
-        for (String original : java.util.List.of(
-                """
+        for (String original : List.of("""
                 {"hooks":["keep me"]}
-                """,
-                """
+                """, """
                 {"hooks":{"SessionStart":{"custom":true}}}
-                """,
-                """
+                """, """
                 {"hooks":{"SessionStart":[{"hooks":[]}, "keep me"]}}
-                """,
-                """
+                """, """
                 {"hooks":{},"hooks":{"custom":[]}}
-                """,
-                """
+                """, """
                 {"hooks":{}} {"extra":"unparsed"}
                 """)) {
             Files.writeString(claude, original);
@@ -158,6 +155,26 @@ class ClientOnboardingPlannerTest {
             assertThat(report.targets().subList(0, 2))
                     .extracting(ClientOnboardingPlanner.TargetResult::status)
                     .containsOnly("skipped_invalid_json");
+        }
+    }
+
+    @Test
+    void publishesCompletePrivateFilesWithoutTruncatingAnExistingCopy() throws Exception {
+        Path repo = tempDir.resolve("repo");
+        fixtureHooks(repo);
+        Path home = tempDir.resolve("home");
+        Path claude = Files.createDirectories(home.resolve(".claude")).resolve("settings.json");
+        String original = "{\"theme\":\"dark\"}";
+        Files.writeString(claude, original);
+        Path backup = Files.createLink(tempDir.resolve("saved-settings"), claude);
+
+        planner.plan(home, repo, "http://localhost:9001", true);
+
+        assertThat(Files.readString(backup)).isEqualTo(original);
+        assertThat(mapper.readTree(claude.toFile()).path("theme").asText()).isEqualTo("dark");
+        for (Path file : List.of(claude, home.resolve(".codex/hooks.json"))) {
+            assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(file)))
+                    .isEqualTo("rw-------");
         }
     }
 

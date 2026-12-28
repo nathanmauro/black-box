@@ -31,7 +31,8 @@ For the Claude and Codex hook targets, pass `--repo-root=/path/to/black-box` to 
 without these scripts reports `skipped_missing_hooks` and leaves the affected client configs alone.
 Use `--apply` to write available targets. If a client file has duplicate JSON keys, trailing
 content, or an incompatible hook layout, the plan reports `skipped_invalid_json` and leaves that
-file untouched. Check both clients in the report before relying on their hooks.
+file untouched. Setup writes each changed file privately and replaces it atomically. An interrupted
+run can finish one client before the other. Check both clients in the report and rerun as needed.
 
 ### Memory tools
 

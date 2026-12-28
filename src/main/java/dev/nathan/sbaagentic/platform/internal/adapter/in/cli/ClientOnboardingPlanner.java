@@ -4,10 +4,13 @@ import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -71,16 +74,14 @@ public final class ClientOnboardingPlanner {
     private TargetResult planClaudeSettings(Path settingsFile, Path recallHook, Path captureHook, boolean apply)
             throws IOException {
         if (!readableScript(recallHook)) {
-
             return missingHook("claude-hooks", settingsFile, recallHook, "readable");
         }
         if (!readableScript(captureHook) || !Files.isExecutable(captureHook)) {
-
             return missingHook("claude-hooks", settingsFile, captureHook, "readable and executable");
         }
-        Map<String, Object> root = readExistingJsonObject(settingsFile, "SessionStart", "SubagentStart", "SubagentStop");
+        Map<String, Object> root =
+                readExistingJsonObject(settingsFile, "SessionStart", "SubagentStart", "SubagentStop");
         if (root == null) {
-
             return new TargetResult(
                     "claude-hooks",
                     settingsFile.toString(),
@@ -103,7 +104,6 @@ public final class ClientOnboardingPlanner {
         boolean changed = !beforeJson.equals(afterJson.stripTrailing());
 
         if (!changed) {
-
             return new TargetResult(
                     "claude-hooks",
                     settingsFile.toString(),
@@ -132,12 +132,10 @@ public final class ClientOnboardingPlanner {
 
     private TargetResult planCodexHooks(Path hooksFile, Path recallHook, boolean apply) throws IOException {
         if (!readableScript(recallHook)) {
-
             return missingHook("codex-hooks", hooksFile, recallHook, "readable");
         }
         Map<String, Object> root = readExistingJsonObject(hooksFile, "SessionStart");
         if (root == null) {
-
             return new TargetResult(
                     "codex-hooks",
                     hooksFile.toString(),
@@ -156,7 +154,6 @@ public final class ClientOnboardingPlanner {
         boolean changed = !beforeJson.equals(afterJson.stripTrailing());
 
         if (!changed) {
-
             return new TargetResult(
                     "codex-hooks",
                     hooksFile.toString(),
@@ -184,12 +181,10 @@ public final class ClientOnboardingPlanner {
     }
 
     private static boolean readableScript(Path path) {
-
         return Files.isRegularFile(path) && Files.isReadable(path);
     }
 
     private static TargetResult missingHook(String id, Path target, Path script, String required) {
-
         return new TargetResult(
                 id,
                 target.toString(),
@@ -208,7 +203,6 @@ public final class ClientOnboardingPlanner {
 
     private TargetResult planSkillFile(Path skillFile, String baseUrl, boolean apply) throws IOException {
         if (Files.isSymbolicLink(skillFile)) {
-
             return new TargetResult(
                     "agent-skill",
                     skillFile.toString(),
@@ -221,7 +215,6 @@ public final class ClientOnboardingPlanner {
         if (existed) {
             String current = Files.readString(skillFile, StandardCharsets.UTF_8);
             if (current.equals(expected)) {
-
                 return new TargetResult(
                         "agent-skill", skillFile.toString(), "unchanged", false, "Skill file is already up to date.");
             }
@@ -247,24 +240,21 @@ public final class ClientOnboardingPlanner {
 
     private Map<String, Object> readExistingJsonObject(Path path, String... events) throws IOException {
         if (Files.isSymbolicLink(path)) {
-
             return null;
         }
         if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
-
             return new LinkedHashMap<>();
         }
         if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
-
             return null;
         }
         String content = Files.readString(path, StandardCharsets.UTF_8).strip();
         if (content.isEmpty()) {
-
             return new LinkedHashMap<>();
         }
         try {
-            Object parsed = objectMapper.readerFor(Object.class)
+            Object parsed = objectMapper
+                    .readerFor(Object.class)
                     .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
                     .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
                     .with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
@@ -278,7 +268,6 @@ public final class ClientOnboardingPlanner {
 
             return null;
         } catch (Exception ex) {
-
             return null;
         }
     }
@@ -362,11 +351,24 @@ public final class ClientOnboardingPlanner {
         if (Files.isSymbolicLink(file)) {
             throw new IOException("Refusing to write through symbolic link: " + file);
         }
-        Path parent = file.getParent();
-        if (parent != null) {
-            Files.createDirectories(parent);
+        if (Files.exists(file) && !Files.isWritable(file)) {
+            throw new IOException("Cannot update read-only file: " + file);
         }
-        Files.writeString(file, content, StandardCharsets.UTF_8);
+        Path parent = Files.createDirectories(file.getParent());
+        // Publish only a complete file. A short write or full disk must leave the old settings intact.
+        Path staged = Files.createTempFile(parent, ".black-box-", ".tmp");
+        try {
+            try (FileChannel channel = FileChannel.open(staged, StandardOpenOption.WRITE)) {
+                var bytes = StandardCharsets.UTF_8.encode(content);
+                while (bytes.hasRemaining()) {
+                    channel.write(bytes);
+                }
+                channel.force(true);
+            }
+            Files.move(staged, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(staged);
+        }
     }
 
     private static String normalizeUrl(String url) {
@@ -379,7 +381,6 @@ public final class ClientOnboardingPlanner {
     }
 
     public static String skillMarkdown(String baseUrl) {
-
         return """
                 ---
                 name: black-box
@@ -411,7 +412,6 @@ public final class ClientOnboardingPlanner {
     }
 
     private static String agentInstructionsSnippet(String baseUrl) {
-
         return """
                 ## Black Box Continuity (%s)
                 1. **Recall first:** Call `recallContext(project="<repo-path>", query="<topic>")` before planning non-trivial changes.
