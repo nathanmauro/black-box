@@ -15,6 +15,13 @@ set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+require_python() {
+  if ! command -v python3 >/dev/null 2>&1; then
+    printf 'Error: put python3 on your PATH to use this command.\n' >&2
+    return 1
+  fi
+}
+
 read_pom_jar_name() {
   python3 - "$PROJECT_DIR/pom.xml" <<'PY'
 import sys, xml.etree.ElementTree as ET
@@ -41,6 +48,7 @@ find_jar() {
 
 ensure_jar() {
   local jar expected
+  require_python || return 1
   expected="$(read_pom_jar_name 2>/dev/null || true)"
   jar="$(find_jar)"
   if [[ -z "$jar" || ! -f "$jar" ]]; then
@@ -165,6 +173,7 @@ doctor)
     ;;
   esac
   # Fetch separately so transport failures keep the curl exit status.
+  require_python
   source "$PROJECT_DIR/scripts/hooks/recorder-curl.sh"
   report="$(blackbox_curl "${url%/}/api/diagnostics/doctor" -fsS --connect-timeout 3 --max-time 15)"
   python3 -c '
