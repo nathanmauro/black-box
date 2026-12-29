@@ -209,7 +209,7 @@ cites the Black Box event id. No automatic promotion exists.
    `conversation_id`, the verified `project` path, and a body in the handoff template. Do not pass
    `origin`: the gateway accepts only voice values there, and this is not a voice capture.
 2. Record the returned event id and session id.
-3. On the Mac, call `recallContext(repoOrTopic=<same project>, kinds=["handoff"])` and confirm the
+3. On the Mac, call `recallContext(project=<same project>, kinds=["handoff"], detail="full")` and confirm the
    returned `eventId` matches, with source `chatgpt-work`. Fetch that event with
    `GET /api/events/{id}` or gateway `fetch_record` to verify the complete stored text and metadata
    carrying `conversationId` and `integration`; recall results do not expose the full metadata.

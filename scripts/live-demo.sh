@@ -616,7 +616,7 @@ act_real_agent() {
   mcp_open_session "scripted-inspector"
   session="$MCP_SESSION"
   recorded="$(mcp_tool_json "$session" recallContext "$(jq -nc --arg project "$LEDGER_REPO" \
-    '{project: $project, query: "webhook", limit: 10}')")"
+    '{project: $project, query: "webhook", limit: 10, detail: "full"}')")"
   mcp_close_session "$session"
 
   if [[ "$(printf '%s\n' "$tools" | head -1)" != "recallContext" ]]; then
@@ -675,7 +675,7 @@ act_surface() {
   }')"
   mcp_tool_json "$session" captureDecision "$arguments" >/dev/null
   recalled="$(mcp_tool_json "$session" recallContext \
-    '{"project":"/demo/redaction-check","query":"staging database login"}')"
+    '{"project":"/demo/redaction-check","query":"staging database login","detail":"full"}')"
   printf '%s' "$recalled" | jq -r '.items[0].rationale'
   expect "Recall returned the redacted text." \
     '.items[0].rationale | test("demo-not-a-real-secret") | not' "$recalled"
