@@ -78,7 +78,19 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             + "}+(?:\"|u00(?:22|27))|[\"']|)(" + NAME + ")\\1(\\s*+(?:=>|=\\\\{1," + MAX_ESCAPE_RUN
             + "}+u003e|[=:])\\s*+)");
     private static final Pattern HEADER_SCHEME = Pattern.compile("[A-Za-z0-9!#$%&'*+.^_`|~-]++[ \\t]++");
-    private static final Pattern AUTH_PARAMS = Pattern.compile("[\"']|[^\\s=,]++[ \\t]*+=[ \\t]*+(?=[^=\\s,])");
+    // Documentation references, mode instructions and failed checks are not header values.
+    // Keep these exceptions narrow because a credential can look like an ordinary word.
+    private static final Pattern AUTH_PROSE = Pattern.compile(
+            "(?i)(?:see[ \\t]+[\"'][^\"'\\r\\n]+[\"'][ \\t]+in[ \\t]+"
+                    + "|use[ \\t]+mode=[a-z0-9_-]{1,24}[ \\t]+for[ \\t]+"
+                    + "|failed[ \\t]+to[ \\t]+[a-z])");
+    private static final Pattern AUTH_QUOTED = Pattern.compile(
+            "\"(?:[^\"\\\\\\r\\n]|\\\\[^\\r\\n])*+(?:\"|(?=[\\r\\n]|$))"
+                    + "|'(?:[^'\\\\\\r\\n]|\\\\[^\\r\\n])*+(?:'|(?=[\\r\\n]|$))");
+    private static final Pattern AUTH_PARAM = Pattern.compile(
+            "[A-Za-z0-9_.-]+[ \\t]*=[ \\t]*(?![=\\s,;}\\]]|[\"'](?:\\s|$))");
+    private static final Pattern AUTH_VALUE = Pattern.compile("(?:\\[REDACTED\\]|[^\\s,;}\\]\"'])++");
+    private static final Pattern AUTH_COMMA = Pattern.compile("[ \\t]*,[ \\t]*");
     // Export's whole-leaf fallback starts at a quoted name, raw or JSON-escaped, and its colon.
     private static final Pattern QUOTED_NAME_COLON =
             Pattern.compile("(?<![A-Za-z0-9_-])([A-Za-z0-9_-]{1," + (MAX_NAME_CHARS + 1) + "}+)\\\\*+[\"']\\s*+:");
@@ -1331,6 +1343,10 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             int level = line.starts() ? line.level() : lineBreakRun(text, matcher);
             String normalized = NOT_NAME_LETTER.matcher(name.toLowerCase(Locale.ROOT)).replaceAll("");
             boolean authorization = normalized.equals("authorization") || normalized.equals("proxyauthorization");
+            if (authorization && !arrow && AUTH_PROSE.matcher(text).region(valueStart, text.length()).lookingAt()) {
+                searchFrom = valueStart;
+                continue;
+            }
             AssignmentValue value =
                     assignmentValue(text, valueStart, level, wholeLine, lastQuote, continues, line.closer(), authorization);
             searchFrom = value.end();
@@ -1681,6 +1697,10 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             if (tokenStart < text.length()) {
                 prefix = scheme + " ";
                 start = tokenStart;
+                Matcher quoted = AUTH_QUOTED.matcher(text).region(start, text.length());
+                if (quoted.lookingAt()) {
+                    return new AssignmentValue(attachedSuffixEnd(text, quoted.end()), prefix + REDACTED);
+                }
             }
         }
 
@@ -1689,14 +1709,41 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             Matcher header = HEADER_SCHEME.matcher(text).region(start, text.length());
             if (header.lookingAt()) {
                 start = header.end();
-                // Digest and similar parameter lists can contain commas and quoted spaces.
-                if (AUTH_PARAMS.matcher(text).region(start, text.length()).lookingAt()) {
-                    return new AssignmentValue(lineEnd(text, start, level, false), REDACTED);
+                int params = authParamsEnd(text, start);
+                if (params > start) {
+                    return new AssignmentValue(params, REDACTED);
                 }
             }
         }
 
-        return new AssignmentValue(bareValueEnd(text, start), prefix + REDACTED);
+        return new AssignmentValue(bareValueEnd(text, start, authorization), prefix + REDACTED);
+    }
+
+    // Stop at the last complete parameter, preserving an enclosing quote or trailing prose.
+    private static int authParamsEnd(String text, int start) {
+        Matcher quoted = AUTH_QUOTED.matcher(text);
+        if (quoted.region(start, text.length()).lookingAt()) {
+            return quoted.end();
+        }
+        Matcher param = AUTH_PARAM.matcher(text);
+        Matcher value = AUTH_VALUE.matcher(text);
+        Matcher comma = AUTH_COMMA.matcher(text);
+        int end = start;
+        while (param.region(start, text.length()).lookingAt()) {
+            if (quoted.region(param.end(), text.length()).lookingAt()) {
+                end = quoted.end();
+            } else if (value.region(param.end(), text.length()).lookingAt()) {
+                end = value.end();
+            } else {
+                break;
+            }
+            if (!comma.region(end, text.length()).lookingAt()) {
+                break;
+            }
+            start = comma.end();
+        }
+
+        return end;
     }
 
     // The end of the last quote in [from, stop) preceded by exactly this many backslashes, else -1.
@@ -1711,7 +1758,7 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
         return -1;
     }
 
-    private static int bareValueEnd(String text, int start) {
+    private static int bareValueEnd(String text, int start, boolean authorization) {
         // Treat every marker as an atomic span, including markers inside this value.
         // Its closing bracket must not expose any attached credential suffix.
         int end = start;
@@ -1723,7 +1770,7 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
                 afterMarker = true;
                 continue;
             }
-            if (",}]".indexOf(current) >= 0) {
+            if (",}]".indexOf(current) >= 0 || authorization && current == ';') {
                 break;
             }
             if (current == '"' || current == '\'') {
@@ -1947,7 +1994,7 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
                 run > 0 && closedAt + run < text.length() && "nrt\"'".indexOf(text.charAt(closedAt + run)) >= 0;
         boolean attached = !escape && (Character.isLetterOrDigit(next) || "_-+/=.~%@!#$*?^|\\[".indexOf(next) >= 0);
 
-        return attached ? bareValueEnd(text, closedAt) : closedAt;
+        return attached ? bareValueEnd(text, closedAt, false) : closedAt;
     }
 
     // The length of a JSON-escaped double quote (\" or \\\" ...) at start, else 0.

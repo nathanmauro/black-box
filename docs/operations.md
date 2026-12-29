@@ -585,12 +585,18 @@ Known limits:
 - A property-list value is missed when a merge-conflict marker or other markup stands between it
   and its key, when more than 1,024 characters do, or when an XML comment between them contains
   `>`. HTML-entity-escaped markup (`&lt;key&gt;`) and percent-encoded assignments are not decoded.
+- The server and durable hook mask credentials in `Authorization` and `Proxy-Authorization`
+  headers, including Token, ApiKey and Digest. They also recognize the underscore and camel-case
+  proxy header names. Both mask recognized Slack refresh tokens, GitLab runner tokens,
+  Stripe webhook secrets, Google OAuth client secrets and Hugging Face tokens.
+  They keep some ordinary instructions and status text, such as
+  `Authorization: failed to validate`. An unfamiliar scheme and its credential can look like
+  two ordinary words, so ambiguous prose can still lose those words.
 - Other formats keep their credential: Maven `settings.xml` `<password>…</password>`, .NET
   `<add key="DbPassword" value="…" />`, `aws configure set aws_secret_access_key …`,
   `gh secret set NAME --body …`, Makefile `DB_PASSWORD := …` and `API_TOKEN ?= …`, a `.netrc`
   `password …`, a password in a URL (`postgres://app:…@db.internal/app`) and an em-dash flag
-  (`—password …`). In `Authorization: Token …` the scheme word is taken as the value, so the
-  credential after it is kept. A private key block without its END line (`head -4 tls.key`) loses its
+  (`—password …`). A private key block without its END line (`head -4 tls.key`) loses its
   full lines of key text, also behind the line numbers, file names or `>` that `cat -n`, `grep -A`
   and quoting add; a last line of fewer than 16 characters stays. A provider key with neither a
   digit nor a capital in its first 64 characters stays, since names look like that.

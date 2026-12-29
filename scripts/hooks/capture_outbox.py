@@ -46,7 +46,19 @@ PRIVATE_END = re.compile(r"-----END [^\r\n-]{0,80}PRIVATE KEY-----", re.I)
 ASSIGNMENT = re.compile(r'''(?<![A-Za-z0-9_-])(["']?)([A-Za-z0-9_-]+)\1(\s*(?:=(?!>|\\{1,15}u003[eE])|:)\s*)''')
 AUTH_SCHEME = re.compile(r"(basic|bearer)[ \t]+", re.I)
 HEADER_SCHEME = re.compile(r"[A-Za-z0-9!#$%&'*+.^_`|~-]+[ \t]+")
-AUTH_PARAMS = re.compile(r"""["']|[^\s=,]+[ \t]*=[ \t]*(?=[^=\s,])""")
+# Keep these prose exceptions and header delimiters in step with RedactionService.
+AUTH_PROSE = re.compile(
+    r"""(?i)(?:see[ \t]+["'][^"'\r\n]+["'][ \t]+in[ \t]+"""
+    r"""|use[ \t]+mode=[a-z0-9_-]{1,24}[ \t]+for[ \t]+"""
+    r"""|failed[ \t]+to[ \t]+[a-z])"""
+)
+AUTH_QUOTED = re.compile(
+    r""""(?:[^"\\\r\n]|\\[^\r\n])*(?:"|(?=[\r\n]|$))"""
+    r"""|'(?:[^'\\\r\n]|\\[^\r\n])*(?:'|(?=[\r\n]|$))"""
+)
+AUTH_PARAM = re.compile(r"""[A-Za-z0-9_.-]+[ \t]*=[ \t]*(?![=\s,;}\]]|["'](?:\s|$))""")
+AUTH_VALUE = re.compile(r"""(?:\[REDACTED\]|[^\s,;}\]"'])+""")
+AUTH_COMMA = re.compile(r"""[ \t]*,[ \t]*""")
 BEARER = re.compile(r"\bbearer\s+[A-Za-z0-9._~+/=-]+", re.I)
 # Keep provider examples shared with RedactionServiceTest in capture-redaction-v1.json.
 GENERATED = r"(?=[a-z_-]{0,64}[A-Z0-9])"
@@ -81,6 +93,27 @@ def key_kind(value):
 def secret_key(value):
     normalized = key_kind(value)
     return any(word in normalized for word in SECRET_WORDS)
+
+
+def auth_params_end(text, start):
+    # Consume each Digest name/value once. An outer shell quote or a padded
+    # token followed by a delimiter is not the start of another parameter.
+    quoted = AUTH_QUOTED.match(text, start)
+    if quoted:
+        return quoted.end()
+    end = start
+    while True:
+        param = AUTH_PARAM.match(text, start)
+        if not param:
+            return end
+        value = AUTH_QUOTED.match(text, param.end()) or AUTH_VALUE.match(text, param.end())
+        if not value:
+            return end
+        end = value.end()
+        comma = AUTH_COMMA.match(text, end)
+        if not comma:
+            return end
+        start = comma.end()
 
 
 def redact_text(value):
@@ -136,25 +169,37 @@ def redact_text(value):
                 escaped = char == "\\" and not escaped
             replacement = quote + REDACTED + (quote if end <= len(text) and text[end - 1:end] == quote else "")
         else:
+            authorization = key_kind(match.group(2)) in ("authorization", "proxyauthorization")
+            if authorization and AUTH_PROSE.match(text, start):
+                continue
             scheme = AUTH_SCHEME.match(text, start)
             if scheme:
                 end = scheme.end()
-            elif key_kind(match.group(2)) in ("authorization", "proxyauthorization"):
-                # A bare credential can look like a scheme. Never echo an unknown first word.
+                quoted = AUTH_QUOTED.match(text, end)
+                if quoted:
+                    end = quoted.end()
+            elif authorization:
                 other = HEADER_SCHEME.match(text, start)
                 if other:
                     end = other.end()
-                    # Digest and other parameter lists can contain commas and quoted spaces.
-                    if AUTH_PARAMS.match(text, end):
-                        while end < len(text) and text[end] not in "\r\n":
-                            end += 1
+                    params = auth_params_end(text, end)
+                    if params > end:
+                        pieces.append(text[cursor:start])
+                        pieces.append(REDACTED)
+                        cursor = params
+                        continue
             # Every marker is an atomic span, including ones introduced by provider
             # redaction inside this value. Its bracket must not expose an attached suffix.
             while end < len(text) and not text[end].isspace():
                 if text.startswith(REDACTED, end):
                     end += len(REDACTED)
-                elif text[end] in ',}]' or (scheme and text[end] == ';'):
+                elif text[end] in ",}]" or ((scheme or authorization) and text[end] == ";"):
                     break
+                elif (scheme or authorization) and text[end] in "\"'":
+                    after = end + 1
+                    if after == len(text) or text[after].isspace() or text[after] in ",}]);:":
+                        break
+                    end += 1
                 else:
                     end += 1
             replacement = (scheme.group(1).title() + " " if scheme else "") + REDACTED

@@ -2,6 +2,18 @@
   "provenance": "Synthetic golden cases from src/test/java/dev/nathan/sbaagentic/event/RedactionServiceTest.java and EventIngestServiceTest.java; additional local-outbox cases are explicitly marked.",
   "javaCases": [
     {
+      "input": ["Authorization: Basic ", "\"sample ", "code\" tail"],
+      "expected": "Authorization: Basic [REDACTED] tail"
+    },
+    {
+      "input": ["Authorization: Bearer\t", "'sample ", "code' tail"],
+      "expected": "Authorization: Bearer [REDACTED] tail"
+    },
+    {
+      "input": ["Authorization: Token ", "sample'", "code tail"],
+      "expected": "Authorization: [REDACTED] tail"
+    },
+    {
       "input": ["proxy_authorization: Token ", "sample", "123"],
       "expected": "proxy_authorization: [REDACTED]"
     },
@@ -20,6 +32,50 @@
     {
       "input": ["Authorization: Bearer\t", "sample", "123"],
       "expected": "Authorization: Bearer [REDACTED]"
+    },
+    {
+      "input": ["curl -H \"Authorization: Token ", "sample", "123\" https://example.com"],
+      "expected": "curl -H \"Authorization: [REDACTED]\" https://example.com"
+    },
+    {
+      "input": ["curl -H \"Authorization: ApiKey ", "YWJ", "jZGU=\" https://example.com"],
+      "expected": "curl -H \"Authorization: [REDACTED]\" https://example.com"
+    },
+    {
+      "input": [
+        "curl -H 'Proxy-Authorization: Digest ",
+        "username=\"demo\", nonce=\"",
+        "sample\"' https://example.com"
+      ],
+      "expected": "curl -H 'Proxy-Authorization: [REDACTED]' https://example.com"
+    },
+    {
+      "input": ["{Authorization: ApiKey ", "YWJ", "jZGU=} more"],
+      "expected": "{Authorization: [REDACTED]} more"
+    },
+    {
+      "input": ["Authorization: see ", "\"Authentication\" in docs/authentication.md"],
+      "expected": "Authorization: see \"Authentication\" in docs/authentication.md"
+    },
+    {
+      "input": ["Authorization: use ", "mode=oauth2 for staging"],
+      "expected": "Authorization: use mode=oauth2 for staging"
+    },
+    {
+      "input": ["Authorization: failed ", "to validate"],
+      "expected": "Authorization: failed to validate"
+    },
+    {
+      "input": ["Authorization: Token ", "demo", "123; next"],
+      "expected": "Authorization: [REDACTED]; next"
+    },
+    {
+      "input": ["Authorization: Digest ", "username=\"demo\", nonce=\"", "example\" next"],
+      "expected": "Authorization: [REDACTED] next"
+    },
+    {
+      "input": ["Authorization: Scheme ", "\"sample ", "code\" next"],
+      "expected": "Authorization: [REDACTED] next"
     },
     {
       "input": ["xox", "e-", "A7bA7bA7bA7bA7bA7bA7bA7bA7bA7bA7bA7b"],
