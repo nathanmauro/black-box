@@ -38,6 +38,110 @@
       "expected": "{\"header\":\"Authorization: [REDACTED] password: [REDACTED]\", \"ok\":true}"
     },
     {
+      "input": ["Authorization: Token ", "token=", "abcQ", "1w2e3;", "r4t5", "Y6u7"],
+      "expected": "Authorization: [REDACTED] token=[REDACTED]"
+    },
+    {
+      "input": ["Authorization: Token ", "token=\"", "abcQ", "1w2e3\"", "r4t5", "Y6u7"],
+      "expected": "Authorization: [REDACTED] token=\"[REDACTED]\""
+    },
+    {
+      "input": ["Authorization: AWS4-HMAC-SHA256 ", "Credential=example/region, ", "SignedHeaders=host;", "x-amz-date, Signature=", "sample", "7D2f"],
+      "expected": "Authorization: [REDACTED]"
+    },
+    {
+      "input": ["Authorization: AWS4-HMAC-SHA256 ", "SignedHeaders=host;", "x-amz-date, Signature=", "sample", "4R3d"],
+      "expected": "Authorization: [REDACTED]"
+    },
+    {
+      "input": ["Authorization: Digest ", "realm=\"demo\"", "suffix", "; next"],
+      "expected": "Authorization: [REDACTED]; next"
+    },
+    {
+      "input": ["Authorization: Digest ", "realm=demo;", "suffix", ", nonce=\"", "sample", "8Xy\""],
+      "expected": "Authorization: [REDACTED]"
+    },
+    {
+      "input": ["Authorization: Digest ", "realm=\"demo\";", "suffix", ", nonce=\"", "sample", "8Xy\""],
+      "expected": "Authorization: [REDACTED]"
+    },
+    {
+      "input": ["Authorization: Scheme ", "param=abc", "'", "suffix", "; footer"],
+      "expected": "Authorization: [REDACTED]; footer"
+    },
+    {
+      "input": ["Authorization: Token ", "token=\"sample", "5x\";", "tail", "7y"],
+      "expected": "Authorization: [REDACTED] token=\"[REDACTED]\""
+    },
+    {
+      "input": ["Authorization: Error ", "token=", "sample", "5x; next"],
+      "expected": "Authorization: [REDACTED] token=[REDACTED]; next"
+    },
+    {
+      "input": ["Authorization: Token ", "token=\"sample", "5x\"", "tail", "7y; next"],
+      "expected": "Authorization: [REDACTED] token=\"[REDACTED]\"; next"
+    },
+    {
+      "input": ["Authorization: Digest ", "realm=\"sample", "5x\"; ", "footer"],
+      "expected": "Authorization: [REDACTED]; footer"
+    },
+    {
+      "input": ["Authorization: Basic\t", "password: ", "sample", "4Hx"],
+      "expected": "Authorization: [REDACTED]\tpassword: [REDACTED]"
+    },
+    {
+      "input": ["Authorization: Bearer ", "api_key: ", "sample", "6Hx"],
+      "expected": "Authorization: [REDACTED] api_key: [REDACTED]"
+    },
+    {
+      "input": ["Authorization: failed ", "secret=>", "sample", "3K, nonce=", "part", "2Y"],
+      "expected": "Authorization: [REDACTED]"
+    },
+    {
+      "input": ["[\"Authorization: ApiKey ", "sampleToken", "9=\", \"other\"]"],
+      "expected": "[\"Authorization: [REDACTED]\", \"other\"]"
+    },
+    {
+      "input": ["Authorization: Other ", "sampleToken", "9=="],
+      "expected": "Authorization: [REDACTED]"
+    },
+    {
+      "input": ["Authorization: Other ", "token=", "sample", "4Ct\";", "suffix"],
+      "expected": "Authorization: [REDACTED] token=[REDACTED]"
+    },
+    {
+      "input": ["{\"header\":\"Authorization: Other ", "token=\\\"", "sample", "4Ct\\\";", "suffix\", \"ok\":true}"],
+      "expected": "{\"header\":\"Authorization: [REDACTED] token=\\\"[REDACTED]\\\"\", \"ok\":true}"
+    },
+    {
+      "input": ["[\"Authorization: Basic ", "\\\"secret\\\":\\\"", "sample", "6Mh\\\"\", 1]"],
+      "expected": "[\"Authorization: [REDACTED] \\\"secret\\\":\\\"[REDACTED]\\\"\", 1]"
+    },
+    {
+      "input": ["{\"h\":\"Proxy-Authorization:\\tfailed ", "password => ", "sample", "4Pw\"}"],
+      "expected": "{\"h\":\"Proxy-Authorization:[REDACTED] password => [REDACTED]\"}"
+    },
+    {
+      "input": ["[\"Authorization: required\\t", "DEPLOY_KEY: ", "sample", "7Kr\",1]"],
+      "expected": "[\"Authorization: [REDACTED]\\tDEPLOY_KEY: [REDACTED]\",1]"
+    },
+    {
+      "input": ["Authorization: AWS4-HMAC-SHA256 ", "\"Credential\"=", "demo", ", SignedHeaders=host;", "x-amz-date, Signature=", "sample", "3Wb"],
+      "expected": "Authorization: [REDACTED]"
+    },
+    {
+      "input": ["Authorization: Bearer ", "DEPLOY_KEY: ", "sample", "3Tr"],
+      "expected": "Authorization: [REDACTED] DEPLOY_KEY: [REDACTED]"
+    },
+    {
+      "input": ["[\"Authorization: Basic\\t", "sample", "9Da\"]"],
+      "expected": "[\"Authorization: [REDACTED]\"]"
+    },
+    {
+      "input": ["[\"Authorization: AWS4-HMAC-SHA256 ", "Credential=\\\"demo\\\", ", "SignedHeaders=host;", "x-amz-date, Signature=", "sample", "9Td\"]"],
+      "expected": "[\"Authorization: [REDACTED]\"]"
+    },
+    {
       "input": ["Authorization: cred ", "for access"],
       "expected": "Authorization: [REDACTED] access"
     },

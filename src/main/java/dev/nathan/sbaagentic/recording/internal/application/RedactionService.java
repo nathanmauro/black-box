@@ -80,12 +80,13 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
     private static final Pattern ASSIGNMENT = Pattern.compile("(?i)(\\\\{1," + MAX_ESCAPE_RUN
             + "}+(?:\"|u00(?:22|27))|[\"']|)(" + NAME + ")\\1(\\s*+(?:=>|=\\\\{1," + MAX_ESCAPE_RUN
             + "}+u003e|[=:])\\s*+)");
-    private static final Pattern HEADER_SCHEME = Pattern.compile("([A-Za-z0-9!#$%&'*+.^_`|~-]++)[ \\t]++");
+    private static final Pattern HEADER_SCHEME =
+            Pattern.compile("(?:\\\\t)*+([A-Za-z0-9!#$%&'*+.^_`|~-]++)(?:[ \\t]|\\\\t)++");
     private static final Pattern AUTH_QUOTED = Pattern.compile(
             "\"(?:[^\"\\\\\\r\\n]|\\\\[^\\r\\n])*+(?:\"|(?=[\\r\\n]|$))"
                     + "|'(?:[^'\\\\\\r\\n]|\\\\[^\\r\\n])*+(?:'|(?=[\\r\\n]|$))");
     private static final Pattern AUTH_PARAM = Pattern.compile(
-            "[A-Za-z0-9_.-]+[ \\t]*=[ \\t]*(?![=\\s,;}\\]])");
+            "[A-Za-z0-9_.-]+[ \\t]*=>?[ \\t]*(?![=>\\s,}\\]])");
     private static final Pattern AUTH_VALUE = Pattern.compile("(?:\\[REDACTED\\]|[^\\s,;}\\]\"'])++");
     private static final Pattern AUTH_COMMA = Pattern.compile("[ \\t]*,[ \\t]*");
     // Export's whole-leaf fallback starts at a quoted name, raw or JSON-escaped, and its colon.
@@ -1359,8 +1360,8 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             String normalized = NOT_NAME_LETTER.matcher(name.toLowerCase(Locale.ROOT)).replaceAll("");
             boolean authorization = normalized.equals("authorization") || normalized.equals("proxyauthorization");
             int headerStart = authorization ? matcher.start(2) : -1;
-            AssignmentValue value =
-                    assignmentValue(text, valueStart, level, wholeLine, lastQuote, continues, line.closer(), headerStart);
+            AssignmentValue value = assignmentValue(
+                    text, valueStart, level, wholeLine, lastQuote, continues, line.closer(), headerStart, nested);
             headerPair = value.headerPair();
             searchFrom = value.end();
             if (searchFrom == valueStart) {
@@ -1619,7 +1620,7 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
 
     private static AssignmentValue assignmentValue(
             String text, int start, int level, boolean wholeLine, boolean lastQuote, boolean continues, String closer,
-            int headerStart) {
+            int headerStart, boolean headerPair) {
         char quote = text.charAt(start);
         int escapedQuote = escapedQuoteLength(text, start);
         if (lastQuote && (quote == '"' || escapedQuote > 0)) {
@@ -1636,7 +1637,7 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             int end = lastQuoteBefore(text, start + delimiter.length(), stop, delimiter.length() - 1);
             if (end > 0) {
 
-                return new AssignmentValue(attachedSuffixEnd(text, end), delimiter + REDACTED + delimiter);
+                return new AssignmentValue(attachedSuffixEnd(text, end, headerPair), delimiter + REDACTED + delimiter);
             }
         }
         if (quote == '"' || quote == '\'') {
@@ -1654,7 +1655,7 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
 
             // A missing closing quote consumes the remainder of the scanned scalar.
             return new AssignmentValue(
-                    closed ? attachedSuffixEnd(text, end) : end,
+                    closed ? attachedSuffixEnd(text, end, headerPair) : end,
                     quote + REDACTED + (closed ? Character.toString(quote) : ""));
         }
         if (escapedQuote > 0) {
@@ -1665,7 +1666,7 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
 
             return end < 0
                     ? new AssignmentValue(text.length(), delimiter + REDACTED)
-                    : new AssignmentValue(attachedSuffixEnd(text, end), delimiter + REDACTED + delimiter);
+                    : new AssignmentValue(attachedSuffixEnd(text, end, headerPair), delimiter + REDACTED + delimiter);
         }
         int unicodeQuote = unicodeQuoteLength(text, start);
         if (unicodeQuote > 0) {
@@ -1675,7 +1676,7 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
 
             return end < 0
                     ? new AssignmentValue(text.length(), delimiter + REDACTED)
-                    : new AssignmentValue(attachedSuffixEnd(text, end), delimiter + REDACTED + delimiter);
+                    : new AssignmentValue(attachedSuffixEnd(text, end, headerPair), delimiter + REDACTED + delimiter);
         }
         if (text.startsWith("{length = ", start)) {
 
@@ -1696,9 +1697,29 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
         String prefix = "";
         String scheme = text.regionMatches(true, start, "Basic", 0, 5) ? "Basic" : "Bearer";
         int schemeEnd = start + scheme.length();
-        if (text.regionMatches(true, start, scheme, 0, scheme.length())
+        boolean knownScheme = text.regionMatches(true, start, scheme, 0, scheme.length())
                 && schemeEnd < text.length()
-                && Character.isWhitespace(text.charAt(schemeEnd))) {
+                && Character.isWhitespace(text.charAt(schemeEnd));
+        if (headerStart >= 0) {
+            Matcher header = HEADER_SCHEME.matcher(text).region(start, text.length());
+            if (header.lookingAt()) {
+                int token = header.end();
+                Matcher next = scanner(ASSIGNMENT, text);
+                boolean assignment = headerAssignment(next, text, token);
+                if (assignment || !knownScheme) {
+                    int params = authParamsEnd(text, token, headerStart, assignment ? next.end() : -1);
+                    if (assignment && params == token) {
+                        // Only mask the scheme here. The assignment scanner needs the complete key.
+                        return new AssignmentValue(header.end(1), REDACTED, next.start());
+                    }
+                    // An unknown scheme might itself be a bare credential. Mask both words.
+                    int end = params > token ? params : bareValueEnd(text, token, true);
+
+                    return new AssignmentValue(end, REDACTED);
+                }
+            }
+        }
+        if (knownScheme) {
             int tokenStart = schemeEnd;
             while (tokenStart < text.length() && Character.isWhitespace(text.charAt(tokenStart))) {
                 tokenStart++;
@@ -1718,63 +1739,72 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             }
         }
 
-        if (headerStart >= 0 && prefix.isEmpty()) {
-            // An unknown scheme might itself be a bare credential. Mask both words.
-            Matcher header = HEADER_SCHEME.matcher(text).region(start, text.length());
-            if (header.lookingAt()) {
-                start = header.end();
-                Matcher next = scanner(ASSIGNMENT, text);
-                boolean assignment = findAssignment(next, text, start)
-                        && next.start() < bareValueEnd(text, start, true)
-                        && (STRONG_SECRET_NAME.matcher(next.group(2)).find() || weakSecretName(next.group(2)));
-                int params = authParamsEnd(text, start, headerStart, assignment);
-                if (assignment && params == start) {
-                    // Only mask the scheme here. The assignment scanner needs the complete key.
-                    return new AssignmentValue(header.end(1), REDACTED, next.start());
-                }
-                if (params > start) {
-                    return new AssignmentValue(params, REDACTED);
-                }
-            }
+        boolean inHeader = headerPair || headerStart >= 0 || !prefix.isEmpty();
+
+        return new AssignmentValue(bareValueEnd(text, start, inHeader), prefix + REDACTED);
+    }
+
+    private static boolean headerAssignment(Matcher next, String text, int start) {
+        // The assignment scanner includes the last letter of a JSON escape in an unquoted name.
+        int from = start >= 2 && text.startsWith("\\t", start - 2) ? start - 1 : start;
+        if (!findAssignment(next, text, from) || next.start() >= bareValueEnd(text, start, true)
+                || next.end() == text.length()) {
+            return false;
+        }
+        // A padded token can contain a credential word. Do not expose it as a key.
+        int at = next.end();
+        char first = text.charAt(at);
+        if (text.charAt(at - 1) == '=' && ("=,}]".indexOf(first) >= 0
+                || first == ';' && at + 1 < text.length() && Character.isWhitespace(text.charAt(at + 1))
+                || (first == '"' || first == '\'') && closesString(text, at + 1))) {
+            return false;
         }
 
-        return new AssignmentValue(bareValueEnd(text, start, headerStart >= 0 || !prefix.isEmpty()), prefix + REDACTED);
+        String name = keyName(text, next);
+
+        return STRONG_SECRET_NAME.matcher(name).find() || weakSecretName(name);
     }
 
     // Stop at the last complete parameter, preserving an enclosing quote or trailing prose.
-    private static int authParamsEnd(String text, int start, int headerStart, boolean assignment) {
+    private static int authParamsEnd(String text, int start, int headerStart, int firstValue) {
         char outer = headerStart > 0 ? text.charAt(headerStart - 1) : 0;
         Matcher quoted = AUTH_QUOTED.matcher(text);
-        if (quoted.region(start, text.length()).lookingAt()) {
-            return assignment ? start : quoted.end();
+        if (firstValue < 0 && quoted.region(start, text.length()).lookingAt()) {
+            return bareValueEnd(text, quoted.end(), true);
         }
         Matcher param = AUTH_PARAM.matcher(text);
         Matcher value = AUTH_VALUE.matcher(text);
         Matcher comma = AUTH_COMMA.matcher(text);
         int end = start;
-        while (param.region(start, text.length()).lookingAt()) {
-            if (quoted.region(param.end(), text.length()).lookingAt()) {
+        while (firstValue >= 0 || param.region(start, text.length()).lookingAt()) {
+            int at = firstValue >= 0 ? firstValue : param.end();
+            int escaped = escapedQuoteLength(text, at);
+            if (escaped > 0) {
+                int close = escapedQuoteEnd(text, at + escaped, escaped - 1);
+                end = close < 0 ? text.length() : bareValueEnd(text, close, true);
+            } else if (quoted.region(at, text.length()).lookingAt()) {
                 // A padded token may end at the enclosing quote. A complete, nonempty
                 // quoted parameter can itself start with punctuation.
-                int at = param.end();
                 if (start == end && closesString(text, at + 1)
                         && (outer == text.charAt(at)
                                 || text.charAt(quoted.end() - 1) != text.charAt(at)
                                 || !value.region(at + 1, quoted.end()).find())) {
                     break;
                 }
-                end = quoted.end();
-            } else if (value.region(param.end(), text.length()).lookingAt()) {
-                end = value.end();
+                end = bareValueEnd(text, quoted.end(), true);
             } else {
-                break;
+                int next = bareValueEnd(text, at, true);
+                if (next == at) {
+                    break;
+                }
+                end = next;
             }
             boolean more = comma.region(end, text.length()).lookingAt();
             // Even a credential-named first field can introduce a list of signed parameters.
-            if (assignment && !(more && param.region(comma.end(), text.length()).lookingAt())) {
+            if (firstValue >= 0 && !(more && param.region(comma.end(), text.length()).lookingAt())) {
                 return start;
             }
-            assignment = false;
+            firstValue = -1;
             if (!more) {
                 break;
             }
@@ -1816,7 +1846,7 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             if (current == '"' || current == '\'') {
                 // A quote right after a marker, or one that a delimiter follows, closes the string that
                 // holds this value, as in {"cmd": "tool --api-key VALUE"}; it stays a delimiter.
-                if (afterMarker || closesString(text, end + 1)) {
+                if (closesValue(text, end + 1, authorization, afterMarker)) {
                     break;
                 }
                 end++;
@@ -1827,7 +1857,7 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
                 int run = backslashRun(text, end);
                 char escaped = end + run < text.length() ? text.charAt(end + run) : 0;
                 if ("nrt".indexOf(escaped) >= 0
-                        || escaped == '"' && (afterMarker || closesString(text, end + run + 1))) {
+                        || escaped == '"' && closesValue(text, end + run + 1, authorization, afterMarker)) {
                     break;
                 }
                 end += run;
@@ -1838,6 +1868,15 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
         }
 
         return end;
+    }
+
+    private static boolean closesValue(String text, int after, boolean header, boolean afterMarker) {
+        if (header && after + 1 < text.length() && text.charAt(after) == ';'
+                && !Character.isWhitespace(text.charAt(after + 1))) {
+            return false;
+        }
+
+        return afterMarker || closesString(text, after);
     }
 
     // Whether a quote that ends just before this index closes a string: the end of the text, whitespace,
@@ -2021,7 +2060,10 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
 
     // Characters glued to a closing quote, as in the shell word "abc"def, continue the value;
     // a delimiter, quote or JSON escape after the quote ends it.
-    private static int attachedSuffixEnd(String text, int closedAt) {
+    private static int attachedSuffixEnd(String text, int closedAt, boolean headerPair) {
+        if (headerPair) {
+            return bareValueEnd(text, closedAt, true);
+        }
         if (closedAt == text.length()) {
 
             return closedAt;
@@ -2857,7 +2899,7 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
 
     // A shell word at this index: a quoted string (plain or JSON-escaped) or a bare word.
     private static Span shellWord(String text, int at) {
-        AssignmentValue value = assignmentValue(text, at, 0, false, false, false, null, -1);
+        AssignmentValue value = assignmentValue(text, at, 0, false, false, false, null, -1, false);
 
         return value.end() > at ? new Span(at, value.end(), value.replacement()) : null;
     }
