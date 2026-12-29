@@ -110,6 +110,10 @@ on the index. Running `--apply` again overwrites edits inside these files, so us
 `--output=/path/to/empty-directory` to compare versions first. An unrecognized file, directory
 or symbolic link at any target stops the export before it writes and the error names the target.
 
+The preview lists recognized files under `wouldOverwrite` when their contents differ from the
+planned Markdown, including edits to `DECISIONS.md`. It cannot distinguish local edits from
+changes to the recorded decisions. The list is empty in the applied report.
+
 The preview and applied report list earlier files under `staleFiles` when a title, number or
 selection changes. If an old filename contains a recognized credential, the report keeps its
 number and masks the rest. Review those files separately. The exporter never deletes them.

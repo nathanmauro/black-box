@@ -168,6 +168,27 @@ class AdrExportPlannerTest {
     }
 
     @Test
+    void previewListsOnlyChangedExportsWithoutWritingThem() throws Exception {
+        Path out = tempDir.resolve("docs/adr");
+        var export = planner(decision("a", "First"), decision("b", "Second"));
+        export.export(tempDir, out, 8760, true, true);
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        Path edited = out.resolve("0002-second.md");
+        Path index = out.resolve("DECISIONS.md");
+        Files.writeString(edited, "My note", java.nio.file.StandardOpenOption.APPEND);
+        Files.writeString(index, "My table", java.nio.file.StandardOpenOption.APPEND);
+
+        var preview = export.export(tempDir, out, 8760, true, false);
+        assertThat(mapper.valueToTree(preview).path("wouldOverwrite"))
+                .isEqualTo(mapper.valueToTree(List.of("0002-second.md", "DECISIONS.md")));
+        assertThat(Files.readString(edited)).endsWith("My note");
+        assertThat(Files.readString(index)).endsWith("My table");
+        export.export(tempDir, out, 8760, true, true);
+        assertThat(mapper.valueToTree(export.export(tempDir, out, 8760, true, false))
+                        .required("wouldOverwrite").isEmpty()).isTrue();
+    }
+
+    @Test
     void refreshesReleaseOutputAndOverwritesEditsInsideRecognizedFiles() throws Exception {
         Path out = Files.createDirectories(tempDir.resolve("docs/adr"));
         Path file = out.resolve("0001-first.md");

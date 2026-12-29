@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -95,7 +96,7 @@ public final class AdrExportPlanner {
         }
 
         String indexMarkdown = renderIndexMarkdown(redactor.redactForSummary(normalizedProject.toString()), documents);
-        List<String> staleFiles = exportFiles(normalizedOutput, documents, indexMarkdown, apply);
+        FileChanges changes = exportFiles(normalizedOutput, documents, indexMarkdown, apply);
 
         return new AdrExportReport(
                 apply ? "applied" : "dry-run",
@@ -107,7 +108,8 @@ public final class AdrExportPlanner {
                 documents.size(),
                 documents,
                 indexMarkdown,
-                staleFiles);
+                changes.stale(),
+                changes.wouldOverwrite());
     }
 
     // Keep redaction local to each value, before deriving filenames, file references or Markdown.
@@ -138,7 +140,9 @@ public final class AdrExportPlanner {
                 : fields.stream().map(redactor::redactForSummary).toList();
     }
 
-    private List<String> exportFiles(Path outputDir, List<AdrDocument> documents, String indexMarkdown, boolean apply)
+    private record FileChanges(List<String> stale, List<String> wouldOverwrite) {}
+
+    private FileChanges exportFiles(Path outputDir, List<AdrDocument> documents, String indexMarkdown, boolean apply)
             throws IOException {
         if (Files.isSymbolicLink(outputDir)) {
             throw new IOException("Refusing to write ADRs into symbolic-link directory: " + outputDir);
@@ -166,7 +170,21 @@ public final class AdrExportPlanner {
         }
         stale.sort(String::compareTo);
         if (!apply) {
-            return stale;
+            var changed = new ArrayList<String>();
+            for (var entry : files.entrySet()) {
+                String name = exportedName(entry.getKey());
+                if (name == null) continue;
+                // Read at most one byte past the planned Markdown, even if a user appended a large file.
+                byte[] planned = entry.getValue().getBytes(StandardCharsets.UTF_8);
+                try (var input = Files.newInputStream(entry.getKey(), LinkOption.NOFOLLOW_LINKS)) {
+                    if (!Arrays.equals(planned, input.readNBytes(planned.length + 1))) {
+                        changed.add(name);
+                    }
+                }
+            }
+            changed.sort(String::compareTo);
+
+            return new FileChanges(stale, changed);
         }
 
         // Check every target before writing. Refresh in place to preserve repository permissions.
@@ -187,7 +205,7 @@ public final class AdrExportPlanner {
                     entry.getKey(), entry.getValue(), StandardCharsets.UTF_8, mode, LinkOption.NOFOLLOW_LINKS);
         }
 
-        return stale;
+        return new FileChanges(stale, List.of());
     }
 
     // The 0.6.0 format identifies exports without requiring the old index rows or decision body.
@@ -480,7 +498,8 @@ public final class AdrExportPlanner {
             int count,
             List<AdrDocument> decisions,
             String indexMarkdown,
-            List<String> staleFiles) {}
+            List<String> staleFiles,
+            List<String> wouldOverwrite) {}
 
     public record AdrDocument(
             int number,
