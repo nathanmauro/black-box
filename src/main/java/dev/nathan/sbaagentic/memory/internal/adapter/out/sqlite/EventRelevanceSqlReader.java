@@ -163,7 +163,7 @@ public class EventRelevanceSqlReader implements EventRelevanceReader {
         if (eventIds == null || eventIds.isEmpty() || limit <= 0) {
             return List.of();
         }
-        // Filter missing and superseded IDs before limiting the vector neighbours. Only
+        // Filter missing and superseded IDs before limiting the ranked candidates. Only
         // the surviving citations need the wider scan window, in their original order.
         String values = IntStream.range(0, eventIds.size())
                 .mapToObj(index -> "(?, " + index + ")")
@@ -273,7 +273,6 @@ public class EventRelevanceSqlReader implements EventRelevanceReader {
         Map<String, Double> scores = new LinkedHashMap<>();
         candidates.stream()
                 .sorted(Comparator.comparingDouble(Candidate::score).reversed())
-                .limit(limit)
                 .forEach(match -> scores.put(match.id(), match.score()));
 
         return events(new ArrayList<>(scores.keySet()), limit).stream()

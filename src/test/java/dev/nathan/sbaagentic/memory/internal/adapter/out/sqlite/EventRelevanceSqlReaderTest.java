@@ -132,6 +132,35 @@ class EventRelevanceSqlReaderTest {
     }
 
     @Test
+    void likeReplacesAResultSupersededBetweenScoringAndFetching() {
+        String term = uniqueTerm();
+        String extra = uniqueTerm();
+        String winner = capture("Decision", term + " " + extra);
+        String next = capture("Decision", term);
+        var concurrent = new JdbcTemplate(jdbcTemplate.getDataSource()) {
+            @Override
+            public <T> List<T> query(String sql, RowMapper<T> mapper, Object... args) {
+                List<T> rows = super.query(sql, mapper, args);
+                if (sql.contains("LIKE")) {
+                    jdbcTemplate.update(
+                            "INSERT INTO decision_replacements VALUES (?, ?, ?)",
+                            winner, next, Instant.now().toString());
+                }
+
+                return rows;
+            }
+        };
+        var fallback = new EventRelevanceSqlReader(concurrent, "sqlite", new NotReadyIndex());
+        try {
+            assertThat(fallback.rank(List.of(term, extra), 1))
+                    .extracting(EventMatch::id)
+                    .containsExactly(next);
+        } finally {
+            jdbcTemplate.update("DELETE FROM decision_replacements WHERE superseded_event_id = ?", winner);
+        }
+    }
+
+    @Test
     void likeOnlyLoadsWideTextForTheFinalRows() {
         String term = uniqueTerm();
         String late = uniqueTerm();
