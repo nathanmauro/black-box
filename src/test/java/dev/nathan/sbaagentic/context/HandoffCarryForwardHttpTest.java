@@ -4,10 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import dev.nathan.sbaagentic.TemporarySqliteDatabase;
+import dev.nathan.sbaagentic.project.ProjectAliasRequest;
+import dev.nathan.sbaagentic.project.internal.application.ProjectAliasService;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ContextConfiguration;
 
@@ -23,6 +27,77 @@ import org.springframework.test.context.ContextConfiguration;
             "sba.handoffs.checkpoint-pattern=^Mechanical checkpoint"
         })
 class HandoffCarryForwardHttpTest extends HandoffHttpClient {
+
+    @Test
+    void oneClientCanCarryAndCloseAcrossHookAndMcpSources() throws Exception {
+        String session = "client-" + UUID.randomUUID();
+        String root = repo();
+        JsonNode first = postHandoff(handoff(session, root, "Start", List.of("Check the build", "Ship it")));
+        String id = first.path("openLoopIds").get(1).asText();
+        var otherSource = handoff(session, root, "Continue", List.of());
+        otherSource.put("source", "mcp");
+
+        JsonNode next = postHandoff(withCloses(
+                otherSource, List.of(Map.of("loop", "Check the build", "outcome", "done"))));
+
+        assertThat(texts(next.path("replaces"))).containsExactly(eventId(first));
+        assertThat(texts(next.path("closed"))).containsExactly("Check the build");
+        assertThat(texts(next.path("openLoopIds"))).containsExactly(id);
+        assertThat(texts(get("/api/handoffs/unaccounted?repo=" + encode(root)).path("items"), "handoff"))
+                .containsExactly(eventId(next));
+
+        JsonNode finished = postHandoff(withCloses(
+                handoff(session, root, "Return", List.of()), List.of(Map.of("id", id, "outcome", "done"))));
+        assertThat(texts(finished.path("replaces"))).containsExactly(eventId(next));
+        assertThat(texts(finished.path("closed"))).containsExactly("Ship it");
+        assertThat(get("/api/handoffs/unaccounted?repo=" + encode(root)).path("items")).isEmpty();
+    }
+
+    @Test
+    void oneClientCanResumeInAChildAliasBareNameOrWithoutARepoAndReturn(
+            @Autowired ProjectAliasService aliases) throws Exception {
+        String root = repo();
+        String alias = repo();
+        aliases.put(new ProjectAliasRequest(alias, root));
+        for (String folder : List.of(root + "/ui", alias, "app", "")) {
+            String session = "resume-" + UUID.randomUUID();
+            JsonNode first = postHandoff(handoff(session, root, "Start", List.of("Check the result")));
+            String id = first.path("openLoopIds").get(0).asText();
+            var request = handoff(session, folder, "Continue", List.of());
+            if (folder.isEmpty()) {
+                request.remove("repo");
+            }
+
+            JsonNode next = postHandoff(request);
+            assertThat(texts(next.path("replaces"))).as(folder).containsExactly(eventId(first));
+            assertThat(texts(next.path("openLoopIds"))).as(folder).containsExactly(id);
+            JsonNode back = postHandoff(withCloses(
+                    handoff(session, root, "Return", List.of()), List.of(Map.of("id", id, "outcome", "done"))));
+            assertThat(texts(back.path("replaces"))).as(folder).containsExactly(eventId(next));
+            assertThat(texts(back.path("closed"))).as(folder).containsExactly("Check the result");
+        }
+    }
+
+    @Test
+    void anOlderAliasCannotDisplaceTheOnlyDirectListingResult(@Autowired ProjectAliasService aliases)
+            throws Exception {
+        String root = repo();
+        String alias = repo();
+        aliases.put(new ProjectAliasRequest(alias, root));
+        postEvent(Map.of(
+                "source", "claude",
+                "clientSessionId", "older-" + UUID.randomUUID(),
+                "eventType", "Handoff",
+                "cwd", alias,
+                "observedAt", Instant.now().minusSeconds(60).toString(),
+                "metadata", Map.of("kind", "handoff", "repo", alias,
+                        "contextSummary", "Earlier", "openLoops", List.of("Older alias task"))));
+        postHandoff(handoff("direct-" + UUID.randomUUID(), root, "Now", List.of("Direct task")));
+
+        JsonNode page = get("/api/handoffs/unaccounted?repo=" + encode(root) + "&limit=1");
+
+        assertThat(texts(page.path("items"), "loop")).containsExactly("Direct task");
+    }
 
     @Test
     void aSecondHandoffKeepsWhatItNeitherRepeatsNorCloses() throws Exception {

@@ -94,18 +94,28 @@ class Release060UpgradeTest {
                 .andExpect(jsonPath("$.replayed").value(true))
                 .andExpect(jsonPath("$.eventId").value(events.getFirst().get("id")));
 
-        // Ingestion trims the client session id. Loop lookup must use that same identity.
+        // A mixed-case client resuming from a child directory still owns the release handoff.
         mvc.perform(post("/api/handoffs")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                            {"source":"fixture","clientSessionId":" first ","repo":"/example/demo",
+                            {"source":"Fixture","clientSessionId":" first ","repo":"/example/demo/src",
                              "contextSummary":"After the upgrade","openLoops":["Check 東京 restore"]}
                             """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.sessionId").value(sessions.getFirst().get("id")))
                 .andExpect(jsonPath("$.replaces[0]").value(events.get(3).get("id")))
                 .andExpect(jsonPath("$.setAside[0].loop").value("Reopen after restart"));
+        mvc.perform(post("/api/handoffs")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {"source":"fixture","clientSessionId":"first","repo":"/example/demo///",
+                             "contextSummary":"Verified the restore","openLoops":[],
+                             "closedLoops":[{"loop":"Check 東京 restore","outcome":"done"}]}
+                            """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.closed[0]").value("Check 東京 restore"))
+                .andExpect(jsonPath("$.unmatchedClosedLoops").isEmpty());
         assertThat(jdbc.queryForObject("SELECT count(*) FROM agent_events", Integer.class))
-                .isEqualTo(6);
+                .isEqualTo(7);
     }
 }
