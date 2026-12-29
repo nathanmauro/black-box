@@ -44,7 +44,7 @@ final class RebuildVerification {
             TrimmedRebuildCutover.DIRTY_TABLE,
             TrimmedRebuildCutover.STATE_TABLE);
 
-    private static final Set<String> PAYLOAD_COLUMNS =
+    static final Set<String> PAYLOAD_COLUMNS =
             Set.of("text", "tool_input_json", "tool_output_json", "metadata_json");
 
     private final TrimmedRebuild.Options options;

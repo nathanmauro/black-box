@@ -367,8 +367,11 @@ public final class TrimmedRebuildCutover {
             report.put("integrityCheck", integrity);
             report.put("foreignKeyViolations", foreignKeys);
             report.put("events", events);
-            if (!integrity.equals(List.of("ok")) || foreignKeys != 0 || events != indexed) {
-                throw new IllegalStateException("The merged database failed its checks; the live file is untouched");
+            if (!integrity.equals(List.of("ok")) || foreignKeys != 0 || events != indexed
+                    || SqliteFiles.longValue(target, """
+                        SELECT EXISTS (SELECT rowid FROM main.agent_events EXCEPT SELECT rowid FROM main.event_fts)
+                        """) != 0) {
+                throw new IllegalStateException("The merged database failed its checks. Refusing to swap.");
             }
             if (SqliteFiles.longValue(target, "PRAGMA live.data_version") != liveVersion) {
                 throw new IllegalStateException("Live database changed during verification. Refusing to swap.");
@@ -388,6 +391,16 @@ public final class TrimmedRebuildCutover {
             attach.setString(1, rebuilt.toUri().toASCIIString() + "?mode=ro&immutable=1");
             attach.execute();
         }
+        if (SqliteFiles.longValue(guard, """
+                SELECT count(*) FROM main.sqlite_master WHERE type = 'trigger' AND tbl_name = 'agent_events'
+                  AND name IN ('rebuild_dirty_au', 'rebuild_dirty_ad')
+                """) != 2) {
+            throw new IllegalStateException("Missing live dirty-log trigger. Refusing to swap.");
+        }
+        List<String> columns = SqliteFiles.strings(guard, "SELECT name FROM pragma_table_info('agent_events')");
+        String differences = columns.stream()
+                .map(TrimmedRebuildCutover::columnDiffers)
+                .collect(Collectors.joining(" OR "));
         if (lastChange != SqliteFiles.longValue(guard, "SELECT coalesce(max(seq), 0) FROM main.rebuild_dirty_rows")
                 || SqliteFiles.longValue(guard, "SELECT count(*) FROM main.agent_events")
                         != SqliteFiles.longValue(guard, "SELECT count(*) FROM merged.agent_events")
@@ -395,10 +408,35 @@ public final class TrimmedRebuildCutover {
                     SELECT EXISTS (
                       SELECT 1 FROM main.agent_events l
                       LEFT JOIN merged.agent_events m ON m.rowid = l.rowid
-                      WHERE m.id IS NOT l.id)
-                    """) != 0) {
+                      WHERE m.rowid IS NULL OR %s)
+                    """.formatted(differences)) != 0) {
             throw new IllegalStateException("Merged database does not match live events. Refusing to swap.");
         }
+        // The rebuild can add trims, but every trim from the live database must survive.
+        if (SqliteFiles.tableExists(guard, "main", "event_payload_trims")
+                && SqliteFiles.longValue(guard, """
+                        SELECT EXISTS (SELECT * FROM main.event_payload_trims
+                                       EXCEPT SELECT * FROM merged.event_payload_trims)
+                        """) != 0) {
+            throw new IllegalStateException("Missing or changed live trim record. Refusing to swap.");
+        }
+    }
+
+    private static String columnDiffers(String column) {
+        String name = SqliteFiles.quote(column);
+        String different = "l." + name + " IS NOT m." + name;
+        if (!RebuildVerification.PAYLOAD_COLUMNS.contains(column)) {
+            return different;
+        }
+        // A metadata deduplication cannot excuse a change to the event text, for example.
+        String dedup = column.equals("metadata_json") ? "json_array_length(t.clips_json, '$.dedups') > 0 OR " : "";
+
+        return """
+                (%s AND NOT EXISTS (
+                  SELECT 1 FROM merged.event_payload_trims t WHERE t.event_id = l.id
+                    AND (%s EXISTS (SELECT 1 FROM json_each(t.clips_json, '$.clips') c
+                                    WHERE json_extract(c.value, '$.column') = '%s'))))
+                """.formatted(different, dedup, column);
     }
 
     private long replayDirty(Connection target, List<String> eventColumns, boolean liveTrims) throws SQLException {

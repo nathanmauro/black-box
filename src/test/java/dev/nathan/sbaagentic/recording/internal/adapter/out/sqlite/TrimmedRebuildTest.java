@@ -590,6 +590,42 @@ class TrimmedRebuildTest {
                 .hasMessageContaining("recorder.db.pre-trim-20261213T120000Z");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"unlogged", "trigger", "index", "trims"})
+    void refusesToLoseEditsOrKeepStaleTablesDespiteMatchingEventCounts(String fault) throws Exception {
+        var opts = preparedCutover();
+        try (Connection db = SqliteFiles.openWritable(live);
+                Connection output = SqliteFiles.openWritable(opts.rebuilt())) {
+            switch (fault) {
+                case "unlogged" -> {
+                    SqliteFiles.execute(db, "UPDATE agent_events SET text = 'updated' WHERE id = 'e3'");
+                    SqliteFiles.execute(db, "DELETE FROM rebuild_dirty_rows");
+                }
+                case "trigger" -> {
+                    SqliteFiles.execute(db, "DROP TRIGGER rebuild_dirty_au");
+                    SqliteFiles.execute(db, "UPDATE agent_events SET text = 'changed' WHERE id = 'e1'");
+                }
+                case "trims" -> {
+                    SqliteFiles.execute(db, ToolOutputTrimSqlStore.TRIMS_DDL);
+                    SqliteFiles.execute(db, """
+                        INSERT INTO event_payload_trims(event_id, trimmed_at, clips_json)
+                        VALUES ('e3', '2026-12-13T11:00:00Z', '[]')
+                        """);
+                }
+                case "index" -> {
+                    SqliteFiles.execute(output, "DELETE FROM event_fts WHERE rowid = 2");
+                    SqliteFiles.execute(output, "INSERT INTO event_fts(rowid, text) VALUES(9, 'wrong')");
+                }
+            }
+        }
+        var service = new FakeService();
+        assertThatThrownBy(() -> TrimmedRebuildCutover.run(opts, service, quiet()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Refusing to swap");
+        assertThat(service.calls).endsWith("start").doesNotContain("verify");
+        assertThat(opts.rebuilt()).isRegularFile();
+    }
+
     private TrimmedRebuildCutover.Options preparedCutover() throws Exception {
         TrimmedRebuildCutover.installDirtyLog(live);
         Path snapshot = Files.copy(live, dir.resolve("snapshot.db"));
