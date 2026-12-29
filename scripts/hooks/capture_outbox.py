@@ -124,16 +124,15 @@ def quoted_span(text, start, in_scheme=False):
 def bare_value_end(text, end, header):
     # Every marker is an atomic span, including ones introduced by provider
     # redaction inside this value. Its bracket must not expose an attached suffix.
-    first = end
     while end < len(text) and not text[end].isspace():
         if text.startswith(REDACTED, end):
             end += len(REDACTED)
-        elif end > first and (
-            text.startswith(("\\n", "\\r"), end)
-            or text.startswith("\\t", end)
-            and text.endswith(REDACTED, 0, end)
-        ):
-            break
+        elif header and text.startswith(("\\n", "\\r", "\\t"), end):
+            # Mask a following credential header as a separate field.
+            field = ASSIGNMENT.match(text, end + 2)
+            if field and field.group(3).startswith(":") and header_secret(field.group(2)):
+                break
+            end += 2
         elif text[end] in ",}]" or (
             header and text[end] == ";" and end + 1 < len(text) and text[end + 1].isspace()
         ):

@@ -88,7 +88,10 @@ class RedactionServiceTest {
         String marker = "sample9qA3";
         for (var example : examples) {
             String input = String.join("", mapper.treeToValue(example, String[].class)).replace("%s", marker);
-            checks.assertThat(service.redact(input)).as(input).contains("[REDACTED]").doesNotContain(marker);
+            checks.assertThat(service.redact(input))
+                    .as(input)
+                    .contains("[REDACTED]")
+                    .doesNotContain(marker, "argument7zY4");
         }
         checks.assertAll();
     }

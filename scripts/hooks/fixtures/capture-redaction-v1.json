@@ -12,9 +12,67 @@
       "Bearer %s"
     ],
     "values": [
+      [
+        "{\"private_key\": \"-----",
+        "BEGIN PRIVATE KEY-----\\n",
+        "partOne\\n",
+        "%s",
+        "\\n-----",
+        "END PRIVATE KEY-----\\n\",\"client_email\":\"x\"}"
+      ],
+      [
+        "PRIVATE_KEY=\"-----",
+        "BEGIN RSA PRIVATE KEY-----\\n",
+        "partOne\\n",
+        "%s",
+        "\\n-----",
+        "END RSA PRIVATE KEY-----\""
+      ],
+      ["PRIVATE_KEY=\"", "partOne\\n", "%s", "\\nabcd\""],
+      ["PRIVATE_KEY=", "%s", "\\n", "segment", "7zY4", "\\nabcd"],
+      ["{\"cmd\":\"{\\\"private_key\\\":\\\"", "partOne\\\\n", "%s", "\\\"}\"}"],
+      ["private_key: ", "%s", "\\n", "segment", "7zY4"],
+      ["password=", "%s", "\\n", "segment", "7zY4"],
+      ["DB_PASSWORD=", "%s", "\\r", "segment", "7zY4"],
+      ["password: ", "%s", "\\n", "segment", "7zY4"],
+      ["password=\"", "pa\\n", "%s", "\""],
+      ["password=", "%s", "\\t", "segment", "7zY4"],
+      ["API_TOKEN=", "%s", "\\n", "segment", "7zY4"],
+      ["token=", "%s", "\\\\n", "segment", "7zY4"],
       ["Authorization: Basic", "\n  ", "%s", "dXNlcjpwYXNz"],
       ["Authorization: Bearer", "\n  ", "%s", "dXNlcjpwYXNz9"],
       ["use bearer", "\n", "%s", "abcDEF123456"],
+      [
+        "Authorization: Digest username=\"u\", realm=\"r\", nonce=\"n\", response=\"",
+        "%s",
+        "\", opaque=\"",
+        "%s",
+        "\""
+      ],
+      [
+        "{\"h\":\"Authorization: Digest username=\\\"u\\\", response=\\\"",
+        "%s",
+        "\\\", opaque=\\\"",
+        "%s",
+        "\\\"\"}"
+      ],
+      ["curl -H 'Authorization: Bearer ", "%s", ".def' -H 'X-Api-Key: ", "%s", "' https://x"],
+      [
+        "{\"command\":\"curl -H \\\"Authorization: Bearer ",
+        "%s",
+        ".def\\\" -H \\\"X-Api-Key: ",
+        "%s",
+        "\\\" https://x\"}"
+      ],
+      ["{\"out\":\"API_KEY=", "%s", "\\nDB_PASSWORD=", "%s", "\\nPATH=/usr/bin\"}"],
+      ["Authorization: Basic ", "%s", "dXNlcjpw\nYXNz"],
+      ["token=", "%s", ",def"],
+      ["password=", "%s", ",def"],
+      ["aws_secret_access_key = ", "%s", "/def+ghi"],
+      ["{\"auths\":{\"r\":{\"auth\":\"x\",\"password\":\"", "%s", "\\\"b\\n", "%s", "\"}}}"],
+      ["Authorization: Basic ", "%s", "==\\nX-Api-Key: ", "%s"],
+      ["tool --api-key ", "argument", "7zY4", " --token=", "%s"],
+      ["API_KEY=", "%s", "\\nDB_PASSWORD=", "%s"],
       ["Authorization: Basic ", "\n", "%s", "=="],
       ["authorization: basic ", "\r\n  ", "%s"],
       ["Authorization: Bearer", "\r\n", "%s", "=="],

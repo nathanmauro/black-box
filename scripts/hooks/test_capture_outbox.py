@@ -722,6 +722,7 @@ class OutboxTest(unittest.TestCase):
                 result = outbox.redact_text(text)
                 self.assertIn("[REDACTED]", result)
                 self.assertNotIn(marker, result)
+                self.assertNotIn("segment7zY4", result)
 
     def test_always_masks_authorization_values(self):
         fixtures = json.loads((HERE / "fixtures" / "capture-redaction-v1.json").read_text())
