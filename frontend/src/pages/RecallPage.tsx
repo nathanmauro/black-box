@@ -74,6 +74,7 @@ type RecallParams = {
 export default function RecallPage() {
   const [params, setParams] = useSearchParams<RecallParams>();
   const [projects] = createResource(getProjects, { initialValue: [] });
+  const availableProjects = () => (projects.error ? [] : projects());
   const [legacy, setLegacy] = createSignal(params.scope != null);
   const [project, setProject] = createSignal(params.project || "");
   const [query, setQuery] = createSignal(params.scope ?? params.query ?? "");
@@ -108,7 +109,7 @@ export default function RecallPage() {
       return "";
     }
 
-    const known = findProjectByIdentifier(projects.error ? [] : projects() || [], project());
+    const known = findProjectByIdentifier(availableProjects(), project());
     const target = known ? primaryProjectScope(known).canonicalKey : project();
     const canonical = canonicalizeProjectPath(target);
 
@@ -408,14 +409,14 @@ export default function RecallPage() {
       >
         <div class="recall-project-row">
           <ProjectPicker
-            projects={projects.error ? [] : projects()}
+            projects={availableProjects()}
             selectedProjectKey={project() || undefined}
             loading={projects.loading}
             error={projects.error ? "Project catalog unavailable." : null}
             allDescription="Recent intent across projects"
             onSelect={(key) =>
               changeFilter(() => {
-                const selected = findProjectByIdentifier(projects(), key);
+                const selected = findProjectByIdentifier(availableProjects(), key);
 
                 setProject(selected ? primaryProjectScope(selected).canonicalKey : key || "");
                 setLegacy(false);
@@ -429,7 +430,11 @@ export default function RecallPage() {
             </p>
           </Show>
           <Show
-            when={project() && !projects.loading && !findProjectByIdentifier(projects(), project())}
+            when={
+              project() &&
+              !projects.loading &&
+              !findProjectByIdentifier(availableProjects(), project())
+            }
           >
             <p class="recall-hint">
               Selected project: {project()}. It is unavailable in the catalog; recall keeps this

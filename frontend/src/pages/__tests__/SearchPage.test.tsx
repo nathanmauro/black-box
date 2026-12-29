@@ -10,6 +10,7 @@ let params: { q?: string };
 let setParams: SetStoreFunction<{ q?: string }>;
 
 const mocks = vi.hoisted(() => ({
+  ask: vi.fn(),
   askStatus: vi.fn(),
   openInEditor: vi.fn(),
   search: vi.fn(),
@@ -56,6 +57,7 @@ vi.mock("../../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../lib/api")>();
   return {
     ...actual,
+    ask: mocks.ask,
     askStatus: mocks.askStatus,
     openInEditor: mocks.openInEditor,
     search: mocks.search,
@@ -221,6 +223,22 @@ describe("SearchPage", () => {
     await waitFor(() => expect(search).toHaveBeenCalled());
     expect(params.q).toBe('last:2H -kind:x "ask history');
     expect(setSpy).not.toHaveBeenCalled();
+  });
+
+  it("keeps a question editable when Ask fails", async () => {
+    mocks.askStatus.mockResolvedValue({ lexical: { available: true } });
+    mocks.ask.mockRejectedValueOnce(new Error("HTTP 503")).mockResolvedValueOnce({
+      answer: "Recovered result",
+      citations: [],
+    });
+    render(() => <SearchPage mode="ask" showModeTabs={false} />);
+    const input = await screen.findByPlaceholderText("Ask across the recorded memory…");
+    fireEvent.input(input, { target: { value: "What changed?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Ask unavailable/);
+    expect(input).toHaveValue("What changed?");
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    expect(await screen.findByText("Recovered result")).toBeInTheDocument();
   });
 
   it("warns that Ask is not scoped by selected project", async () => {

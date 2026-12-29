@@ -90,7 +90,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
     response: await searchPalette(request.q, 8, request.human),
   }));
   const remoteResult = createMemo(() => {
-    const result = fallback();
+    const result = fallback.error ? undefined : fallback();
 
     // A resource retains its last value while refetching; never show it for a changed input.
     return result?.request === remoteQuery() ? result?.response : undefined;
@@ -138,7 +138,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
     const commands = [humanCommand].filter(
       (item) => !q || normalize(`${item.label} ${item.meta} human turns my turns`).includes(q),
     );
-    const matchedSessions = sessions()
+    const matchedSessions = (sessions.error ? [] : sessions())
       .filter(
         (session) =>
           (!humanOnly() || Boolean(session.firstHumanTurn?.trim())) && (!q || fuzzy(session, q)),
@@ -250,6 +250,11 @@ export default function CommandPalette(props: CommandPaletteProps) {
             placeholder="Jump to session or filter Stream..."
             autocomplete="off"
           />
+          <Show when={sessions.error || (remoteQuery() && fallback.error)}>
+            <p class="empty-state" role="status">
+              Session search unavailable. Reload to sign in or try again.
+            </p>
+          </Show>
           <div class="palette-results" role="listbox">
             <For each={items()}>
               {(item, index) => (

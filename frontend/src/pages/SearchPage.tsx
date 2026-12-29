@@ -558,14 +558,19 @@ function AskPanel(props: { project?: ProjectSummary | null } = {}) {
   // asking still requires an explicit submit.
   const [question, setQuestion] = createSignal(params.q ?? "");
   const [asked, setAsked] = createSignal("");
-  const [answer] = createResource(asked, async (q) => (q.trim() ? ask(q) : null));
+  const [answer, { refetch }] = createResource(asked, async (q) => (q.trim() ? ask(q) : null));
 
   return (
     <form
       class="ask-form"
       onSubmit={(event) => {
         event.preventDefault();
-        setAsked(question().trim());
+        const next = question().trim();
+        if (answer.error && asked() === next) {
+          void refetch();
+        } else {
+          setAsked(next);
+        }
       }}
     >
       <Show when={props.project}>
@@ -584,7 +589,12 @@ function AskPanel(props: { project?: ProjectSummary | null } = {}) {
       <Show when={answer.loading}>
         <p class="empty-state">Thinking…</p>
       </Show>
-      <Show when={answer()}>
+      <Show when={answer.error}>
+        <p class="empty-state" role="alert">
+          Ask unavailable. Retry or reload to sign in.
+        </p>
+      </Show>
+      <Show when={answer.error ? null : answer()}>
         {(result) => (
           <div class="ask-answer">
             <p>{result().answer}</p>

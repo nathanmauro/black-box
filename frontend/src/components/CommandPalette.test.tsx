@@ -43,6 +43,24 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("CommandPalette", () => {
+  it("keeps commands available after a session request fails", async () => {
+    vi.mocked(getSessions).mockRejectedValueOnce(new Error("HTTP 401"));
+    render(() => <CommandPalette open onClose={vi.fn()} />);
+    expect(await screen.findByText(/Session search unavailable/)).toBeInTheDocument();
+    const input = screen.getByRole("textbox");
+    fireEvent.input(input, { target: { value: "Browse" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(navigate).toHaveBeenCalledWith("/?view=browse");
+  });
+
+  it("keeps the palette open when remote results fail", async () => {
+    vi.mocked(searchPalette).mockRejectedValueOnce(new Error("HTTP 503"));
+    render(() => <CommandPalette open onClose={vi.fn()} />);
+    fireEvent.input(screen.getByRole("textbox"), { target: { value: "missing session" } });
+    expect(await screen.findByText(/Session search unavailable/)).toBeInTheDocument();
+    expect(screen.getByRole("textbox")).toHaveValue("missing session");
+  });
+
   it.each([
     ["Broadcasts", "/broadcasts"],
     ["Graph", "/graph"],

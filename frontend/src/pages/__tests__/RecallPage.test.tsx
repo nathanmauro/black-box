@@ -192,6 +192,14 @@ async function chooseProject(name: string) {
 }
 
 describe("RecallPage", () => {
+  it("retains a scoped link when the project catalog fails", async () => {
+    [params, updateParams] = createStore<Params>({ project: "/repos/example" });
+    vi.mocked(getProjects).mockRejectedValueOnce(new Error("HTTP 503"));
+    render(() => <RecallPage />);
+    expect(await screen.findByText(/recall keeps this scope/)).toHaveTextContent("/repos/example");
+    expect(params.project).toBe("/repos/example");
+  });
+
   it("links the latest handoff by full timestamp when recall returns relevance order", async () => {
     const older = {
       ...item,

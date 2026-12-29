@@ -238,6 +238,41 @@ beforeEach(() => {
 });
 
 describe("SessionsPage", () => {
+  it("keeps a failed project list scoped when the list request fails", async () => {
+    vi.mocked(getProjectSessions).mockRejectedValue(new Error("HTTP 503"));
+    render(() => (
+      <SessionsPage
+        project={{
+          projectKey: "sba-key",
+          canonicalKey: sessions[0].cwd!,
+          label: "SBA",
+          sessionCount: 2,
+          eventCount: 12,
+          savedMeldCount: 0,
+        }}
+      />
+    ));
+    expect(await screen.findByText(/Session list unavailable/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Focused session" })).toBeInTheDocument();
+    expect(getSessions).not.toHaveBeenCalled();
+  });
+
+  it("keeps the parent visible when the list request fails for subagents", async () => {
+    vi.mocked(getSessionChildCounts).mockResolvedValue({ "session-1": 1 });
+    vi.mocked(getSessionLinks).mockRejectedValueOnce(new Error("HTTP 503"));
+    render(() => <SessionsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Toggle 1 subagent sessions" }));
+    expect(await screen.findByText(/Subagent sessions unavailable/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Focused session" })).toBeInTheDocument();
+  });
+
+  it("keeps the session view mounted when the list request fails", async () => {
+    setRouteSessionId("");
+    vi.mocked(getSessions).mockRejectedValue(new Error("HTTP 401"));
+    render(() => <SessionsPage />);
+    expect(await screen.findByText(/Session list unavailable/)).toBeInTheDocument();
+  });
+
   it("hides retained lineage from another session while its own relationships load", async () => {
     const dag = (id: string): DagResponse => ({
       nodes: [

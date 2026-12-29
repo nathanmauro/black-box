@@ -263,9 +263,11 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
         : null,
     { initialValue: null as ProjectSessionResult | null },
   );
+  const sessionListFailed = () =>
+    Boolean(props.project ? projectSessions.error : allSessions.error);
   const scopedProjectSessions = createMemo(() => {
     const projectKey = props.project?.projectKey;
-    const result = projectSessions();
+    const result = projectSessions.error ? null : projectSessions();
 
     if (!projectKey || result?.projectKey !== projectKey) {
       return [];
@@ -291,7 +293,8 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
   );
   const sessions = createMemo(() => {
     // Hide stale nonhuman rows immediately while the server-filtered request is refreshing.
-    const listed = (props.project ? scopedProjectSessions() : allSessions()).filter(
+    const recent = props.project ? scopedProjectSessions() : allSessions.error ? [] : allSessions();
+    const listed = recent.filter(
       (session) => !humanOnly() || Boolean(session.firstHumanTurn?.trim()),
     );
     const requested = requestedSession();
@@ -1342,8 +1345,13 @@ export default function SessionsPage(props: SessionsPageProps = {}) {
               </button>
             </div>
           </div>
+          <Show when={sessionListFailed()}>
+            <p class="empty-state" role="status">
+              Session list unavailable. Reload to sign in or try again.
+            </p>
+          </Show>
           <Show
-            when={filteredSessions().length}
+            when={filteredSessions().length || sessionListFailed()}
             fallback={
               <p class="empty-state session-list-empty">
                 <Show when={compactReader() && !allSessions.loading && !projectSessions.loading}>
@@ -1887,7 +1895,10 @@ function SessionChildRows(props: { parentId: string; onSelect: (id: string) => v
         when={!links.loading}
         fallback={<p class="session-children-loading">Loading subagents…</p>}
       >
-        <For each={links()}>
+        <Show when={links.error}>
+          <p role="status">Subagent sessions unavailable.</p>
+        </Show>
+        <For each={links.error ? [] : links()}>
           {(link) => (
             <button
               type="button"
