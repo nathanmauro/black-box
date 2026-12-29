@@ -108,8 +108,8 @@ API client can read the same endpoint. The command sends no credentials automati
 
 Size readings are taken when doctor runs. A fresh server, a long gap between reads, or a
 standalone JAR process has no growth baseline. Run the live check again in 1 to 48 hours.
-The standalone `java -jar <application.jar> doctor` retains its storage, model, and index
-fields and adds the four checks under `health`. Its request window starts empty.
+The standalone `java -jar <application.jar> doctor` returns `storage`, `localAi` and `health`.
+Use the storage diagnostics endpoint for index details. Its request window starts empty.
 
 Set `sba.diagnostics.doctor.backup-label` to select a different SQLite backup label.
 Set `sba.diagnostics.doctor.max-error-percent` and

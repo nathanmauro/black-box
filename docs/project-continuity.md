@@ -93,6 +93,7 @@ used when present; otherwise the session's working directory supplies the projec
 an event with an explicit repo from moving projects when its session later changes directories.
 Unknown projects return an empty result. An empty query returns recent intent; only a nonblank
 query is embedded, never the selected path. Omitting the project allows a global question.
+An empty or whitespace-only `project` also counts as omitted.
 
 Lexical fallback, kind and time filters, the default ten results and maximum fifty remain. Explicit
 query text treats `%` and `_` literally. Semantic retrieval remains optional and only includes

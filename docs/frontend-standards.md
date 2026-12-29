@@ -134,9 +134,19 @@ To prove the checks still bite, drop a file with an unused variable and an unfor
 into `frontend/src/`, watch `npm run lint` and `npm run format:check` fail, then delete it. Do not
 commit such probes.
 
+## Presenter fixtures
+
+To refresh the tracked tool examples, run
+`scripts/extract-presenter-fixtures.sh "/path/to/synthetic.db"` from the checkout with Python 3
+and a SQLite CLI that supports `-json`. Prepare the database with made-up sessions only. The
+extractor copies raw tool arguments and results, including any private text in those fields.
+It requires a database path and removes its temporary snapshot on exit. Review the diff before
+committing fixtures.
+
 ## Packaged browser CI
 
-The frontend CI job runs the entire Chromium journey suite after lint, format, type and unit checks.
+Pull requests and pushes run frontend lint, format, type, packaged asset and unit checks.
+The separate `frontend-e2e` job runs the Chromium journeys only on a manual `workflow_dispatch`.
 It installs Temurin 21, Chromium's Linux dependencies, and the Python/SQLite/lsof tools used by the
 fixture safety checks. A separate Maven frontend package step completes dependency downloads and
 compilation before Playwright's existing 180-second server-start deadline. The runner still rebuilds

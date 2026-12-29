@@ -18,8 +18,9 @@ The earlier published [v0.2.0](releases/v0.2.0.md) JAR (`sba-agentic-0.2.0.jar`,
 the task-board retirement and later UI/recall changes. The README screenshots are from 2026-12-13, just before
 `0.6.0`; the navigation now also has a Board link.
 
-Node.js is not needed to run Black Box. The built UI is committed and packaged into the JAR; Node is
-only for working on the frontend itself (see [frontend standards](frontend-standards.md)).
+The JAR includes the built UI and runs without Node.js. Install Node for frontend development
+and the optional [browser smoke check](authentication.md).
+See [frontend standards](frontend-standards.md) for setup.
 
 ## Platform support
 
@@ -51,8 +52,8 @@ java -jar black-box-0.6.0.jar --spring.profiles.active=offline
 ```
 
 Open <http://127.0.0.1:8766>. The `offline` profile makes no model or external calls: sessions with
-a standing handoff promote that handoff as their summary, other sessions use compacted transcripts,
-and recall stays lexical. Without it, the 0.6.0 JAR tries embeddings at `localhost:11434` during
+a qualifying handoff can use it as their summary and recall stays lexical. The 0.6.0 JAR also
+uses compacted transcripts for other sessions. Current source builds leave them unchanged. Without it, the 0.6.0 JAR tries embeddings at `localhost:11434` during
 recall; JARs up to v0.4.0 also schedule a summary through the default external Codex wrapper
 when one is present (see [data leaving your machine](#data-leaving-your-machine)). The database is
 created as `sba-agentic.db` in the current directory, so start the JAR from a stable directory or
@@ -81,16 +82,30 @@ cd black-box
 java -jar target/black-box-0.6.0.jar --spring.profiles.active=offline
 ```
 
-Or use the wrapper CLI (`./scripts/blackbox start --offline`, `./scripts/blackbox init`,
-`./scripts/blackbox export-adr`), which needs `python3` on your `PATH`. The `offline` profile
+The wrapper CLI needs `python3` on your `PATH` to find the JAR for commands such as
+`./scripts/blackbox start --offline`, `init`, and `export-adr`. Remote `doctor --url=…` also
+needs `python3` to read the response. Both remote `doctor` and `status` use `curl`.
+
+The `offline` profile
 disables external summary scripts, local model calls, memory/Ask embeddings, and continuation
 synthesis in a single flag (equivalent to setting `SBA_SUMMARY_BACKEND=local`,
 `SBA_LOCAL_AI_ENABLED=false`, `SBA_MEMORY_EMBEDDING_ENABLED=false`, and
 `SBA_ASK_EMBEDDING_ENABLED=false`).
 
+Environment variables and command-line settings can override profile values. Clear existing
+summary, model and embedding overrides before relying on `offline` for a disconnected run.
+
 Run `./mvnw test` for the backend suite. Never run `./mvnw package` in a checkout whose JAR a running
 service is using: packaging replaces the file under the live process.
 [Operations](operations.md#run-as-a-service) explains how to run and update a service safely.
+
+## Export decisions for review
+
+Run `./scripts/blackbox export-adr --project=/path/to/repo` to preview up to 50 recent decisions
+from the last year. Superseded decisions are included unless you pass
+`--include-superseded=false`. Review the redacted preview before adding `--apply`.
+The default destination is `docs/adr` under the project. If any output name already exists,
+use `--output=/path/to/empty-directory` and compare the files before copying them into a repository.
 
 ## Try the isolated demo
 
@@ -113,8 +128,7 @@ Black Box stores its data locally, but some optional features send text elsewher
 is not a promise that nothing leaves the machine.
 
 - **One-flag offline mode (`--spring.profiles.active=offline` or `./scripts/blackbox start --offline`).**
-  Activating the `offline` profile switches summaries to compacted transcripts (`local`
-  with `SBA_LOCAL_AI_ENABLED=false`) and disables memory embeddings, Ask embeddings, and
+  The `offline` profile disables summary model calls, memory embeddings, Ask embeddings and
   continuation synthesis.
 - **Builds since 0.5.0 disable model-generated summaries by default.** A terminal event
   (`SessionEnd`, `Stop`, or `SubagentStop`) can save a qualifying handoff as the session summary.
@@ -126,7 +140,7 @@ is not a promise that nothing leaves the machine.
   OpenAI-compatible server). Recall embeddings call `SBA_MEMORY_EMBEDDING_URL` (default
   `http://localhost:11434`, an Ollama-style endpoint). If you point either at a remote host, text
   goes there. Set **both** `SBA_SUMMARY_BACKEND=local` and `SBA_LOCAL_AI_ENABLED=false` to disable
-  summary model calls and use a compacted transcript. Disabling local AI has no effect on an
+  summary model calls. Disabling local AI has no effect on an
   external summary command. `SBA_MEMORY_EMBEDDING_ENABLED=false` disables memory embeddings, and
   recall and Ask stay lexical. Ask embeds questions through the same memory embedding endpoint;
   `SBA_ASK_EMBEDDING_ENABLED=false` keeps Ask lexical even while recall uses embeddings.
@@ -153,7 +167,7 @@ A new database file is readable by your user only, and the service templates app
 and exports. An installation made before this keeps its permissions; tighten them with `chmod 600` on
 the database file and its `-wal` and `-shm` files.
 
-It answers only to the names `localhost`, `127.0.0.1` and `[::1]`, and only to its own pages. To reach
+It accepts `localhost`, IPv4 loopback addresses (`127.0.0.0/8`) and IPv6 loopback (`[::1]`). To reach
 it by another name, list that name in [`SBA_ALLOWED_HOSTS`](operations.md#host-names).
 
 ## Next steps

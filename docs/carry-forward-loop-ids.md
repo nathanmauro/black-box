@@ -77,7 +77,10 @@ measure your own history, point it at a backup copy of the database, not the one
 scripts/replay-open-loops.sh --db /path/to/backup.db --hours 72
 ```
 
-The database is opened read-only and the report contains counts only. `--checkpoint-pattern` takes the
+The database is opened read-only and the report contains counts only. If you specify
+`--report`, choose a path whose output and `.log` are separate from the input database and
+its SQLite sidecar files. Replay replaces both outputs and refuses a collision with the input.
+`--checkpoint-pattern` takes the
 same regular expression as `SBA_HANDOFF_CHECKPOINT_PATTERN`; `--flag-pattern` sets the words behind
 the "flagged" row.
 

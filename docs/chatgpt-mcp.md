@@ -116,6 +116,10 @@ listener on loopback HTTP. The shipped launcher supplies no upstream bearer toke
 connect to an authentication-enabled Black Box listener. Keep existing authentication in place;
 that setup needs upstream authentication support before this launcher can be used.
 
+Installation also contacts the [official tunnel-client releases](https://github.com/openai/tunnel-client/releases/latest)
+through the GitHub API to download the latest matching binary. It checks the SHA-256 digest
+against that release's metadata. The binary version follows the current release at install time.
+
 The installer provisions a Python 3.12 environment with hash-pinned dependencies, separately from
 the launcher's system Python. It copies only this gateway's files into a user-private runtime directory;
 it never rebuilds the existing Java JAR. The default local listener must be free on 8767; tunnel

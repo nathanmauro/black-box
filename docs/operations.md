@@ -84,7 +84,17 @@ The deployment script updates an **existing healthy installation**. For initial 
 [`scripts/black-box.plist.template`](../scripts/black-box.plist.template) with the actual Java,
 JAR, database, log, service-label and working-directory settings. Use the canonical absolute
 checkout path for `@WORKING_DIRECTORY@` when rebuilding in place. Build the initial JAR while no
-service uses it, bootstrap the service, and verify `/api/status`. For subsequent updates, use:
+service uses it. Create `~/Library/LaunchAgents`, the log directory and the database parent
+directory first. Use absolute paths in the plist and XML-escape values such as `&` as `&amp;`.
+Follow the bootstrap example in the template and verify `/api/status` on the configured port.
+
+Keep the installed label when upgrading. If changing labels manually, boot out the old job
+and move its plist out of LaunchAgents before loading the replacement. For removal, run the
+template's bootout command with the installed label and remove that plist to prevent a restart
+on login. This keeps the database, JAR, logs and client configuration. Remove any hooks and MCP
+entries you added from each client separately.
+
+For subsequent updates with the same label, run
 
 ```bash
 ./scripts/deploy-local.sh
@@ -104,14 +114,14 @@ output such as the startup banner or JVM diagnostics. Existing stdout logs requi
 operator handling. Replacing the JAR alone preserves the installed plist.
 
 The script supports only an **unauthenticated loopback** installation: its readiness check is an
-unauthenticated `GET /api/status` on `127.0.0.1`, `localhost`, or `::1`, and enabling
+unauthenticated `GET /api/status` on a [loopback address](#host-names), and enabling
 [authentication](authentication.md) protects that route. An already authenticated installation
 fails the initial health preflight before any service replacement; a new candidate that fails
 readiness triggers rollback. It requires Python 3.9+, an existing healthy installation, and an installed plist with an
 absolute `WorkingDirectory` and an explicit `java -jar /absolute/path/to/application.jar` command.
 `/usr/bin/env KEY=value ... java -jar ...` is also supported. Other wrappers, JVM/application
-arguments, path aliases, and hard-linked JARs are rejected. Add `WorkingDirectory` when installing
-the template; the deploy script preserves the installed plist bytes. It compares the loaded
+arguments, path aliases, and hard-linked JARs are rejected. Fill in the existing
+`WorkingDirectory` in the template. The deploy script preserves the installed plist bytes. It compares the loaded
 program, arguments, working directory, and environment with that plist before deployment and
 after restart, rejecting unpinned inherited application/JVM settings. External configuration
 files and external commands referenced by the installation are not fingerprinted or restored.
@@ -122,7 +132,13 @@ For a reviewed build made in an isolated checkout, use its absolute canonical pa
 ./scripts/deploy-local.sh --prebuilt-jar /path/to/isolated-build/target/black-box-0.6.0.jar
 ```
 
-Prebuilt mode never runs Maven. Without `--prebuilt-jar`, deployment clean-builds the frontend and
+Prebuilt mode never runs Maven. Rebuilding uses the checkout's executable `./mvnw` and needs JDK 21
+and network access for uncached dependencies. The `frontend` profile downloads the
+pinned Node distribution, installs the locked npm packages and rewrites the tracked web
+assets in `src/main/resources/static/`. Use a clean checkout or build separately and pass
+`--prebuilt-jar` to preserve local edits.
+
+Without `--prebuilt-jar`, deployment clean-builds the frontend and
 JAR in this checkout, which must exactly match the installed `WorkingDirectory` and Maven output.
 Tests are skipped unless `--with-tests` is passed. Build and review a candidate separately when the
 installed checkout has unrelated dirty work.
@@ -176,9 +192,10 @@ packaging performed for E2E tests, can overwrite `target/` while a service is us
 managed deploy sequence or build in an isolated checkout/output location. A live PID alone does
 not establish health: check `/api/status`, the UI, and a representative API route after restart.
 
-When enabled, the local model uses at most 500 ms for the connection and read timeouts on its
-status probe. A shorter configured provider timeout also applies to probes. Model completions use
-their configured operation timeouts.
+The local model health probe uses at most 500 ms each for connection and read, or less if
+configured. `GET /api/ask/status` separately checks `/v1/models` using the synthesis client.
+It can wait for the provider timeout, 30 seconds by default. A fast health check does not
+guarantee a fast Ask status response.
 
 ### Stopping and restarting
 
@@ -217,16 +234,14 @@ separate operator action; do not start an old runner against the updated API. Se
 
 ### Linux systemd
 
-Copy [`scripts/black-box.service`](../scripts/black-box.service) to a user-managed unit file,
-edit its JAR and database paths, and create the database's parent directory. Keep the quotes
-around the JAR path and the entire database environment assignment so spaces are preserved.
-After preparing `/path/to/black-box.service`, run the following commands.
+Follow the directory and startup commands in [`scripts/black-box.service`](../scripts/black-box.service).
+Save the edited unit under `~/.config/systemd/user/`. Keep the quotes around the JAR path
+and database environment assignment so spaces are preserved. The default data file here is
+`~/.local/share/black-box/black-box.db`. Use that same path for backups and upgrades.
+Confirm that the user service can find Java 21 and check `/api/status` on its port.
 
-```bash
-systemctl --user link /path/to/black-box.service
-systemctl --user daemon-reload
-systemctl --user enable --now black-box
-```
+To uninstall, follow the disable, removal and reload commands in the template. These leave
+the database, JAR and client settings in place. Remove configured hooks and MCP entries separately.
 
 The template does not set `WorkingDirectory`. Configure one at the checkout, or set
 `SBA_SUMMARY_EXTERNAL_COMMAND` to an absolute wrapper path, before using external summaries.
@@ -243,11 +258,12 @@ docker run --rm -p 127.0.0.1:8766:8766 -v black-box-data:/data black-box
 ```
 
 The image binds all interfaces inside the container; this command publishes only host loopback.
-The named volume retains the SQLite database. The local image copies only the JAR: it does not
-include the bundled external summary wrapper, provider CLI, or credentials. To use
+The named volume retains `/data/black-box.db`. The default profile targets Ollama at
+`localhost:11434` inside the container. To run without model calls, add
+`-e SPRING_PROFILES_ACTIVE=offline` before the image name. The local image copies only the JAR. It omits the bundled external summary wrapper, provider CLI, or credentials. To use
 `SBA_SUMMARY_BACKEND=external`, provision those dependencies. For `SBA_SUMMARY_BACKEND=local`, configure a reachable
-OpenAI-compatible local server. With local AI disabled/unavailable, that backend falls back to a
-compacted transcript. The cloud build uses [`Dockerfile.cloud`](../Dockerfile.cloud).
+OpenAI-compatible local server. If it cannot produce a summary, the request fails and keeps
+the previous summary and title. The cloud build uses [`Dockerfile.cloud`](../Dockerfile.cloud).
 
 ## Configuration
 
@@ -295,7 +311,7 @@ These tables cover the application variables; hook and wrapper variables are sep
 | `SBA_STREAM_COUNT_DEADLINE`            | `5s`                                         | Longest a Stream filter-count read runs on SQLite; past it the counts report `reason: "timeout"`                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `SBA_STREAM_FEED_DEADLINE`             | `20s`                                        | Longest a Stream feed page runs on SQLite; past it `GET /api/events` returns 503 `sqlite_read_timeout`                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `SBA_EXPORT_OBSIDIAN_DIR`              | Empty                                        | Configure the built-in Markdown summary export target; export is explicitly requested through API/UI                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `SBA_PROJECTS_VOICE_CANONICAL_SCOPE`   | Empty                                        | Optional verified voice project path. When set, exact dated Codex voice-session directories (`~/Documents/Codex/YYYY-MM-DD/realtime-voice-chat[-N]` or `YYYY-MM-DD-new-realtime-voice-chat`) are grouped under it as reversible `codex-voice` aliases. Recorded session paths are preserved and captures are never classified by a project mentioned in conversation. Leave unset to disable; existing `codex-voice` aliases can be removed with `DELETE /api/project-aliases?aliasKey=...`. See [ChatGPT MCP gateway](chatgpt-mcp.md). |
+| `SBA_PROJECTS_VOICE_CANONICAL_SCOPE`   | Empty                                        | Existing absolute dated Codex voice directory under the JVM user's home. Generic project paths fail startup. See [voice setup](chatgpt-mcp.md). When set, exact dated Codex voice-session directories (`~/Documents/Codex/YYYY-MM-DD/realtime-voice-chat[-N]` or `YYYY-MM-DD-new-realtime-voice-chat`) are grouped under it as reversible `codex-voice` aliases. Recorded session paths are preserved and captures are never classified by a project mentioned in conversation. Leave unset to disable; existing `codex-voice` aliases can be removed with `DELETE /api/project-aliases?aliasKey=...`. See [ChatGPT MCP gateway](chatgpt-mcp.md). |
 
 Ingestion redaction applies before storage to event text, tool input/output, and metadata. The
 stored human turn, session title and first human turn, and the SQLite full-text index are derived
@@ -725,15 +741,17 @@ database, not the service database. See [PostgreSQL](postgres-backend.md).
 
 #### Host names
 
-With authentication off, the server answers only requests addressed to `localhost`, `127.0.0.1` or
-`[::1]`, and among web pages only its own. Agents, hooks and command-line clients that call one of
+With authentication off, the server accepts `localhost`, dotted decimal IPv4 loopback addresses
+(`127.0.0.0/8`, four octets without leading zeroes) and bracketed IPv6 loopback (`[::1]` or
+its expanded forms). The default listener still binds to `127.0.0.1`. Loopback checks use the
+literal host without a DNS lookup. Agents, hooks and command-line clients that call one of
 those names need no setting. Any other name gets `403` with `host_not_allowed` or
 `origin_not_allowed`, and the log names the refused value once. Another site may link to a page here,
 but a browser that reports a cross-site image, script or form gets `403` with `cross_site_not_allowed`.
 
 Set `SBA_ALLOWED_HOSTS` when clients reach the server by another name: a reverse proxy, a LAN or VPN
 name, another container, or `host.docker.internal`. For example,
-`SBA_ALLOWED_HOSTS=box.example:8766,black-box:8766`. Schemes, paths and wildcards are not accepted.
+`SBA_ALLOWED_HOSTS=box.example:8766,black-box:8766`. Schemes, paths and wildcards fail startup even with authentication enabled.
 Give the port when other apps share the name, as in `box.example:8766`: an entry without a port
 covers every port, so pages of every other app on that name can write here too. The setting is not a
 login: whoever can reach the port under an allowed name can read and write the history.
@@ -768,9 +786,12 @@ to the selected vendor. That text passes export redaction first (see
 with `SBA_SUMMARY_EXTERNAL_COMMAND=/path/to/black-box/scripts/summarize-with-claude.sh`.
 `SBA_SUMMARY_BACKEND=local` chooses LM Studio or another OpenAI-compatible server at
 `SBA_LOCAL_AI_BASE_URL`. "Local" names the backend, not a network restriction: the URL defaults to
-loopback, but a remote URL receives the transcript text. It falls back to compacted transcript text
-if local summarization cannot run or `SBA_LOCAL_AI_ENABLED=false`. This configured summary
-subprocess does not execute queued work or launch worker agents.
+loopback, but a remote URL receives the transcript text. When local AI is off or a model call
+fails, the existing title and summary stay in place. A session without a summary remains eligible
+for `summarize-missing` when the model is available again. After a failed local summary the
+recorder waits 30 seconds before asking that model again across all sessions. This delay lives
+in memory. Backfill continues through the batch and reports a `failed` count, including model
+requests deferred during the delay. Qualifying handoffs can still supply summaries immediately.
 
 ### Continuation restatement (optional)
 
@@ -802,11 +823,21 @@ only the exception class. Nothing is cached or retried, and the deterministic pr
 non-loopback URL with `SBA_CONTINUATION_SYNTHESIS_ALLOW_NON_LOOPBACK=true` sends that evidence to
 the configured host.
 
-The wrappers have their own environment settings:
+For an OpenAI-compatible server, set both `SBA_LOCAL_AI_BASE_URL` and `SBA_LOCAL_AI_MODEL`.
+Use the server root, since the client adds `/v1/chat/completions`, and copy the actual model ID
+from `GET /v1/models`. For example, with Ollama the root is usually `http://localhost:11434`.
+The placeholder `local-model` must match a model the server actually serves.
+
+To export summaries, set `SBA_EXPORT_OBSIDIAN_DIR` to the chosen private directory and
+restart the recorder. Inspect `GET /api/exports/targets`. After creating a summary, call
+`POST /api/sessions/{sessionId}/exports/obsidian` to write the Markdown file. A session
+with no summary returns HTTP 409. Enabling an export target does not enable model summaries.
+
+The wrappers have their own environment settings.
 
 | Variable                    | Checked-in default                                  | Purpose                                                                  |
 | --------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------ |
-| `SBA_SUMMARY_CODEX_BIN`     | Homebrew Codex executable location                  | Override with the installed Codex executable                             |
+| `SBA_SUMMARY_CODEX_BIN`     | `/opt/homebrew/bin/codex`                  | Override with the installed Codex executable                             |
 | `SBA_SUMMARY_CODEX_AUTH`    | `auth.json` in the configured Codex state directory | Wrapper credential source; honors `CODEX_HOME` for its default directory |
 | `SBA_SUMMARY_CODEX_MODEL`   | Unset                                               | Omit `--model` unless explicitly configured                              |
 | `SBA_SUMMARY_CLAUDE_BIN`    | `claude`                                            | Claude executable                                                        |
@@ -816,7 +847,28 @@ The wrappers have their own environment settings:
 These are source defaults, not a claim that a particular client or provider currently accepts
 every model argument. External wrappers require their CLI and credentials in the service context.
 
+The Codex wrapper uses the configured executable directly. On Linux, Intel Macs or npm
+installations, set `SBA_SUMMARY_CODEX_BIN` to the absolute path returned by `command -v codex`
+in the service account. Supply a readable `auth.json` with `SBA_SUMMARY_CODEX_AUTH` when
+needed. An API key alone does not meet the wrapper's file check. The service discards command
+stderr. To diagnose a failure, run the wrapper with a short synthetic input in that same
+environment, taking care that the chosen provider can receive that input.
+
 ### Memory recall
+
+For the default embedding configuration, start an Ollama server on the recorder host,
+run `ollama pull nomic-embed-text` there and check `GET /api/tags` on port 11434. Model
+downloads need network access. For existing captures, preview with
+`POST /api/memory/embeddings/backfill`. After checking the destination and the data it
+will receive, `POST /api/memory/embeddings/backfill?apply=true` writes the optional index.
+The offline profile disables embedding calls.
+
+SQLite can use cosine search without any extension. To accelerate it, obtain a matching
+native loadable extension from the [sqlite-vec releases](https://github.com/asg017/sqlite-vec/releases).
+Choose the recorder's OS and architecture, unpack the archive and set `SBA_SQLITE_VEC_PATH`
+to the trusted library's absolute path, such as `/opt/sqlite-vec/vec0.dylib` on macOS or
+`/opt/sqlite-vec/vec0.so` on Linux. A literal `~` is not expanded. Restart the recorder and
+check the vector status in `GET /api/ask/status`. The native library runs inside the recorder.
 
 | Variable                               | Default                  | Purpose                                                                                                          |
 | -------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------- |
@@ -840,7 +892,10 @@ measurement, not a universal relevance guarantee; remeasure when the model or co
 
 With memory embeddings enabled, a single worker reads new committed positions on SQLite and
 PostgreSQL. It sends eligible structured event text to the configured embedding URL. The default
-URL uses loopback. The offline profile disables memory embeddings. The first enabled startup sets
+URL uses loopback. The embedding server receives query text, eligible stored text and backfilled
+session summaries without an additional export redaction pass. Use a trusted endpoint, especially
+for older records that may contain secrets. The offline profile disables memory embeddings.
+The first enabled startup sets
 its starting position at the current database tip. Explicit backfill remains available for older
 records. A subsequent enabled startup resumes its existing interval. Disabling the setting closes
 the interval, so events captured during that disabled period stay outside automatic indexing.
@@ -891,8 +946,12 @@ windows continue to read current data. Other media types and explicit charsets u
 A client can send the previous tag in `If-None-Match` and receive HTTP 304 with an empty body.
 Authentication still applies to conditional requests.
 
-For file-backed SQLite, the server retains up to 128 serialized responses and 16 MiB across
-these routes, including identity and gzip bytes. When server compression is enabled for JSON,
+Whole-corpus event facets have a separate time-based snapshot on both SQLite and PostgreSQL.
+They are fresh for 15 seconds and can be served stale for up to two minutes. Writes do not
+invalidate them immediately. This snapshot stores no precompressed copy.
+
+For graph and idea reads on file-backed SQLite, the server retains up to 128 serialized
+responses and 16 MiB across the two routes, including identity and gzip bytes. When server compression is enabled for JSON,
 a plain gzip offer can reuse a compressed copy for responses from the configured compression
 minimum through 8 MiB. Weighted encoding offers, custom user-agent exclusions, and larger
 responses use the server's streaming compression. Only one in-memory compressor runs at a
@@ -901,12 +960,19 @@ time. Both encodings share a weak entity tag and vary on `Accept-Encoding`.
 One read-only SQLite connection checks `PRAGMA data_version` in autocommit mode
 to detect changes committed by the server, CLI or another process. It holds no read transaction
 between checks. A commit during query execution prevents that result from entering the cache.
-With PostgreSQL or private in-memory SQLite, the server computes each response directly.
+With PostgreSQL or private in-memory SQLite, the server computes graph and idea responses
+directly. A newly generated graph includes a fresh `generatedAt` timestamp, so its tag can
+change even without writes. Expect a full response in that case.
 
 ### Ask
 
-Ask answers from Black Box's own database; it needs no external service. Retrieval runs two legs
-and fuses them by reciprocal rank:
+For answer generation, Ask redacts the question and each citation field separately before
+sending them to `SBA_LOCAL_AI_BASE_URL`. A remote URL receives that text. Redaction is best
+effort. Use the offline profile to avoid model calls, with conflicting environment settings unset.
+
+Ask searches the recorder database. Both retrieval paths exclude explicitly replaced decisions
+from citations. To inspect those decisions, use recall with `includeSuperseded=true`.
+Ask combines the following results by reciprocal rank.
 
 - **Lexical:** every recorded event, ranked on SQLite by FTS5 `bm25()` over the question's terms
   (any term may match; common question words are dropped). While the full-text index is still
@@ -941,12 +1007,12 @@ recorded event: prompts, tool output, every project) to `SBA_LOCAL_AI_BASE_URL`,
 loopback guard; keep it local unless you mean that text to leave the machine. `GET /api/ask/status` reports the `lexical`, `embeddings`, `vectors` and
 `chat` components.
 
-| Variable                           | Default | Purpose                                                        |
-| ---------------------------------- | ------- | -------------------------------------------------------------- |
+| Variable                           | Default | Purpose                                                              |
+| ---------------------------------- | ------- | -------------------------------------------------------------------- |
 | `SBA_ASK_EMBEDDING_ENABLED`        | `true`  | Use the vector leg; the embedding client is `SBA_MEMORY_EMBEDDING_*` |
-| `SBA_ASK_DEFAULT_CITATIONS`        | `6`     | Default answer citation count                                  |
-| `SBA_ASK_DEFAULT_RETRIEVE_RESULTS` | `10`    | Default retrieval result count                                 |
-| `SBA_ASK_ANSWER_MAX_TOKENS`        | `640`   | Answer token budget                                            |
+| `SBA_ASK_DEFAULT_CITATIONS`        | `6`     | Default answer citation count                                        |
+| `SBA_ASK_DEFAULT_RETRIEVE_RESULTS` | `10`    | Default retrieval result count                                       |
+| `SBA_ASK_ANSWER_MAX_TOKENS`        | `640`   | Answer token budget                                                  |
 
 ### Hook environment variables
 
@@ -963,7 +1029,8 @@ Capture and recall hooks are opt-in; see [Connect an agent](agent-integration.md
 | `SBA_RECALL_LIMIT`         | `3`                                                  | Maximum hook items                                                                                                    |
 | `SBA_RECALL_MAX_CHARS`     | `4000`                                               | Hook context-block budget, separate from MCP's default 24,000-character item-text clamp                               |
 | `SBA_RECALL_CLIENT`        | `unknown`                                            | Client label; `--client` takes precedence                                                                             |
-| `SBA_RECALL_LOG`           | `recall.log` in the user's Black Box state directory | Fire log; explicit empty value or `off` disables it                                                                   |
+| `SBA_RECALL_MODE`          | `history`                                            | `state` reads project broadcasts. The command-line `--mode` takes precedence. |
+| `SBA_RECALL_LOG`           | `$HOME/.blackbox/recall.log` | Fire log; explicit empty value or `off` disables it                                                                   |
 | `SBA_RECALL_PURPOSE`       | `normal`                                             | Declared `normal`, `audit`, or `test` use; other values normalize to `unknown`                                        |
 | `SBA_RECALL_PROJECT_ALIAS` | `unknown`                                            | Safe declared alias; must satisfy the format and server allowlist                                                     |
 
@@ -989,7 +1056,17 @@ The server revalidates catalog membership, exact-scope confinement, symlinks, fi
 line bounds on each request. It invokes only a configured, allowlisted absolute executable with
 discrete argv; file contents and event data are never evaluated by a shell. Cursor is the macOS
 default, and VS Code uses the same `-g file:line:column` adapter. Finder reveal uses the same
-resolver and a fixed `/usr/bin/open -R` command. Typed failures render beside the path.
+resolver on macOS and a fixed `/usr/bin/open -R` command. Other platforms report that
+Finder is unavailable. Typed failures render beside the path.
+
+For a Linux desktop, point `SBA_EDITOR_COMMAND` and `SBA_EDITOR_ALLOWLIST` at the actual
+absolute executable, for example `/usr/bin/code` if installed there. The launcher needs a
+desktop session and an editor that understands `-g`. The editor defaults assume macOS.
+
+Both actions run on the recorder host. They use the general request and authentication
+checks with no separate loopback restriction. `SBA_EDITOR_ENABLED=false` disables the editor
+command only. For a shared or headless deployment, block both POST routes at the reverse
+proxy if clients should have no access to that desktop.
 
 ## Client disconnects
 
@@ -1084,8 +1161,9 @@ can see its pending changes. Each reader has an 8 MiB page-cache target, and the
 defaults to `synchronous=FULL`. Set `SBA_SQLITE_SYNCHRONOUS=NORMAL` to trade some durability for
 lower commit latency in WAL mode. A power loss or operating-system crash can then lose recent acknowledged writes.
 
-Read-only SQLite transactions have a two-second wall-clock budget beginning at the first
-physical reader checkout. SQLite checks it every 4,096 virtual-machine instructions. A query
+Read-only SQLite transactions have a two-second wall-clock budget. The transaction manager
+unwraps the reader at transaction begin, so the budget can include time before the first SQL
+statement. SQLite checks it every 4,096 virtual-machine instructions. A query
 that crosses the budget stops, and the HTTP API returns 503 with error type
 `sqlite_read_timeout` and `Retry-After: 2`. The deadline applies to SQLite computation.
 Connection-pool acquisition and SQLite lock waits have separate timeouts. Writer transactions,
@@ -1230,8 +1308,19 @@ the load endpoint finds it by file name.
 
 ### Trimmed rebuild of history
 
+On POSIX filesystems the new rebuilt database and its JSON report start with owner-only
+permissions. Choose unused paths for both files. Check the permissions of any earlier rebuild
+before using it for cutover. Keep the snapshot and working directory private.
+
 `rebuild-trimmed` applies the same trimming to a whole snapshot offline and writes a new, compact
-database. It never opens the configured database and never starts the server.
+database. Use a closed, verified copy. Without starting the server, the command checks the
+two standard user service locations. It looks for a configured database in the
+`spring.datasource.url` system property, then `SPRING_DATASOURCE_URL`, then `SBA_DATASOURCE_URL`,
+using the first nonblank value. SQLite `file:` URLs can contain spaces or use `//localhost`.
+If the command cannot parse the address or the URL names a remote host, it stops before opening
+the snapshot. It refuses the live files and a snapshot with a nonempty WAL. A snapshot can keep
+the name `sba-agentic.db`. A live file at an undeclared custom path cannot always be identified.
+The working copy is kept in a private directory and removed on success or error.
 
 ```bash
 # Dry run (the default): what would be trimmed, nothing written.
@@ -1252,8 +1341,12 @@ byte-identical, intent never trimmed, a complete full-text index, `integrity_che
 transcripts. The report prints as JSON and is saved next to the output as
 `<output>.report.json`; the exit code is 2 when any check fails.
 
-Swapping a rebuild in for the live database is a separate, guarded step that must only run with
-the owner's approval at the time:
+Automatic cutover supports only an unauthenticated macOS launchd recorder. It uses
+`launchctl` and verifies the result with an unauthenticated status check and event write.
+Keep authentication enabled on servers that require it. On those servers and on Linux,
+stop after the offline rebuild. Plan a separate migration that preserves intervening writes.
+
+Swapping a rebuild in for the live database requires the owner's approval at the time.
 
 1. Install the dirty-row log on the live database **before** taking the snapshot:
    `rebuild-trimmed --install-dirty-log --live=<db> --confirm-live-write`. Triggers then record

@@ -1,4 +1,4 @@
-# Dev/local use: build the jar first with `mvn -DskipTests package`, then
+# Dev/local use: build the jar first with `./mvnw -DskipTests package`, then
 # `docker build -t black-box . && docker run --rm -p 127.0.0.1:8766:8766 -v black-box-data:/data black-box`.
 FROM eclipse-temurin:21-jre
 

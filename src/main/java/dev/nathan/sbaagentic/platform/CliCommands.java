@@ -18,7 +18,7 @@ public final class CliCommands {
             new Command(
                     "doctor",
                     "doctor",
-                    "Show local storage, model and index health and recorder checks. For live request and growth windows, use scripts/blackbox doctor --url=<server>."),
+                    "Show local storage, model status and recorder health checks. For live request and growth windows, use scripts/blackbox doctor --url=<server>."),
             new Command("sessions", "sessions [--limit=25]", "List recent recorded sessions."),
             new Command("search", "search <query> [--limit=25] (or search --q=<query>)", "Search recorded events."),
             new Command(

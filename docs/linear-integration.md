@@ -15,7 +15,11 @@ information: keep them outside the repository.
 
 ## Preview and review
 
-Create a preview from Black Box:
+The CLI contacts a loopback recorder directly so an HTTP proxy cannot read the requested scope
+or returned records. Remote HTTPS requests retain your proxy settings. Keep
+`scripts/blackbox_loopback.py` in the checkout when running the CLI.
+
+To preview a project, run the following command.
 
 ```bash
 python3 scripts/linear/blackbox_linear.py preview \
@@ -101,8 +105,10 @@ source text into GraphQL queries.
 ## Publication state and failure recovery
 
 Use **one authoritative persistent state file and one publishing host**. The default is
-`$XDG_STATE_HOME/blackbox/linear.sqlite3`, or `~/.local/state/blackbox/linear.sqlite3`. An adjacent
-lock prevents concurrent publishers on that file. Place both on persistent storage for a cloud
+`$XDG_STATE_HOME/blackbox/linear.sqlite3`, or `~/.local/state/blackbox/linear.sqlite3` if the
+variable is unset, empty or relative. If an earlier run wrote `blackbox/linear.sqlite3` under your
+working directory, keep it private and specify its absolute path with `--state` to reuse it.
+An adjacent lock prevents concurrent publishers on that file. Place both on persistent storage for a cloud
 runner; retain the database during redeployments and move it with the publisher. This mapping is
 separate from Black Box's evidence database and contains no API credentials.
 

@@ -6,8 +6,9 @@ prototype workspace with one user and one agent token. It does not provide tenan
 per-agent permissions, invitations, or an OAuth authorization server.
 
 While authentication is off, the server answers only loopback names and the ones listed in
-[`SBA_ALLOWED_HOSTS`](operations.md#host-names). With authentication on, that setting has no effect:
-the browser session with its CSRF check, or the agent token, decides instead.
+[`SBA_ALLOWED_HOSTS`](operations.md#host-names). With authentication on, the setting is still
+parsed at startup. Invalid names prevent the server from starting. Request authorization
+then uses the browser session with CSRF checks or the agent token.
 
 ## Configuration
 
@@ -18,6 +19,11 @@ the browser session with its CSRF check, or the agent token, decides instead.
 | `SBA_AUTH_PASSWORD` | Independently generated browser password, at least 32 characters. |
 | `SBA_AUTH_API_TOKEN` | Separate independently generated agent credential, at least 32 characters. |
 | `SBA_AUTH_SECURE_COOKIES` | Default `true`. Keep enabled behind the managed HTTPS endpoint. Set `false` only in a trusted loopback HTTP fixture. |
+
+Generate the API token using the Bearer alphabet. Hexadecimal or unpadded base64url works
+for both the server and the durable capture hook. Use at least eight distinct characters.
+Startup checks length and diversity but does not check the HTTP alphabet. A value containing
+`!` or `@` can pass startup and still fail every Bearer request.
 
 Inject credentials from a secret manager or protected runtime environment. Generate both secrets
 independently with a cryptographically secure generator; length validation is not an entropy
@@ -88,7 +94,14 @@ The implementation follows [Spring Security form login](https://docs.spring.io/s
 [the documented SPA CSRF handler](https://docs.spring.io/spring-security/reference/6.5/servlet/exploits/csrf.html),
 and [opaque Bearer authentication](https://docs.spring.io/spring-security/reference/6.5/servlet/oauth2/resource-server/opaque-token.html).
 
-After packaging, `node frontend/tests/auth-browser-smoke.mjs` runs headless Chromium against its own
+Use the packaged UI on the recorder origin for login. The Vite development proxy handles
+`/api`, so it does not provide the full login and logout flow.
+
+The optional browser smoke check needs Node and Chromium as well as a packaged JAR.
+From the repository root, install the frontend dependencies with `npm --prefix frontend ci`.
+In `frontend/` run `npx playwright install chromium`, or
+`npx playwright install --with-deps chromium` on a Linux host that also needs system libraries.
+From the repository root, `node frontend/tests/auth-browser-smoke.mjs` runs headless Chromium against its own
 temporary database/server and uses the actual login, Recall replacement form, and logout pages. It
 rejects a browser write without CSRF, verifies the generated frontend sends CSRF on decision
 replacement, and confirms the original evidence and replacement relation remain readable. It never

@@ -244,9 +244,9 @@ remains responsible for its restart; deploying this cloud image does not update 
 ```bash
 mvn -q -DskipTests package
 python3 scripts/cloud/lightsail_build.py \
-  --jar target/sba-agentic-0.1.0.jar --source-revision REVIEWED_REVISION
+  --jar target/black-box-0.6.0.jar --source-revision REVIEWED_REVISION
 python3 scripts/cloud/lightsail_build.py \
-  --jar target/sba-agentic-0.1.0.jar --source-revision REVIEWED_REVISION --apply
+  --jar target/black-box-0.6.0.jar --source-revision REVIEWED_REVISION --apply
 ```
 
 `--apply` here only builds a local Docker image. Record the emitted image tag, exact image ID,

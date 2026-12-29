@@ -179,7 +179,10 @@ collector outages, disabled INFO logging, or retention can lose records. The cor
 that emission overhead; compare end-to-end HTTP latency before/after activation to assess it.
 No alert delivery is implied by collecting data or creating a saved view.
 
-Deploy through `scripts/deploy-local.sh`; never replace the executable JAR under a running JVM.
+For an existing compatible macOS launchd job, use `scripts/deploy-local.sh`. On Linux,
+stop the user unit, replace the JAR with a separately built and verified copy, start the unit
+and check `/api/status`. Keep the previous binary and a verified database backup for recovery.
+See [service setup](operations.md#linux-systemd).
 Verify the live status, representative recall, emitted completion, and the matching sanitized row
 in the existing collector UI after activation. Keep deployment-specific endpoints and view links in your own
 operator notes.

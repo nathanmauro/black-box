@@ -9,7 +9,7 @@ sending them to the [idempotent capture endpoint](idempotent-capture.md). Withou
 hook keeps its existing direct `/api/events` behavior. Installing or updating these files does not
 register hooks or turn durable capture on.
 
-The durable path requires Bash, jq, and Python 3.9 or later with its standard `sqlite3` and POSIX
+The durable path requires Bash at `/bin/bash`, jq, and Python 3.9 or later with its standard `sqlite3` and POSIX
 `fcntl` modules. It preserves the hook's field precedence, semantic roles, and subagent lineage.
 A foreground supervisor gives the complete invocation approximately three seconds, including stdin
 reading, normalization, queue acceptance, and HTTP delivery. It waits for its own child group and
@@ -49,6 +49,9 @@ same HTTPS origin, for example `https://blackbox.example.com`. Both settings are
 remote capture; changing the base URL alone does not authorize it. DNS names are ASCII, ports are
 optional (443 is normalized away), and credentials, paths, trailing slashes, queries and fragments
 are refused. An HTTPS URL must match the separately configured origin after normalization.
+
+Use the [Bearer token alphabet](authentication.md#configuration). An invalid token can
+produce `credential_unavailable` even when the server accepted the setting at startup.
 
 On macOS, store the server's machine bearer as a generic password in Keychain Access, service
 `blackbox-capture`, account equal to the normalized HTTPS origin. Do not put the secret in shell
@@ -177,12 +180,18 @@ time and preserves the stored event.
 
 ## Privacy and limits
 
+In direct mode (the default), the hook posts the normalized event to `SBA_AGENTIC_URL` before
+server redaction. This can include prompt text, tool arguments and results, working directories,
+session identifiers and additional hook fields. If you choose a remote recorder, that content
+leaves this computer and may pass through a configured proxy. Use HTTPS and a recorder you trust.
+
 Raw hook input stays in process memory and pipes through Bash/jq normalization. The durable path
 does not use raw-payload here-strings, which some Bash versions spill to temporary files. It removes
 `metadata.rawHook` and sanitizes recognized event content before opening queue storage. Sanitization
-covers supported provider-token patterns, bearer tokens, complete and unterminated private-key
-blocks, secret assignments, and explicit secret JSON keys recursively, including secret-bearing
-member names. Recognized suspicious identity or path fields are rejected instead of silently
+covers AWS, GitHub, GitLab, npm, Stripe secret and restricted keys, Google API keys, Slack app
+and other supported provider tokens, signed JWTs, Bearer tokens, Basic authorization credentials,
+complete and unterminated private-key blocks, secret assignments and explicit secret JSON keys
+recursively, including secret-bearing member names. Recognized suspicious identity or path fields are rejected instead of silently
 changing session identity or routing, except for the optional top-level transcript locator omitted
 as described above. An object or list nested under an identity name, like the `source` of an image
 block, is not an identity: it is kept and redacted like other content.

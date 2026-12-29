@@ -9,6 +9,14 @@ tool input, tool output and metadata values. Longer scalars receive the existing
 marker before redaction. Export redaction applies the same scan ceiling. Disabling ingestion
 redaction or supplying custom patterns retains its existing meaning.
 
+Command receipts have a separate limit. For `PostToolUse` or `PostToolUseFailure` from
+`Bash`, `Shell`, `exec_command`, `run_command`, `shell_command` or `run_terminal_command`,
+the recorder removes `metadata.rawHook` and stores `metadata.commandReceipt`. If the encoded
+result exceeds 2,048 UTF-8 bytes, only a tail of the displayed output remains in the event.
+A distinct status can use up to 256 bytes of that same budget. The receipt records the byte
+count, digest and truncation flag. [Full command retention](operations.md#optional-full-command-output-retention)
+is opt-in and cannot recover earlier omissions.
+
 A cut never splits a valid UTF-16 surrogate pair, such as an emoji. When a pair straddles the
 boundary, the retained prefix is one unit shorter and the whole character is omitted. Characters
 entirely within the budget remain intact; exact-limit strings gain no truncation marker. This

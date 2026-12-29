@@ -148,7 +148,13 @@ found), 4% had a missing file, 0.3% had an id absent from the file and 1% had no
 ## Rehearsal
 
 `scripts/maintenance/rehearse_trimmed_rebuild.py` builds three fresh databases from a rowid slice
-of a copy, each with the production indexes and a filled FTS5 table. Slice 600,001 to 640,000:
+of a copy, each with the production indexes and a filled FTS5 table. Use a new private output
+directory. The script refuses to overwrite `full.db`, `trim.db` or `dedup.db`. Choose a rowid
+range containing events and use Python with SQLite 3.43 or newer and FTS5. Put `zstd` on PATH
+when checking compressed transcripts. If a run stops after writing outputs, retry with a
+fresh directory.
+
+Results for the slice from 600,001 to 640,000 follow.
 
 | Variant             | Bytes per row | Notes                                                                            |
 | ------------------- | ------------: | -------------------------------------------------------------------------------- |

@@ -79,6 +79,10 @@ finding. `findings` holds the first `limit`, errors first, then newest first.
 | `picked_up_by` | handoff → session  | The earliest session in the same project that started after the handoff.    |
 | `woven_into`   | session → braid    | The session is one of the braid's inputs (`missing_session` nodes as well). |
 
+A project-filtered export includes braids owned by that project and unassigned braids with a
+matching session. It omits existing input sessions from other projects before ranking sessions or
+drawing edges. An unfiltered export can include all inputs.
+
 `ref` on each node is the stored id. Braid nodes carry `flags` (`orphan`, `missing_sessions`,
 `undersized`), which match the lint rules. Parameters: `format` (`json` by default, or `mermaid`,
 case-insensitive), `project` (optional) and `maxSessions` (default 50, 1 to 200). Sessions are

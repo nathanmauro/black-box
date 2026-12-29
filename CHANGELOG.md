@@ -15,7 +15,7 @@ All notable changes to this project will be documented in this file.
   keys, Slack app tokens, JSON web tokens, the credential after `Authorization: Basic`, and a private
   key cut off before its END line. Text already stored is not changed.
 - Reading a prompt with a very long run of spaces after a command tag no longer takes minutes.
-- With authentication off, the server answers only requests addressed to `localhost`, `127.0.0.1` or
+- With authentication off, the server answers only requests addressed to `localhost`, an address in `127.0.0.0/8` or
   `[::1]`, and only its own web pages; `/mcp` takes `application/json` only. If you reach it by another
   name (a reverse proxy, a LAN or VPN name, another container), list that name in the new
   `SBA_ALLOWED_HOSTS`; see [Host names](docs/operations.md#host-names). Agents, hooks and scripts that
@@ -60,8 +60,10 @@ All notable changes to this project will be documented in this file.
   authored handoff.
 - A JSON request whose value a request type refuses now returns that reason as a 400
   `invalid_argument` instead of "Malformed JSON request body."
-- The capture and recall hooks talk to a recorder on this machine directly, even when an HTTP proxy is
-  set. Before, prompts and paths could go to that proxy. `NO_PROXY=*` still switches every proxy off.
+- The capture and recall hooks, `blackbox status`, `blackbox doctor` and Linear previews talk directly
+  to a recorder on this machine. Before, an HTTP proxy could see prompts, paths and recalled text.
+  `NO_PROXY=*` still switches every proxy off.
+  Keep the new `recorder-curl.sh` beside both hooks when copying scripts.
 - `init` leaves a Claude Code or Codex settings file untouched when it can't merge it safely, replaces
   files in one step, and refuses a server URL with credentials in it. Hook commands it writes now name
   the recorder's address, so Codex may ask you to trust them again (`/hooks`).
@@ -495,7 +497,7 @@ All notable changes to this project will be documented in this file.
   entry, so Back is not trapped. An unclosed quote no longer keeps the URL changing or swallows
   the project scope, and a trailing bare `NOT` no longer negates that scope.
 - Optional macOS menu-bar quick recall helper (`macos/BlackBoxRecall`) with its build, install and
-  hermetic test scripts and an opt-in Trace with Jev action; see
+  hermetic test scripts. See
   [docs/macos-quick-recall.md](docs/macos-quick-recall.md).
 - Frontend lint and formatting: ESLint 10 (typescript-eslint, eslint-plugin-solid) and Prettier 3
   with `npm run lint`, `format`, `format:check`, and `check`; enforced in CI and `scripts/verify.sh`,

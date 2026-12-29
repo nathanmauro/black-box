@@ -28,6 +28,10 @@ the worker reads committed positions and writes frames. Repeated wakeups coalesc
 each send. Clients that need current session or broadcast state can read a canonical snapshot
 after reconnecting.
 
+The browser's broadcast lists, project rail and badge refetch on `broadcast.changed`.
+Reconnect and `replay.reset` alone do not refresh those views. After an interruption, reload
+the page to see changes missed while disconnected.
+
 The delivery worker waits up to two seconds for the servlet socket to become writable. If the
 socket stays full, the server ends that subscription. A client can also have up to 64 distinct
 pending signals. Overflow ends only that subscription. The client resumes from its last

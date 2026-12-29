@@ -17,7 +17,9 @@ restore rehearsal, and confirmation of the external files required by that deplo
 
 ## Plan before executing
 
-Python 3.9 or newer is required. Commands without `--execute` print one JSON plan and return without
+The recovery commands and hook audit require Python 3.9 or newer. Copy verification, hook
+projection and the delta rehearsal need Python 3.11+ for SQLite row limits.
+Recovery commands without `--execute` print one JSON plan and return without
 opening a database, invoking PostgreSQL tools, or creating an output file or directory. Plan output
 checks argument syntax; it does not prove source availability, credentials, disk space, or restore
 readiness.
@@ -221,7 +223,10 @@ table names and row counts. An optional failure hook receives a stable error mes
 ### One-time setup
 
 Create a private passphrase file on the host and keep a second copy somewhere you can reach after
-disk loss. The passphrase is the first line without its newline. A carriage return, a NUL, or more
+disk loss. Run `chmod 600 "$SBA_BACKUP_PASSPHRASE_FILE"` after setting that variable.
+The script rejects files with group or other permission bits. Use a private backup directory
+and check existing directory permissions separately. Newly created folders are owner-only on
+POSIX filesystems. The passphrase is the first line without its newline. A carriage return, a NUL, or more
 than 1023 bytes gives `passphrase_invalid`.
 
 Set the following variables in the environment or a private shell configuration file. The wrapper
@@ -245,6 +250,15 @@ Verify the configured paths before scheduling the command:
 ```bash
 SBA_BACKUP_DRY_RUN=1 scripts/storage/nightly-drive-backup.sh
 ```
+
+For the Linux systemd example set `SBA_BACKUP_SOURCE="$HOME/.local/share/black-box/black-box.db"`
+in the private configuration. The wrapper otherwise looks under `~/.local/share/sba-agentic/`.
+Verify the chosen file with a dry run before scheduling.
+
+The scheduled job needs Python 3 and an `openssl enc` that accepts `-pbkdf2 -iter` on its own
+`PATH`. For a separate OpenSSL installation, prepend its absolute bin directory in the plist.
+To retain output, set `StandardOutPath` and `StandardErrorPath` to private files in an existing
+directory and rotate them. Configure the failure hook for alerts.
 
 On macOS, copy the [example launch agent](../scripts/storage/blackbox-backup.plist.example) to
 `~/Library/LaunchAgents/local.blackbox.backup.plist`. Set its absolute executable path and desired
@@ -407,7 +421,7 @@ rehearsal of the final delta and cutover interval.
 
 ### Rehearse hook reconstruction from stored parts
 
-The bounded hook rehearsal writes a **private temporary candidate**, closes it, and verifies the
+The bounded hook rehearsal requires Python 3.11+. It writes a **private temporary candidate**, closes it, and verifies the
 persisted values against the closed original. Supply a scratch filesystem suitable for captured
 content via `TMPDIR`. The candidate file is private to the caller and the rehearsal removes it on
 normal completion. An existing closed candidate in the same scratch schema can be checked with
@@ -441,6 +455,8 @@ schema is a scratch proof. A production projection needs its own persisted adapt
 comparison, final delta, and cutover rehearsal.
 
 ### Rehearse the final delta
+
+Use Python 3.11+ with SQLite FTS5 support.
 
 ```bash
 python3 -B scripts/storage/rehearse_copy_delta.py

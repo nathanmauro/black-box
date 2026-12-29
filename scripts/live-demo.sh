@@ -3,8 +3,8 @@
 # live-demo.sh — a scripted live walkthrough of Black Box on a throwaway database.
 #
 #   Act 0  Boot a private recorder and seed synthetic history through MCP.
-#   Act 1  Agent A opens an MCP session and writes a decision with rejected alternatives.
-#   Act 2  Agent B opens a new MCP session and recalls a bounded packet before acting.
+#   Act 1  Agent A initializes an MCP client and writes a decision with rejected alternatives.
+#   Act 2  Agent B initializes another MCP client and recalls a bounded packet before acting.
 #   Act 2b Optional: a real Claude Code session makes the same recall and records a decision.
 #   Act 3  Show the MCP surface: tools, validation errors, and capture redaction.
 #   Act 4  Run the Spring Modulith and ArchUnit checks, then break a boundary on purpose.
@@ -360,7 +360,7 @@ act_boot() {
   start_recorder
   wait_for_recorder
   ok "Recorder is up at ${BASE_URL}, starting from 0 sessions and 0 events."
-  note "Local AI, the judge and the editor are off."
+  note "Local AI and the editor are off."
   if [[ "$SEMANTIC" -eq 1 ]]; then
     note "Embeddings are on, through ${EMBEDDING_MODEL} on local Ollama."
   else
@@ -379,7 +379,7 @@ act_write() {
   act "Act 1: agent A decides, and records what it rejected"
   mcp_open_session "scripted-agent-a"
   session="$MCP_SESSION"
-  ok "Agent A opened MCP session ${session:0:8}…"
+  ok "Agent A initialized its MCP client."
 
   arguments="$(jq -nc --arg repo "$LEDGER_REPO" '{
     source: "manual",
@@ -404,7 +404,7 @@ act_write() {
     '.eventType == "Decision"' "$response"
 
   mcp_close_session "$session"
-  ok "Agent A closed its MCP session. Nothing it knew survives except what it committed."
+  ok "Agent A finished its MCP calls. Agent B can recall the saved decision."
 }
 
 # --------------------------------------------------------------------------- #
@@ -471,7 +471,7 @@ act_recall() {
   act "Act 2: agent B recalls a bounded packet before acting"
   mcp_open_session "scripted-agent-b"
   session="$MCP_SESSION"
-  ok "Agent B opened a new MCP session ${session:0:8}…, with no shared context."
+  ok "Agent B initialized a separate MCP client with no shared context."
 
   step "tools/call recallContext (project scoped, limit 3, maxChars ${RECALL_BUDGET})"
   recall_arguments "$RECALL_BUDGET" | jq -c .

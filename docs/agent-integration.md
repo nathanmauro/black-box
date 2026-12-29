@@ -22,11 +22,13 @@ claude mcp list
 
 Restart the client if the tools do not appear. Existing client setups registered under the
 historical `sba-agentic` alias keep working. The source wrapper `./scripts/blackbox init` prints
-the registration commands for your endpoint and previews hook and skill files.
+the registration commands for your endpoint and previews hook and skill files. The wrapper uses
+its own checkout for hooks and the project skill even if you invoke it from another directory.
+You can override that path with `--repo-root=/path/to/black-box`.
 
 In a current source build, `java -jar <jar> init --dry-run` prints its JSON plan without opening
 a database or contacting a provider. The MCP registration commands in the report are for you to run.
-For the Claude and Codex hook targets, pass `--repo-root=/path/to/black-box` to locate the checkout's
+When invoking the JAR directly, pass `--repo-root=/path/to/black-box` to locate the checkout's
 `scripts/hooks/`. That checkout is also the destination for the project skill. A standalone JAR
 without these scripts reports `skipped_missing_hooks` and leaves the affected client configs alone.
 Use `--apply` to write available targets. If a client file has duplicate JSON keys, trailing
@@ -40,8 +42,8 @@ without credentials, query parameters or a fragment. Keep secrets out of URL pat
 When using a different local port, preview `init --url=http://127.0.0.1:8797` and repeat with
 `--apply`. Generated hook commands set `SBA_AGENTIC_URL` themselves. Running setup again updates
 the address in standard registrations from the same checkout. Check customized commands and
-registrations from older checkout paths yourself. Automatic hooks accept HTTP on `127.0.0.1`,
-`localhost` or `[::1]` with an explicit port. Use a numeric address for durable capture.
+registrations from older checkout paths yourself. Automatic hooks accept HTTP on `localhost`,
+a dotted decimal address in `127.0.0.0/8` or IPv6 loopback `[::1]` with an explicit port. Use a numeric address for durable capture.
 Other MCP URLs report `skipped_hook_url` and leave existing hooks in place. Check those hooks before
 switching servers, since they can still send events to the previous recorder.
 
@@ -221,6 +223,10 @@ are separate: stored text may already end in `[truncated]`; fetch the event for 
 Evidence is opt-in in Recall; default kinds remain Decisions/Handoffs. Browse classifies it as a
 memory event, revealed by the existing memory toggle or an exact source link. Stream's existing
 kind facet includes Evidence. There is no dedicated Evidence or project-lane view.
+
+The Ideas and Evidence lists match `project` against the repository, home lane and secondary
+`alsoIn` lanes, including aliases. Use `repo` to match just the repository. Continuation evidence
+uses the same project matching as the Evidence list.
 
 The ChatGPT gateway accepts text-only `kind=evidence` through its existing generic event capture,
 with transport provenance. It does not infer structured `sourceRef`, excerpt, or supports/refutes
@@ -687,6 +693,9 @@ Hybrid recall (`mode: "hybrid"`) does not use word matching. It returns exact-ph
 meaning matches above the relevance floor, so a question can return nothing with a model running
 and something without one.
 
+Legacy `scope` and the `project:` filter in Stream and Search treat `%` and `_` as literal
+characters in names. A scope made up of just those characters stays lexical.
+
 Recall's `scope` value can be a repo path, bare repo name, event id, or topic, and how it is read
 depends on its shape:
 
@@ -788,7 +797,12 @@ counts the service result before that clamp; see [Recall observability](recall-o
 
 The bundled capture hooks do not record sessions until registered. Capture and recall are
 independent choices. Registering a write hook does not enable SessionStart recall.
-The curl hooks ignore curl startup files and bypass proxies for localhost, 127.0.0.1 and ::1.
+Keep `recorder-curl.sh` beside both hook scripts. They ignore curl startup files and bypass
+proxies for `localhost`, the full IPv4 loopback range (`127.0.0.0/8`) and IPv6 loopback (`::1`).
+Other hosts use your normal proxy settings, including `NO_PROXY=*`. Symlinks to these hooks work.
+If a standalone copy has no helper, it still sends requests with the same proxy rules.
+The recall log marks that outcome with `missing-helper:`. Durable capture also needs
+`capture_outbox.py` beside the capture hook.
 The capture request can contain raw prompts and tool results before server-side redaction.
 
 - `scripts/hooks/sba-agent-hook.sh` normalizes supported Claude Code or Codex hook payloads and posts
@@ -823,6 +837,9 @@ The capture request can contain raw prompts and tool results before server-side 
   columns `ts`, `client`, `outcome`, `cwd`, `session_id`, `items`, and `chars`. The hook creates
   private logs. On upgrade, check the permissions of existing logs and use
   `chmod 600 ~/.blackbox/recall.log` for an existing default log.
+
+State mode requires `jq` 1.6 or later for `utf8bytelength`. Check `jq --version` in the
+hook environment if a state request produces no context.
 
 For an explicitly registered SessionStart hook, add `--mode state` to the command, or set
 `SBA_RECALL_MODE=state`, to request current keyed project state. The hook queries

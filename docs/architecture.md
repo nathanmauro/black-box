@@ -253,7 +253,9 @@ remain a continuity read model with their existing identity-curation controls.
 - **Summary.** Owns session finalization, local/external summary providers, and transcript exports.
 - **Ask.** Owns retrieval orchestration (lexical plus vector, fused by reciprocal rank through the
   memory module's public retrieval API) and grounded answer synthesis. Questions are embedded with
-  the memory embedding client, so query and stored vectors share one model and prefix.
+  the memory embedding client, so query and stored vectors share one model and prefix. Platform
+  connects Ask's prompt redactor to the recorder's built-in rules. Ask masks the question and
+  each citation field separately before sending the prompt to the chat model.
 - **Lineage.** Owns session links, subagent relationships, child counts, and session DAG projection.
 - **SolidJS web UI.** Reads the same REST surfaces for Activity, Recall, search, and supporting
   views, including the read-oriented Projects workspace and its explicit identity-curation controls.
@@ -328,8 +330,9 @@ the configured `SBA_SUMMARY_EXTERNAL_COMMAND` to `/bin/sh -c`; the default comma
 Codex CLI wrapper, and the bundled Claude wrapper is an optional alternative. Transcript text can
 therefore leave the machine for the selected vendor. Set `SBA_SUMMARY_BACKEND=local` to explicitly
 choose LM Studio or another OpenAI-compatible server at `SBA_LOCAL_AI_BASE_URL`. That URL defaults to
-loopback but is not confined to it: a remote URL receives the transcript text. Local failures, or
-`SBA_LOCAL_AI_ENABLED=false`, degrade to compacted transcript output. Neither summary path launches workers or participates in structured recall.
+loopback but is not confined to it: a remote URL receives the transcript text. Local failures and
+`SBA_LOCAL_AI_ENABLED=false` leave existing summaries intact. A qualifying handoff can still
+supply a summary. Neither summary path participates in structured recall.
 
 ## Product boundaries
 

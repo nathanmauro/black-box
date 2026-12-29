@@ -40,7 +40,9 @@ images are relative to the day they were generated.
 ## Regenerate
 
 Use a clean checkout with Java 21, Maven, Node, the frontend dependencies and Playwright
-Chromium installed. The GIF also needs `asciinema` and `agg`. Use a checkout whose JAR is
+Chromium installed. The GIF also needs `asciinema` 3.x and `agg`. Version 2 lacks the
+recording flags used here. Set `LANG` and `LC_ALL` to an installed UTF-8 locale, for example
+`C.UTF-8` on a Linux system that lists it in `locale -a`. Use a checkout whose JAR is
 not serving a running instance.
 
 The artwork renderer reads the cover, local font and [vector mark](../frontend/public/favicon.svg)

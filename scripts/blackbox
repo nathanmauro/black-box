@@ -85,7 +85,7 @@ High-level commands:
 CLI commands (run directly against the local database without starting the HTTP server):
   export-adr [--project=...] [--apply]
                                      Preview or export project Decisions to Markdown ADRs (docs/adr/)
-  doctor                             Show storage, model, index and local recorder health
+  doctor                             Show storage, model status and recorder health
   sessions [--limit=25]              List recent recorded sessions
   search <query> [--limit=25]        Search recorded events
   ingest [--text=<note>] [...]       Capture a manual event
