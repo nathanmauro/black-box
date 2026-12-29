@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.nathan.sbaagentic.TemporarySqliteDatabase;
+import dev.nathan.sbaagentic.memory.MemoryRetrievalOperations;
 import dev.nathan.sbaagentic.memory.MemoryRetrievalUnavailable;
 import dev.nathan.sbaagentic.memory.internal.application.port.EventRelevanceReader.EventMatch;
 import dev.nathan.sbaagentic.recording.EventIngestRequest;
@@ -43,6 +44,22 @@ class EventRelevanceSqlReaderTest {
 
     @Autowired
     EventTextIndex textIndex;
+
+    @Autowired
+    MemoryRetrievalOperations retrieval;
+
+    @Test
+    void historicalCredentialAcrossFourThousandIsMaskedBeforeTheSqlWindowEnds() {
+        String term = uniqueTerm();
+        String id = capture("Observation", term);
+        String text = "a".repeat(3900) + " " + term + " " + "x".repeat(64) + " ghp_" + "A7b".repeat(14);
+        jdbcTemplate.update("UPDATE agent_events SET text = ? WHERE id = ?", text, id);
+
+        var hit = retrieval.lexical(term, 1).getFirst();
+        assertThat(hit.id()).isEqualTo(id);
+        assertThat(hit.snippet()).contains(term, "[REDACTED]").doesNotContain("A7b");
+        assertThat(hit.text()).doesNotContain("A7b");
+    }
 
     @Test
     void askSkipsReplacedDecisionsInLexicalAndVectorResults() {

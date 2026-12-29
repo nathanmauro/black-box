@@ -17,6 +17,17 @@ public interface EventRelevanceReader {
     /** Events by ID in the order given; unknown IDs are skipped. */
     List<EventMatch> events(List<String> eventIds);
 
+    /** Keep the original citation and LIKE scoring window. Only clip the citation after masking. */
+    static String window(String text) {
+        if (text == null || text.length() <= 4_000) {
+            return text;
+        }
+
+        int keep = Math.min(4_000, text.codePointCount(0, text.length()));
+
+        return text.substring(0, text.offsetByCodePoints(0, keep));
+    }
+
     /**
      * One event as retrieval cites it. {@code text} is clipped; {@code score} is larger-is-better
      * and only comparable within one ranking.

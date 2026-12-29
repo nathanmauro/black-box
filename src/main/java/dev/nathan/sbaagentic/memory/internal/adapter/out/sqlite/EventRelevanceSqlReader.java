@@ -39,8 +39,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Repository
 public class EventRelevanceSqlReader implements EventRelevanceReader {
 
-    /** Characters of event text a citation carries; snippets are cut from this window. */
-    static final int TEXT_CHARS = 4_000;
+    // Give the redactor its full scan budget and one character to signal truncation.
+    // A credential can straddle the end of the 4,000-character citation window.
+    private static final int SCAN_CHARS = 50_001;
 
     /** bm25 column weights for {@code event_fts(text, tool_name, extra)}: prose outranks tool JSON. */
     private static final String BM25 = "bm25(event_fts, 4.0, 2.0, 1.0)";
@@ -61,7 +62,7 @@ public class EventRelevanceSqlReader implements EventRelevanceReader {
     private static final String COLUMNS = """
         e.id, e.session_id, e.client_session_id, e.source, e.event_type, e.observed_at,
         substr(e.text, 1, %d) AS text, e.tool_name, s.title AS session_title, s.cwd AS session_cwd
-        """.formatted(TEXT_CHARS);
+        """.formatted(SCAN_CHARS);
 
     private final JdbcTemplate jdbcTemplate;
     private final boolean postgres;
@@ -265,7 +266,7 @@ public class EventRelevanceSqlReader implements EventRelevanceReader {
 
     /** Distinct terms in the cited text or tool name; a metadata-only match still counts a little. */
     private static double termsPresent(EventMatch match, List<String> terms) {
-        String haystack = ((match.text() == null ? "" : match.text()) + " "
+        String haystack = ((match.text() == null ? "" : EventRelevanceReader.window(match.text())) + " "
                         + (match.toolName() == null ? "" : match.toolName()))
                 .toLowerCase(Locale.ROOT);
         long present = terms.stream().filter(haystack::contains).count();

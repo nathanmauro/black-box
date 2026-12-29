@@ -221,7 +221,7 @@ public class LocalMemoryRetrieval implements MemoryRetrievalOperations {
 
     private MemoryHit hit(EventMatch match, List<String> terms) {
         // A historical credential can straddle either end of a citation window.
-        String snippet = snippet(redactor.redactForSummary(match.text()), terms);
+        String masked = EventRelevanceReader.window(redactor.redactForSummary(match.text()));
 
         return new MemoryHit(
                 match.id(),
@@ -232,8 +232,8 @@ public class LocalMemoryRetrieval implements MemoryRetrievalOperations {
                 nullToEmpty(match.sessionId()),
                 nullToEmpty(match.clientSessionId()),
                 nullToEmpty(match.observedAt()),
-                nullToEmpty(match.text()),
-                snippet);
+                nullToEmpty(masked),
+                snippet(masked, terms));
     }
 
     private static String title(EventMatch match) {

@@ -968,8 +968,9 @@ change even without writes. Expect a full response in that case.
 
 When preparing the prompt for the chat model at `SBA_LOCAL_AI_BASE_URL`, Ask masks recognized
 credentials in the question and each citation field separately. It masks stored event text
-before extracting citation snippets, including for events recorded before a credential pattern
-was added. This masking is best effort.
+before taking the first 4,000 characters for citation snippets, including for events recorded
+before a credential pattern was added. The scan budget is 50,000 characters per source.
+This masking is best effort.
 Vector search sends the question without redaction to the embedding provider at
 `SBA_MEMORY_EMBEDDING_URL`, with the configured query prefix. A remote provider receives
 that text. Use the offline profile to avoid model calls, with conflicting environment settings unset.
