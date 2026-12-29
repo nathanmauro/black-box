@@ -564,8 +564,8 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
     }
 
     private String redactStoredText(String text) {
-
-        return redactOwnAndDefaults(text, BUILT_IN_RULES);
+        // Empty leaves already cost one budget unit. Only the enclosing structure can mask them.
+        return text.isEmpty() ? text : redactOwnAndDefaults(text, BUILT_IN_RULES);
     }
 
     /** A stored JSON value as Jackson reads one, and whether it was cut at its budget. */

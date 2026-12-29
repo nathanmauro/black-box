@@ -2,6 +2,8 @@ package dev.nathan.sbaagentic.recording.internal.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.nathan.sbaagentic.recording.IngestionProperties;
@@ -108,6 +110,26 @@ class ConfiguredSecretMaskingTest {
     void shapesTheDisplayRulesDoNotKnowKeepEverythingAroundTheValue(String shape, String display) {
         // The masker alone changes only the value, so the evidence around it is kept exactly.
         assertThat(masker.mask(display)).isEqualTo(display.replace(SECRET, MARK));
+    }
+
+    @Test
+    void summaryCountsEmptyStringsWithoutScanningThemAndStillMasksAdjacentSecrets() throws Exception {
+        var observed = spy(masker);
+        var service = new RedactionService(new IngestionProperties(), observed);
+        String values = JSON.writeValueAsString(List.of("", "", "beyond the budget"));
+
+        // An array and two empty leaves spend the entire budget without a single text scan.
+        assertThat(service.redactJsonForSummary(values, 3)).isEqualTo("[\"\",\"\",\"…[truncated]\"]");
+        verifyNoInteractions(observed);
+
+        var lines = List.of("-----BEGIN PRIVATE KEY-----", "", "F4KE7body", "-----END PRIVATE KEY-----", "keep");
+        String stored = JSON.writeValueAsString(Map.of("", "", "token", "", "lines", lines, "note", SECRET));
+        var sent = JSON.readTree(service.redactJsonForSummary(stored));
+
+        assertThat(sent.get("").textValue()).isEmpty();
+        assertThat(sent.get("token").textValue()).isEqualTo(MARK);
+        assertThat(sent.get("note").textValue()).isEqualTo(MARK);
+        assertThat(sent.get("lines")).isEqualTo(JSON.valueToTree(List.of(MARK, MARK, MARK, MARK, "keep")));
     }
 
     @Test
