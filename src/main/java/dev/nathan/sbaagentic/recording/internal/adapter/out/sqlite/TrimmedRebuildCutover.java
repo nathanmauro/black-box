@@ -136,6 +136,9 @@ public final class TrimmedRebuildCutover {
             checkpointEmpty(live);
             checkpointEmpty(rebuilt);
             merge(live, rebuilt, snapshotMaxRowid);
+            if (service.holdsFile(live)) {
+                throw new IllegalStateException("A process holds " + live + " after merging. Refusing to swap.");
+            }
             deleteSidecars(live);
             deleteSidecars(rebuilt);
 
@@ -263,6 +266,7 @@ public final class TrimmedRebuildCutover {
             SqliteFiles.execute(target, "PRAGMA foreign_keys = OFF");
             SqliteFiles.execute(target, "ATTACH DATABASE '" + live.toString().replace("'", "''") + "' AS live");
             SqliteFiles.execute(target, "BEGIN IMMEDIATE");
+            long liveVersion = SqliteFiles.longValue(target, "PRAGMA live.data_version");
             try {
                 List<String> eventColumns = sameColumns(target, "agent_events");
                 String columns = String.join(", ", eventColumns);
@@ -299,8 +303,6 @@ public final class TrimmedRebuildCutover {
                 SqliteFiles.execute(target, "ROLLBACK");
                 throw failure;
             }
-            SqliteFiles.execute(target, "DETACH DATABASE live");
-
             List<String> integrity = SqliteFiles.strings(target, "PRAGMA integrity_check");
             long foreignKeys =
                     SqliteFiles.strings(target, "PRAGMA foreign_key_check").size();
@@ -312,6 +314,10 @@ public final class TrimmedRebuildCutover {
             if (!integrity.equals(List.of("ok")) || foreignKeys != 0 || events != indexed) {
                 throw new IllegalStateException("The merged database failed its checks; the live file is untouched");
             }
+            if (SqliteFiles.longValue(target, "PRAGMA live.data_version") != liveVersion) {
+                throw new IllegalStateException("Live database changed during verification. Refusing to swap.");
+            }
+            SqliteFiles.execute(target, "DETACH DATABASE live");
             SqliteFiles.execute(target, "PRAGMA wal_checkpoint(TRUNCATE)");
         }
     }

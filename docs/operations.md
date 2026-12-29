@@ -1362,7 +1362,8 @@ Swapping a rebuild in for the live database requires the owner's approval at the
    had the dirty-row log. It boots the launchd job out, waits until `lsof` shows no holder,
    checkpoints both databases to an empty WAL, copies events newer than the snapshot, replays the
    logged updates and deletes, re-copies every other table listed in `sqlite_master` (including
-   `sqlite_sequence`), adds indexes and triggers a newer service created, checks integrity,
+   `sqlite_sequence`), and adds indexes and triggers a newer service created. It checks that the
+   event IDs and rowids match the live database, checks integrity, checks again for open files,
    prints the backup path, creates a hard link at `<db>.pre-trim-<timestamp>` and atomically
    replaces the live file. It then bootstraps the job and verifies `/api/status` and one capture.
 

@@ -367,7 +367,7 @@ class TrimmedRebuildTest {
         Map<String, Object> swapped = TrimmedRebuildCutover.run(cutover, service, quiet());
 
         assertThat(swapped.get("ok")).isEqualTo(true);
-        assertThat(service.calls).containsExactly("stop", "holds", "start", "verify");
+        assertThat(service.calls).containsExactly("stop", "holds", "holds", "start", "verify");
         assertThat(Path.of((String) swapped.get("previousDatabase"))).exists();
         assertThat(rebuilt).doesNotExist();
         try (Connection connection = SqliteFiles.openWritable(live)) {
@@ -453,6 +453,25 @@ class TrimmedRebuildTest {
             assertThat(SqliteFiles.strings(db, "SELECT id FROM agent_events ORDER BY rowid"))
                     .containsExactly("e1", "e2", "e3", "e4");
         }
+    }
+
+    @Test
+    void aNewFileHolderAfterTheMergeStopsTheSwap() throws Exception {
+        var cutover = preparedCutover();
+        var service = new FakeService() {
+            @Override
+            public boolean holdsFile(Path database) {
+                boolean late = calls.contains("holds");
+                super.holdsFile(database);
+
+                return late;
+            }
+        };
+        assertThatThrownBy(() -> TrimmedRebuildCutover.run(cutover, service, quiet()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("holds");
+        assertThat(service.calls).endsWith("start");
+        assertThat(cutover.rebuilt()).isRegularFile();
     }
 
     private TrimmedRebuildCutover.Options preparedCutover() throws Exception {
@@ -595,7 +614,7 @@ class TrimmedRebuildTest {
         return new PrintStream(new ByteArrayOutputStream());
     }
 
-    private static final class FakeService implements TrimmedRebuildCutover.ServiceControl {
+    private static class FakeService implements TrimmedRebuildCutover.ServiceControl {
         final List<String> calls = new ArrayList<>();
         Path database;
 
