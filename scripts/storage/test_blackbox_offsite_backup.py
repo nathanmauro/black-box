@@ -780,6 +780,7 @@ class NightlyScriptTest(unittest.TestCase):
             capture_output=True,
             text=True,
             env=dict(self.env, **env),
+            umask=0o022,
             timeout=120,
         )
 
@@ -796,6 +797,8 @@ class NightlyScriptTest(unittest.TestCase):
         self.assertEqual(len(list(self.remote.glob("blackbox-nightly-*.enc"))), 1)
         self.assertEqual(len(list(self.remote.glob("additional-nightly-*.enc"))), 1)
         self.assertEqual(len(list(self.remote.glob("*.manifest.json"))), 2)
+        for directory in (self.remote, self.root / "local"):
+            self.assertEqual(directory.stat().st_mode & 0o077, 0, directory)
         for archive in self.remote.glob("*.enc"):
             self.assertNotIn(MARKER.encode(), archive.read_bytes())
 

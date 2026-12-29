@@ -59,6 +59,7 @@ fi
 
 [ -d "$DRIVE_ROOT" ] || fail "drive_not_mounted"
 # Under set -e a bare mkdir failure would exit before fail, without an alert.
+umask 077
 mkdir -p "$LOCAL_DIR" "$REMOTE_DIR" || fail "backup_dir_unavailable"
 
 log "backup start"
