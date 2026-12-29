@@ -79,6 +79,21 @@ class RedactionServiceTest {
     }
 
     @Test
+    void masksCredentialValuesInSharedExamples() throws Exception {
+        var fixture = java.nio.file.Path.of("scripts/hooks/fixtures/capture-redaction-v1.json");
+        var mapper = new ObjectMapper();
+        var examples = mapper.readTree(fixture.toFile()).required("alwaysMasked").required("values");
+        var service = redactionService();
+        var checks = new SoftAssertions();
+        String marker = "sample9qA3";
+        for (var example : examples) {
+            String input = String.join("", mapper.treeToValue(example, String[].class)).replace("%s", marker);
+            checks.assertThat(service.redact(input)).as(input).contains("[REDACTED]").doesNotContain(marker);
+        }
+        checks.assertAll();
+    }
+
+    @Test
     void alwaysMasksAuthorizationValues() throws Exception {
         var fixture = java.nio.file.Path.of("scripts/hooks/fixtures/capture-redaction-v1.json");
         var patterns = new ObjectMapper().readTree(fixture.toFile()).required("alwaysMasked");
@@ -87,7 +102,7 @@ class RedactionServiceTest {
         for (int i = 0; i < 256; i++) {
             String marker = "sample" + (char) ('a' + i / 16) + (char) ('a' + i % 16);
             for (String header : List.of("Authorization: ", "Proxy-Authorization:\t")) {
-                for (var pattern : patterns) {
+                for (var pattern : patterns.required("authorization")) {
                     String input = header + pattern.asText().formatted(marker);
                     assertThat(service.redact(input)).as(input).contains("[REDACTED]").doesNotContain(marker);
                 }

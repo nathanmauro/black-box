@@ -48,13 +48,16 @@ ASSIGNMENT = re.compile(
 )
 FLAG = re.compile(r"(?<![A-Za-z0-9_-])(--[A-Za-z0-9_.-]{1,128})[ \t]+(?![ \t=:])")
 AUTH_SCHEME = re.compile(r"(basic|bearer)[ \t]+", re.I)
+FOLDED_SCHEME = re.compile(
+    r"(bearer|basic(?=[ \t]|\r?\n[ \t]))[ \t]*[\r\n]\s*(?=[a-z0-9._~+/=-])", re.I
+)
 BETWEEN = re.compile(r"""(?:[\s,;&"'}\]]|\\[nrt"'])*\\?""")
 HEADER_SCHEME = re.compile(r"(?:\\t)*([A-Za-z0-9!#$%&'*+.^_`|~-]+)(?:[ \t]|\\t)+")
 QUOTES = re.compile(r"""\\+["']?|["'\r\n]""")
 AUTH_PARAM = re.compile(r"""[A-Za-z0-9_.-]+[ \t]*=>?[ \t]*(?![=>\s,}\]])""")
 AUTH_VALUE = re.compile(r"""(?:\[REDACTED\]|[^\s,;}\]"'])+""")
 AUTH_COMMA = re.compile(r"""[ \t]*,[ \t]*""")
-BEARER = re.compile(r"\bbearer[ \t]+([A-Za-z0-9._~+/=-]+)", re.I)
+BEARER = re.compile(r"\bbearer\s+([A-Za-z0-9._~+/=-]+)", re.I)
 # Keep provider examples shared with RedactionServiceTest in capture-redaction-v1.json.
 GENERATED = r"(?=[a-z_-]{0,64}[A-Z0-9])"
 TOKEN_CHAR = re.compile(r"[A-Za-z0-9_./+=-]")
@@ -162,6 +165,8 @@ def scheme_value(text, header, known, outer):
     pair = ASSIGNMENT.match(text, start)
     if pair and not header_secret(pair.group(2)):
         pair = None
+    if pair and header.re is FOLDED_SCHEME:
+        return header.end(1), REDACTED
     while True:
         param = pair or AUTH_PARAM.match(text, start)
         at = param.end() if param else start
@@ -246,7 +251,9 @@ def redact_text(value):
             start, end = match.span(1)
             if match.start() < cursor <= start:
                 pair = ASSIGNMENT.match(text, start)
-                if pair and complete_label(pair.group(2)):
+                if pair and (
+                    complete_label(pair.group(2)) or FOLDED_SCHEME.match(text, match.start())
+                ):
                     continue
             replacement = REDACTED
         elif match.re is FLAG and not inside:
@@ -286,8 +293,9 @@ def redact_text(value):
                     end = bare_value_end(text, end, True)
             else:
                 auth = key_kind(name) in ("authorization", "proxyauthorization")
-                known = AUTH_SCHEME.match(text, start)
-                header = HEADER_SCHEME.match(text, start) if auth or known else None
+                folded = FOLDED_SCHEME.match(text, start)
+                known = folded or AUTH_SCHEME.match(text, start)
+                header = folded or (HEADER_SCHEME.match(text, start) if auth or known else None)
                 if header:
                     key_start = match.start(2) if match.re is ASSIGNMENT else match.start()
                     outer = text[key_start - 1] if key_start else ""

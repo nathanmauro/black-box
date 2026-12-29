@@ -1,15 +1,29 @@
 {
   "provenance": "Synthetic golden cases from src/test/java/dev/nathan/sbaagentic/event/RedactionServiceTest.java and EventIngestServiceTest.java; additional local-outbox cases are explicitly marked.",
-  "alwaysMasked": [
-    "%sed for access",
-    "%sable to read",
-    "%s scheme=bearer for staging",
-    "%s \"Authentication\" in docs/authentication.md",
-    "raw;%s",
-    "%s;tail",
-    "Basic %s",
-    "Bearer %s"
-  ],
+  "alwaysMasked": {
+    "authorization": [
+      "%sed for access",
+      "%sable to read",
+      "%s scheme=bearer for staging",
+      "%s \"Authentication\" in docs/authentication.md",
+      "raw;%s",
+      "%s;tail",
+      "Basic %s",
+      "Bearer %s"
+    ],
+    "values": [
+      ["Authorization: Basic", "\n  ", "%s", "dXNlcjpwYXNz"],
+      ["Authorization: Bearer", "\n  ", "%s", "dXNlcjpwYXNz9"],
+      ["use bearer", "\n", "%s", "abcDEF123456"],
+      ["Authorization: Basic ", "\n", "%s", "=="],
+      ["authorization: basic ", "\r\n  ", "%s"],
+      ["Authorization: Bearer", "\r\n", "%s", "=="],
+      ["Authorization: Bearer ", "\n", "client_secret: ", "%s"],
+      ["Authorization: Basic ", "\n", "password: ", "%s"],
+      ["Authorization: Bearer", "\n", "X-Api-Key: ", "%s"],
+      ["password: Bearer\t", "\n", "%s"]
+    ]
+  },
   "javaCases": [
     {
       "input": ["Authorization: Basic abc==\\n", "X-Api-Key: ", "Mark", "9Ab1"],

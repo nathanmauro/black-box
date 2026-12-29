@@ -76,6 +76,8 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             + "}+(?:\"|u00(?:22|27))|[\"']|)(" + NAME + ")\\1(\\s*+(?:=>|=\\\\{1," + MAX_ESCAPE_RUN
             + "}+u003e|\\\\{1," + MAX_ESCAPE_RUN + "}+u003d|[=:]|\\\\{0," + MAX_ESCAPE_RUN + "}+\"\\s*+:)\\s*+)");
     private static final Pattern BETWEEN = Pattern.compile("(?:[\\s,;&\"'}\\]]|\\\\[nrt\"'])*+\\\\?");
+    private static final Pattern FOLDED_SCHEME = Pattern.compile(
+            "(?i)(bearer|basic(?=[ \\t]|\\r?\\n[ \\t]))[ \\t]*[\\r\\n]\\s*+(?=[a-z0-9._~+/=-])");
     private static final Pattern HEADER_SCHEME =
             Pattern.compile("(?:\\\\t)*+([A-Za-z0-9!#$%&'*+.^_`|~-]++)(?:[ \\t]|\\\\t)++");
     private static final Pattern AUTH_QUOTED = Pattern.compile(
@@ -968,7 +970,7 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
                 RedactionService::redactAssignments,
                 RedactionService::redactWriteCommands,
                 new RegexRule(
-                        Pattern.compile("(?i)bearer[ \\t]+[A-Za-z0-9._~+/=-]{16,}"),
+                        Pattern.compile("(?i)bearer\\s+[A-Za-z0-9._~+/=-]{16,}"),
                         matcher -> "Bearer " + REDACTED,
                         text -> containsIgnoreCase(text, "bearer")),
                 literal("\\bgh[pousr]_[A-Za-z0-9]{36,}\\b", "ghp_", "gho_", "ghu_", "ghs_", "ghr_"),
@@ -1716,7 +1718,12 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
 
             return new AssignmentValue(continues ? continuationEnd(text, end, level) : end, REDACTED);
         }
-        Matcher scheme = HEADER_SCHEME.matcher(text).region(start, text.length());
+        Matcher scheme = FOLDED_SCHEME.matcher(text).region(start, text.length());
+        if (scheme.lookingAt()) {
+
+            return schemeValue(text, scheme, true, headerStart);
+        }
+        scheme.usePattern(HEADER_SCHEME);
         if (scheme.lookingAt()) {
             String word = scheme.group(1);
             boolean known = scheme.start(1) == start && text.charAt(scheme.end(1)) != '\\'
@@ -1734,6 +1741,10 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
         Matcher next = ASSIGNMENT.matcher(text).region(start, text.length());
         String label = next.lookingAt() ? next.group(2) : "";
         boolean pair = STRONG_SECRET_NAME.matcher(label).find() || weakSecretName(label);
+        if (pair && scheme.pattern() == FOLDED_SCHEME) {
+
+            return new AssignmentValue(scheme.end(1), REDACTED);
+        }
         char outer = headerStart > 0 ? text.charAt(headerStart - 1) : 0;
         Matcher quoted = AUTH_QUOTED.matcher(text);
         Matcher param = AUTH_PARAM.matcher(text);

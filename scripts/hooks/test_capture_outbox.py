@@ -713,12 +713,22 @@ class OutboxTest(unittest.TestCase):
                         text = first + gap + "client_secret" + separator + quote + value + quote
                         self.assertNotIn(value, outbox.redact_text(text), text)
 
+    def test_masks_credential_values_in_shared_examples(self):
+        fixtures = json.loads((HERE / "fixtures" / "capture-redaction-v1.json").read_text())
+        marker = "sample9qA3"
+        for parts in fixtures["alwaysMasked"]["values"]:
+            text = "".join(parts).replace("%s", marker)
+            with self.subTest(text=text):
+                result = outbox.redact_text(text)
+                self.assertIn("[REDACTED]", result)
+                self.assertNotIn(marker, result)
+
     def test_always_masks_authorization_values(self):
         fixtures = json.loads((HERE / "fixtures" / "capture-redaction-v1.json").read_text())
         for i in range(256):
             marker = "sample" + chr(ord("a") + i // 16) + chr(ord("a") + i % 16)
             for header in ("Authorization: ", "Proxy-Authorization:\t"):
-                for pattern in fixtures["alwaysMasked"]:
+                for pattern in fixtures["alwaysMasked"]["authorization"]:
                     text = header + pattern % marker
                     result = outbox.redact_text(text)
                     self.assertIn("[REDACTED]", result, text)
