@@ -1402,6 +1402,12 @@ retry with the same `--rebuilt` and build ID. The merge rebuilds the tail from t
 snapshot boundary each time. Once replacement succeeds, `--rebuilt` has become the live
 file. Resolve a startup or health check failure there without rerunning the swap.
 
+The lock connection uses a private hard link named `.cutover-lock-<uuid>` so it cannot
+remove a new writer’s WAL when it closes. A kill can leave that link and its empty
+sidecars in the database directory. With clients stopped, confirm it points to the live
+or kept original before unlinking it. Never open the link as a separate database.
+Preserve any nonempty sidecar for recovery.
+
 After an interruption, check the live and printed backup paths **before** starting the job.
 If they still refer to the same file, writes through either name change both. Keep the job off
 and remove the extra link only after confirming both names identify the same original. A job

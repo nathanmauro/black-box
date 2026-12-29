@@ -534,7 +534,9 @@ class TrimmedRebuildTest {
         var opts = preparedCutover();
         var blocked = new ArrayList<String>();
         try (var files = mockStatic(Files.class, call -> {
-            if (call.getMethod().getName().equals(operation) && live.equals(call.getArgument(1))) {
+            if (call.getMethod().getName().equals(operation)
+                    && live.equals(call.getArgument(1))
+                    && !call.getArgument(0).toString().contains(".cutover-lock-")) {
                 try (Connection writer = SqliteFiles.openWritable(live)) {
                     SqliteFiles.execute(writer, "PRAGMA busy_timeout = 0");
                     insert(writer, "late", "Decision", "in the gap", null, null, "{}", NOW.toString());
@@ -659,6 +661,79 @@ class TrimmedRebuildTest {
                 .hasMessageContaining("Refusing to swap");
         assertThat(service.calls).endsWith("start").doesNotContain("verify");
         assertThat(opts.rebuilt()).isRegularFile();
+    }
+
+    @Test
+    void closingTheOldLockPreservesTheNewWritersWalForAnotherProcess() throws Exception {
+        var opts = preparedCutover();
+        var writer = new AtomicReference<Process>();
+        var lock = new AtomicReference<Path>();
+        try (var sql = mockStatic(SqliteFiles.class, call -> {
+            if (call.getMethod().getName().equals("execute") && "BEGIN EXCLUSIVE".equals(call.getArgument(1))) {
+                Connection db = call.getArgument(0);
+                Path path = Path.of(db.getMetaData().getURL().substring("jdbc:sqlite:".length()));
+                assertThat(path).isNotEqualTo(live);
+                assertThat(Files.isSameFile(path, live)).isTrue();
+                lock.set(path);
+            }
+
+            return call.callRealMethod();
+        }); var files = mockStatic(Files.class, call -> {
+            Object result = call.callRealMethod();
+            if (call.getMethod().getName().equals("move") && opts.rebuilt().equals(call.getArgument(0))) {
+                Process client = walClient("write");
+                writer.set(client);
+                assertThat(client.inputReader().readLine()).isEqualTo("committed");
+                assertThat(Files.size(Path.of(live + "-wal"))).isPositive();
+            }
+
+            return result;
+        })) {
+            TrimmedRebuildCutover.run(opts, new FakeService(), quiet());
+            assertThat(lock.get()).doesNotExist();
+            assertThat(Path.of(lock.get() + "-wal")).doesNotExist();
+            Process reader = walClient("read");
+            assertThat(reader.waitFor(20, TimeUnit.SECONDS)).isTrue();
+            assertThat(reader.exitValue()).isZero();
+            assertThat(writer.get().isAlive()).isTrue();
+            assertThat(Path.of(live + "-wal")).isNotEmptyFile();
+            assertThat(Path.of(live + "-shm")).isRegularFile();
+        } finally {
+            if (writer.get() != null) {
+                writer.get().getOutputStream().close();
+                assertThat(writer.get().waitFor(20, TimeUnit.SECONDS)).isTrue();
+            }
+        }
+    }
+
+    private Process walClient(String action) throws IOException {
+        return new ProcessBuilder(
+                        Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                        "-XX:ActiveProcessorCount=1",
+                        "-cp",
+                        System.getProperty("java.class.path"),
+                        WalClient.class.getName(),
+                        live.toString(),
+                        action)
+                .redirectError(ProcessBuilder.Redirect.INHERIT)
+                .start();
+    }
+
+    public static class WalClient {
+        public static void main(String[] args) throws Exception {
+            try (Connection db = SqliteFiles.openWritable(Path.of(args[0]))) {
+                if (args[1].equals("write")) {
+                    assertThat(SqliteFiles.stringValue(db, "PRAGMA journal_mode")).isEqualTo("wal");
+                    SqliteFiles.execute(db, "PRAGMA wal_autocheckpoint = 0");
+                    insert(db, "post", "Decision", "after swap", null, null, "{}", NOW.toString());
+                    System.out.println("committed");
+                    System.in.read();
+                } else {
+                    assertThat(SqliteFiles.stringValue(db, "SELECT text FROM agent_events WHERE id = 'post'"))
+                            .isEqualTo("after swap");
+                }
+            }
+        }
     }
 
     @Test

@@ -19,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -156,9 +157,20 @@ public final class TrimmedRebuildCutover {
             // A kill between two renames would leave no live database. Link first without
             // overwriting an earlier backup. The only rename replaces the live file atomically.
             requireEmpty(live, "-journal");
-            try (Connection guard = SqliteFiles.openWritable(live)) {
-                lockAndCompare(guard, rebuilt, lastChange);
+            // Lock the original inode under its own name. Closing SQLite after the rename
+            // can only clean up sidecars belonging to this link, never a new writer's WAL.
+            Path lock = live.resolveSibling(".cutover-lock-" + UUID.randomUUID());
+            Files.createLink(lock, live);
+            try (Closeable cleanup = () -> removeTemporaryFile(lock);
+                    Connection guard = SqliteFiles.openWritable(lock)) {
+                SqliteFiles.execute(guard, "PRAGMA locking_mode = EXCLUSIVE");
+                SqliteFiles.execute(guard, "BEGIN EXCLUSIVE");
+                if (!Files.isSameFile(lock, live)) {
+                    throw new IOException("The live file changed before cutover. Refusing to swap.");
+                }
+                // A private handle cannot see WAL frames committed under the live name.
                 deleteSidecars(live);
+                compareLocked(guard, rebuilt, lastChange);
                 Files.createLink(kept, live);
                 linked = kept;
                 restart = false;
@@ -403,11 +415,8 @@ public final class TrimmedRebuildCutover {
         }
     }
 
-    private static void lockAndCompare(Connection guard, Path rebuilt, long lastChange) throws SQLException {
-        // Set this before the first read. In WAL mode BEGIN EXCLUSIVE alone still uses shared
-        // memory. Only the closed, checked rebuild is immutable. Never write to the old inode.
-        SqliteFiles.execute(guard, "PRAGMA locking_mode = EXCLUSIVE");
-        SqliteFiles.execute(guard, "BEGIN EXCLUSIVE");
+    private static void compareLocked(Connection guard, Path rebuilt, long lastChange) throws SQLException {
+        // Only the closed, checkpointed rebuild is immutable. Never write to the old inode.
         try (PreparedStatement attach = guard.prepareStatement("ATTACH DATABASE ? AS merged")) {
             attach.setString(1, rebuilt.toUri().toASCIIString() + "?mode=ro&immutable=1");
             attach.execute();
