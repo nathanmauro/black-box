@@ -16,6 +16,7 @@ import threading
 import time
 import unittest
 import uuid
+from unittest.mock import patch
 from urllib.parse import urlsplit
 
 import blackbox_linear as adapter
@@ -124,6 +125,13 @@ class FakeLinear:
 
 
 class CliTest(unittest.TestCase):
+    def test_empty_state_home_keeps_publication_history_outside_the_checkout(self):
+        with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, HOME=home, XDG_STATE_HOME=""):
+            args = adapter.parser().parse_args(
+                ["publish", "--candidates", "sample", "--select", "x", "--team", TEAM]
+            )
+            self.assertEqual(Path(args.state), Path(home) / ".local/state/blackbox/linear.sqlite3")
+
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.root = Path(self.directory.name)

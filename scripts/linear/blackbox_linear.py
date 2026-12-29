@@ -484,7 +484,8 @@ def parser():
             command.add_argument("--team", required=True, help="Explicit Linear team UUID")
             command.add_argument("--project", help="Optional Linear project UUID; team membership is verified before publishing")
             command.add_argument("--source-base-url", help="Optional accessible Black Box origin for event links")
-            state_root = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state")))
+            configured = Path(os.environ.get("XDG_STATE_HOME", ""))
+            state_root = configured if configured.is_absolute() else Path.home() / ".local/state"
             command.add_argument("--state", default=str(state_root / "blackbox/linear.sqlite3"))
             command.add_argument("--apply", action="store_true", help="Create selected issues; omission is an offline dry-run")
             command.set_defaults(func=publish)
