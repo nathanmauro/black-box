@@ -18,7 +18,6 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -66,10 +65,6 @@ public final class TrimmedRebuildCutover {
           VALUES (old.id, 'delete', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
         END
         """);
-
-    /** Never copied wholesale from the live database: the rebuild owns or regenerates them. */
-    private static final Set<String> REBUILD_OWNED =
-            Set.of("agent_events", "event_payload_trims", "search_index_state", "event_vector_index_state", DIRTY_TABLE, STATE_TABLE);
 
     /** How the cutover stops, inspects and restarts the recorder service. */
     public interface ServiceControl {
@@ -130,6 +125,9 @@ public final class TrimmedRebuildCutover {
         requireEmpty(rebuilt, "-journal");
         long snapshotMaxRowid = preflight(live, rebuilt);
 
+        try (Connection source = java.sql.DriverManager.getConnection("jdbc:sqlite:" + live.toUri() + "?mode=ro")) {
+            RebuildTables.copied(source, "main");
+        }
         checkHardLinks(live.getParent());
         progress.println("cutover: stopping the service");
         service.stop();
@@ -265,6 +263,7 @@ public final class TrimmedRebuildCutover {
                 throw new IllegalArgumentException(
                         "The snapshot predates the dirty-row log; install it, take a new snapshot and rebuild");
             }
+            RebuildTables.copied(connection, "main");
             report.put("buildId", buildId);
 
             return SqliteFiles.longValue(connection, "SELECT snapshot_max_rowid FROM " + STATE_TABLE + " WHERE id = 1");
@@ -420,8 +419,8 @@ public final class TrimmedRebuildCutover {
                         """) != 0) {
             throw new IllegalStateException("Missing or changed live trim record. Refusing to swap.");
         }
-        List<String> liveTables = copiedTables(guard, "main");
-        if (!liveTables.equals(copiedTables(guard, "merged"))) {
+        List<String> liveTables = RebuildTables.copied(guard, "main");
+        if (!liveTables.equals(RebuildTables.copied(guard, "merged"))) {
             throw new IllegalStateException("Copied tables differ from live tables. Refusing to swap.");
         }
         for (String table : liveTables) {
@@ -451,17 +450,6 @@ public final class TrimmedRebuildCutover {
                     AND (%s EXISTS (SELECT 1 FROM json_each(t.clips_json, '$.clips') c
                                     WHERE json_extract(c.value, '$.column') = '%s'))))
                 """.formatted(different, dedup, column);
-    }
-
-    private static List<String> copiedTables(Connection guard, String schema) throws SQLException {
-        return SqliteFiles.strings(guard, """
-                        SELECT name FROM %s.sqlite_master WHERE type = 'table'
-                          AND (name NOT LIKE 'sqlite_%%' OR name = 'sqlite_sequence')
-                          AND name NOT LIKE 'event_fts%%' ORDER BY name
-                        """.formatted(schema))
-                .stream()
-                .filter(table -> !REBUILD_OWNED.contains(table))
-                .toList();
     }
 
     private long replayDirty(Connection target, List<String> eventColumns, boolean liveTrims) throws SQLException {
@@ -501,15 +489,8 @@ public final class TrimmedRebuildCutover {
     }
 
     private List<String> copyOtherTables(Connection target) throws SQLException {
-        List<String> copied = new ArrayList<>();
-        for (String table : SqliteFiles.strings(target, """
-            SELECT name FROM live.sqlite_master
-             WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'event_fts%'
-             ORDER BY name
-            """)) {
-            if (REBUILD_OWNED.contains(table)) {
-                continue;
-            }
+        List<String> copied = RebuildTables.copied(target, "live");
+        for (String table : copied) {
             if (!SqliteFiles.tableExists(target, "main", table)) {
                 SqliteFiles.execute(
                         target,
@@ -521,13 +502,6 @@ public final class TrimmedRebuildCutover {
             SqliteFiles.execute(target, "DELETE FROM main." + quoted);
             SqliteFiles.execute(
                     target, "INSERT INTO main.%1$s (%2$s) SELECT %2$s FROM live.%1$s".formatted(quoted, columns));
-            copied.add(table);
-        }
-        if (SqliteFiles.tableExists(target, "live", "sqlite_sequence")
-                && SqliteFiles.tableExists(target, "main", "sqlite_sequence")) {
-            SqliteFiles.execute(target, "DELETE FROM main.sqlite_sequence");
-            SqliteFiles.execute(target, "INSERT INTO main.sqlite_sequence SELECT * FROM live.sqlite_sequence");
-            copied.add("sqlite_sequence");
         }
 
         return copied;

@@ -685,6 +685,25 @@ class TrimmedRebuildTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "CREATE VIRTUAL TABLE unknown_data USING fts5(body)",
+        "CREATE VIRTUAL TABLE memory_vec USING fts5(body)",
+        "CREATE TABLE duplicates (item TEXT)",
+        "CREATE TABLE memory_vec_notes (id INTEGER PRIMARY KEY)",
+        "CREATE TABLE event_fts_notes (id INTEGER PRIMARY KEY)"
+    })
+    void refusesUnknownIndexesBeforeStopping(String sql) throws Exception {
+        var opts = preparedCutover();
+        try (Connection db = SqliteFiles.openWritable(live)) {
+            SqliteFiles.execute(db, sql);
+        }
+        var service = new FakeService();
+        assertThatThrownBy(() -> TrimmedRebuildCutover.run(opts, service, quiet()))
+                .hasMessageContaining(sql.split("TABLE ")[1].split(" ")[0]);
+        assertThat(service.calls).isEmpty();
+    }
+
     private TrimmedRebuildCutover.Options preparedCutover() throws Exception {
         TrimmedRebuildCutover.installDirtyLog(live);
         Path snapshot = Files.copy(live, dir.resolve("snapshot.db"));

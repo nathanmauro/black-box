@@ -1383,11 +1383,17 @@ Swapping a rebuild in for the live database requires the owner's approval at the
 
 The final comparison checks event counts, rowids and all event columns except individual
 fields marked as clipped or deduplicated in a trim record. It checks every live trim record
-and permits new trims. Both dirty-log triggers must exist. Each copied table, including
-`sqlite_sequence` when present, must have the same count and the same rows in both
-directions. The full-text check covers event rowids and count, not individual postings.
-Index progress, the dirty log, rebuild metadata and SQLite statistics are
-maintained separately and are excluded from the whole-table comparison.
+and permits new trims. Both dirty-log triggers must exist. Every copied table, including
+`memory_embeddings`, must have the same count and the same rows in both directions.
+The full-text check covers event rowids and count. Individual postings, index progress,
+the dirty log, rebuild metadata and SQLite statistics are outside the table comparison.
+
+The recorder recreates the vector revision counter and its triggers at startup. With
+sqlite-vec enabled it also rebuilds `memory_vec` from the canonical embeddings.
+The offline command omits those caches, the native index’s backing tables and their
+`sqlite_sequence` counters. It needs no native extension. An unknown table or counter
+stops cutover before the recorder is stopped. Check the named table and use a matching
+version of the recorder before retrying. A changed schema may require a new snapshot.
 
 If replacement fails, the command checks or restores the original before restarting. If
 recovery fails, the recorder stays off and the error names the kept file. Do not overwrite a

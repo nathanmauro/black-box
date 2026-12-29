@@ -36,15 +36,6 @@ import java.util.stream.Collectors;
  */
 final class RebuildVerification {
 
-    /** Tables the rebuild owns or regenerates; everything else must match the snapshot exactly. */
-    private static final Set<String> REBUILT_TABLES = Set.of(
-            "agent_events",
-            "event_payload_trims",
-            "search_index_state",
-            "event_vector_index_state",
-            TrimmedRebuildCutover.DIRTY_TABLE,
-            TrimmedRebuildCutover.STATE_TABLE);
-
     static final Set<String> PAYLOAD_COLUMNS =
             Set.of("text", "tool_input_json", "tool_output_json", "metadata_json");
 
@@ -157,13 +148,7 @@ final class RebuildVerification {
     private void otherTables(Connection output) throws SQLException {
         Map<String, Object> tables = new TreeMap<>();
         boolean allEqual = true;
-        for (String table : SqliteFiles.strings(output, """
-            SELECT name FROM s.sqlite_master
-             WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'event_fts%'
-            """)) {
-            if (REBUILT_TABLES.contains(table)) {
-                continue;
-            }
+        for (String table : RebuildTables.copied(output, "s")) {
             if (!SqliteFiles.tableExists(output, "main", table)) {
                 tables.put(table, "missing");
                 allEqual = false;
