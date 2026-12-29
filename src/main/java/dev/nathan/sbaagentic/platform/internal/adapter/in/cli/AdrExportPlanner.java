@@ -4,7 +4,9 @@ import dev.nathan.sbaagentic.memory.MemoryRecallOperations;
 import dev.nathan.sbaagentic.memory.RecallResult;
 import dev.nathan.sbaagentic.memory.RecalledItem;
 import dev.nathan.sbaagentic.recording.ExportRedactor;
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -33,6 +35,7 @@ import java.util.regex.Pattern;
 public final class AdrExportPlanner {
 
     private static final DateTimeFormatter ISO_DATE = DateTimeFormatter.ISO_LOCAL_DATE.withZone(ZoneOffset.UTC);
+    private static final Pattern ADR_SOURCE = Pattern.compile("- \\*\\*Source:\\*\\* `.+` · event `[^`\\s]+`");
     private static final Pattern FILE_TOKEN = Pattern.compile(
             "(?<![A-Za-z0-9_./-])([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+\\.[A-Za-z0-9]{1,10}|[A-Za-z0-9_-]+\\.(?:java|ts|tsx|js|mjs|py|sh|yml|yaml|json|md|sql|xml|css|html))(?![A-Za-z0-9_./-])");
 
@@ -92,9 +95,7 @@ public final class AdrExportPlanner {
         }
 
         String indexMarkdown = renderIndexMarkdown(redactor.redactForSummary(normalizedProject.toString()), documents);
-        if (apply) {
-            writeOutput(normalizedOutput, documents, indexMarkdown);
-        }
+        List<String> staleFiles = exportFiles(normalizedOutput, documents, indexMarkdown, apply);
 
         return new AdrExportReport(
                 apply ? "applied" : "dry-run",
@@ -105,7 +106,8 @@ public final class AdrExportPlanner {
                 includeSuperseded,
                 documents.size(),
                 documents,
-                indexMarkdown);
+                indexMarkdown,
+                staleFiles);
     }
 
     // Keep redaction local to each value, before deriving filenames, file references or Markdown.
@@ -131,15 +133,16 @@ public final class AdrExportPlanner {
     }
 
     private List<String> redacted(List<String> fields) {
-        return fields == null ? List.of() : fields.stream().map(redactor::redactForSummary).toList();
+        return fields == null
+                ? List.of()
+                : fields.stream().map(redactor::redactForSummary).toList();
     }
 
-    private static void writeOutput(Path outputDir, List<AdrDocument> documents, String indexMarkdown)
+    private List<String> exportFiles(Path outputDir, List<AdrDocument> documents, String indexMarkdown, boolean apply)
             throws IOException {
         if (Files.isSymbolicLink(outputDir)) {
             throw new IOException("Refusing to write ADRs into symbolic-link directory: " + outputDir);
         }
-        Files.createDirectories(outputDir);
         Path indexFile = outputDir.resolve("DECISIONS.md");
         var files = new LinkedHashMap<Path, String>();
         files.put(indexFile, indexMarkdown);
@@ -150,28 +153,89 @@ public final class AdrExportPlanner {
             }
             files.put(target, doc.markdown());
         }
-        // Check the entire plan before writing even the index. CREATE_NEW also closes the
-        // race with a file or symlink created after this check.
-        for (Path target : files.keySet()) {
-            if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
-                throw new IOException("ADR already exists: " + target + ". Choose an empty --output directory.");
+
+        var stale = new ArrayList<String>();
+        if (Files.isDirectory(outputDir, LinkOption.NOFOLLOW_LINKS)) {
+            try (var entries = Files.newDirectoryStream(outputDir, "????-*.md")) {
+                for (Path file : entries) {
+                    if (files.containsKey(file)) continue;
+                    String name = exportedName(file);
+                    if (name != null) stale.add(name);
+                }
             }
         }
-        for (var entry : files.entrySet()) {
-            Files.writeString(entry.getKey(), entry.getValue(), StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW);
+        stale.sort(String::compareTo);
+        if (!apply) {
+            return stale;
         }
+
+        // Check every target before writing. Refresh in place to preserve repository permissions.
+        Set<Path> refresh = new LinkedHashSet<>();
+        for (Path target : files.keySet()) {
+            if (Files.notExists(target, LinkOption.NOFOLLOW_LINKS)) continue;
+            if (exportedName(target) == null) {
+                throw new IOException("Unrecognized ADR target: " + target + ". Choose an empty --output directory.");
+            }
+            refresh.add(target);
+        }
+        Files.createDirectories(outputDir);
+        for (var entry : files.entrySet()) {
+            var mode = refresh.contains(entry.getKey())
+                    ? StandardOpenOption.TRUNCATE_EXISTING
+                    : StandardOpenOption.CREATE_NEW;
+            Files.writeString(
+                    entry.getKey(), entry.getValue(), StandardCharsets.UTF_8, mode, LinkOption.NOFOLLOW_LINKS);
+        }
+
+        return stale;
+    }
+
+    // The 0.6.0 format identifies exports without requiring the old index rows or decision body.
+    private String exportedName(Path path) {
+        if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
+            return null;
+        }
+        String name = path.getFileName().toString();
+        try (var input = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS);
+                var reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8))) {
+            String heading = reader.readLine();
+            if (name.equals("DECISIONS.md")) {
+                if (!"# Architecture Decision Records".equals(heading) || !"".equals(reader.readLine())) {
+                    return null;
+                }
+                String origin = reader.readLine();
+
+                return origin != null && origin.matches("Exported from Black Box for `.+`\\.") ? name : null;
+            }
+            if (!name.matches("[0-9]{4}-[a-z0-9-]+\\.md")
+                    || heading == null
+                    || !heading.startsWith("# ADR-" + name.substring(0, 4) + ":")) {
+                return null;
+            }
+            // Legacy filenames may include credentials from a multi-line decision title.
+            for (String line = heading; line != null; line = reader.readLine()) {
+                if (ADR_SOURCE.matcher(line).matches()) {
+                    return name;
+                }
+                if (!line.equals(redactor.redactForSummary(line))) {
+                    name = name.substring(0, 5) + "[REDACTED].md";
+                }
+            }
+        } catch (IOException unreadable) {
+            // An unreadable target fails preflight. Unrelated files are left alone.
+        }
+
+        return null;
     }
 
     static DriftSummary inspectDrift(Path projectRoot, boolean gitRepo, RecalledItem item) {
         List<String> referenced = extractReferencedFiles(projectRoot, item);
         if (!gitRepo || item.observedAt() == null) {
-
             return new DriftSummary(false, null, referenced, List.of(), false);
         }
         String sinceIso = item.observedAt().toString();
         Integer commits = runGitCount(projectRoot, sinceIso);
         if (commits == null) {
-
             return new DriftSummary(false, null, referenced, List.of(), false);
         }
         List<String> modified =
@@ -215,7 +279,6 @@ public final class AdrExportPlanner {
     }
 
     private static boolean isGitRepository(Path projectRoot) {
-
         return Files.exists(projectRoot.resolve(".git"));
     }
 
@@ -224,14 +287,11 @@ public final class AdrExportPlanner {
                 List.of("git", "-C", projectRoot.toString(), "rev-list", "--count", "--since=" + sinceIso, "HEAD");
         String out = runGit(command);
         if (out == null) {
-
             return null;
         }
         try {
-
             return Integer.parseInt(out.strip());
         } catch (NumberFormatException ex) {
-
             return null;
         }
     }
@@ -249,7 +309,6 @@ public final class AdrExportPlanner {
         command.addAll(referencedFiles);
         String out = runGit(command);
         if (out == null || out.isBlank()) {
-
             return List.of();
         }
         Set<String> modified = new LinkedHashSet<>();
@@ -274,13 +333,11 @@ public final class AdrExportPlanner {
                 return null;
             }
             if (process.exitValue() != 0) {
-
                 return null;
             }
 
             return new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         } catch (Exception ignored) {
-
             return null;
         }
     }
@@ -394,7 +451,6 @@ public final class AdrExportPlanner {
     }
 
     private static String escapeTable(String text) {
-
         return text == null ? "" : text.replace("|", "\\|").replace("\r", " ").replace("\n", " ");
     }
 
@@ -404,7 +460,6 @@ public final class AdrExportPlanner {
                 .replaceAll("[^a-z0-9]+", "-")
                 .replaceAll("(^-|-$)", "");
         if (slug.isBlank()) {
-
             return "decision";
         }
 
@@ -412,7 +467,6 @@ public final class AdrExportPlanner {
     }
 
     private static String firstNonBlank(String value, String fallback) {
-
         return value == null || value.isBlank() ? fallback : value.strip();
     }
 
@@ -425,7 +479,8 @@ public final class AdrExportPlanner {
             boolean includeSuperseded,
             int count,
             List<AdrDocument> decisions,
-            String indexMarkdown) {}
+            String indexMarkdown,
+            List<String> staleFiles) {}
 
     public record AdrDocument(
             int number,

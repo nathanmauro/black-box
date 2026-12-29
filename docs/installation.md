@@ -104,8 +104,15 @@ service is using: packaging replaces the file under the live process.
 Run `./scripts/blackbox export-adr --project=/path/to/repo` to preview up to 50 recent decisions
 from the last year. Superseded decisions are included unless you pass
 `--include-superseded=false`. Review the redacted preview before adding `--apply`.
-The default destination is `docs/adr` under the project. If any output name already exists,
-use `--output=/path/to/empty-directory` and compare the files before copying them into a repository.
+The default destination is `docs/adr` under the project. Black Box recognizes 0.6.0 exports by
+the numbered heading and source event id on each decision, and by the heading and export line
+on the index. Running `--apply` again overwrites edits inside these files, so use
+`--output=/path/to/empty-directory` to compare versions first. An unrecognized file, directory
+or symbolic link at any target stops the export before it writes and the error names the target.
+
+The preview and applied report list earlier files under `staleFiles` when a title, number or
+selection changes. If an old filename contains a recognized credential, the report keeps its
+number and masks the rest. Review those files separately. The exporter never deletes them.
 
 ## Try the isolated demo
 

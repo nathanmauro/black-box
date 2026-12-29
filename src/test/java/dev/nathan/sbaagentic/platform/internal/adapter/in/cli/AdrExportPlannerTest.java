@@ -2,19 +2,28 @@ package dev.nathan.sbaagentic.platform.internal.adapter.in.cli;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import dev.nathan.sbaagentic.memory.MemoryRecallOperations;
 import dev.nathan.sbaagentic.memory.RecallResult;
 import dev.nathan.sbaagentic.memory.RecalledItem;
 import dev.nathan.sbaagentic.recording.IngestionProperties;
 import dev.nathan.sbaagentic.recording.internal.application.RedactionService;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class AdrExportPlannerTest {
 
@@ -70,7 +79,6 @@ class AdrExportPlannerTest {
         MemoryRecallOperations recall = new MemoryRecallOperations() {
             @Override
             public RecallResult recall(String scope, int withinHours, List<String> kinds, Integer limit) {
-
                 return new RecallResult(scope, withinHours, kinds, 2, List.of(newer, older), "lexical", false);
             }
 
@@ -83,7 +91,6 @@ class AdrExportPlannerTest {
                     List<String> kinds,
                     Integer limit,
                     boolean includeSuperseded) {
-
                 return new RecallResult(projectScope, withinHours, kinds, 2, List.of(newer, older), "lexical", false);
             }
         };
@@ -125,5 +132,241 @@ class AdrExportPlannerTest {
                 .isTrue();
         assertThat(Files.readString(outputDir.resolve("DECISIONS.md")))
                 .contains("ADR-0001", "ADR-0002", "Superseded by evt-2", "Accepted");
+    }
+
+    private AdrExportPlanner planner(RecalledItem... decisions) {
+        return plannerFor(tempDir, decisions);
+    }
+
+    private AdrExportPlanner plannerFor(Path folder, RecalledItem... decisions) {
+        var recall = mock(MemoryRecallOperations.class);
+        String project = folder.toAbsolutePath().normalize().toString();
+        when(recall.recall(null, project, null, 8760, List.of("decision"), 50, true))
+                .thenReturn(new RecallResult(
+                        project, 8760, List.of("decision"), decisions.length, List.of(decisions), "lexical"));
+
+        return new AdrExportPlanner(recall, new RedactionService(new IngestionProperties()));
+    }
+
+    private static RecalledItem decision(String id, String title) {
+        return new RecalledItem(
+                id,
+                "session",
+                "decision",
+                "codex",
+                "client",
+                null,
+                Instant.parse("2026-10-01T12:00:00Z"),
+                title,
+                "Keep the original rationale.",
+                List.of(),
+                null,
+                List.of(),
+                null,
+                null,
+                null);
+    }
+
+    @Test
+    void refreshesReleaseOutputAndOverwritesEditsInsideRecognizedFiles() throws Exception {
+        Path out = Files.createDirectories(tempDir.resolve("docs/adr"));
+        Path file = out.resolve("0001-first.md");
+        Files.writeString(file, """
+            # ADR-0001: First
+
+            - **Status:** Accepted
+            - **Date:** 2026-10-01 (`2026-10-01T12:00:00Z`)
+            - **Source:** `codex` · session `session` · event `previous`
+            - **Git Drift:** 3 commit(s) since capture
+
+            ## Decision
+
+            First
+
+            Handwritten addition.
+            """);
+        Path index = out.resolve("DECISIONS.md");
+        Files.writeString(index, """
+            # Architecture Decision Records
+
+            Exported from Black Box for `%s`.
+
+            Hand-edited table.
+            """.formatted(tempDir));
+        var export = planner(decision("a", "First"), decision("b", "Second"));
+
+        var refreshed = export.export(tempDir, out, 8760, true, true);
+
+        assertThat(Files.readString(file))
+                .isEqualTo(refreshed.decisions().getFirst().markdown())
+                .contains("event `a`")
+                .doesNotContain("Handwritten addition.");
+        assertThat(Files.readString(index)).isEqualTo(refreshed.indexMarkdown()).contains("0002-second.md");
+        assertThat(export.export(tempDir, out, 8760, true, true)).isEqualTo(refreshed);
+    }
+
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void refreshPreservesThePermissionsOfBothFiles() throws Exception {
+        Path out = tempDir.resolve("docs/adr");
+        var export = planner(decision("a", "First"));
+        export.export(tempDir, out, 8760, true, true);
+        Path file = out.resolve("0001-first.md");
+        Path index = out.resolve("DECISIONS.md");
+        Files.writeString(file, Files.readString(file) + "Edits\n");
+        Files.writeString(index, Files.readString(index) + "Edits\n");
+        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-r--r--"));
+        Files.setPosixFilePermissions(index, PosixFilePermissions.fromString("rw-rw-r--"));
+
+        export.export(tempDir, out, 8760, true, true);
+
+        assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(file)))
+                .isEqualTo("rw-r--r--");
+        assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(index)))
+                .isEqualTo("rw-rw-r--");
+        assertThat(Files.readString(file)).doesNotContain("Edits");
+        assertThat(Files.readString(index)).doesNotContain("Edits");
+    }
+
+    @Test
+    void refreshesAfterAStaleFileListedInThePreviewWasDeleted() throws Exception {
+        Path out = tempDir.resolve("docs/adr");
+        planner(decision("a", "First")).export(tempDir, out, 8760, true, true);
+        var refresh = planner(decision("a", "Renamed"));
+
+        assertThat(refresh.export(tempDir, out, 8760, true, false).staleFiles()).containsExactly("0001-first.md");
+        Files.delete(out.resolve("0001-first.md"));
+        refresh.export(tempDir, out, 8760, true, true);
+
+        assertThat(Files.readString(out.resolve("DECISIONS.md")))
+                .contains("0001-renamed.md")
+                .doesNotContain("0001-first.md");
+        assertThat(out.resolve("0001-first.md")).doesNotExist();
+        assertThat(out.resolve("0001-renamed.md")).isRegularFile();
+    }
+
+    @Test
+    void reportsRenumberedAndRetitledFilesInPreviewAndOnDiskWithoutDeletingThem() throws Exception {
+        Path out = tempDir.resolve("docs/adr");
+        var first = decision("a", "First");
+        var second = decision("b", "Second");
+        planner(first, second).export(tempDir, out, 8760, true, true);
+        Path oldFirst = out.resolve("0001-first.md");
+        Path oldSecond = out.resolve("0002-second.md");
+        String firstText = Files.readString(oldFirst);
+        String secondText = Files.readString(oldSecond);
+        Files.writeString(out.resolve("0003-notes.md"), "A human note.");
+        var refresh = planner(decision("a", "Renamed"), decision("aa", "Inserted"), second);
+
+        var preview = refresh.export(tempDir, out, 8760, true, false);
+        assertThat(preview.staleFiles()).containsExactly("0001-first.md", "0002-second.md");
+        assertThat(out.resolve("0001-renamed.md")).doesNotExist();
+
+        var applied = refresh.export(tempDir, out, 8760, true, true);
+        assertThat(applied.staleFiles()).containsExactly("0001-first.md", "0002-second.md");
+        assertThat(Files.readString(oldFirst)).isEqualTo(firstText);
+        assertThat(Files.readString(oldSecond)).isEqualTo(secondText);
+        assertThat(Files.readString(out.resolve("DECISIONS.md"))).contains("0001-renamed.md", "0003-second.md");
+    }
+
+    @Test
+    void reportsAnOldCredentialBearingNameByNumberOnly() throws Exception {
+        String marker = "ghp_" + "z".repeat(40);
+        Path out = tempDir.resolve("docs/adr");
+        planner(decision("a", "First")).export(tempDir, out, 8760, true, true);
+        Path first = out.resolve("0001-first.md");
+        String title = "First " + marker;
+        Path old = out.resolve("0001-first-ghp-" + "z".repeat(40) + ".md");
+        Files.writeString(old, Files.readString(first).replace("First", title));
+        var export = planner(decision("a", title));
+
+        var preview = export.export(tempDir, out, 8760, true, false);
+
+        assertThat(preview.staleFiles()).contains("0001-[REDACTED].md");
+        assertThat(preview.toString()).doesNotContain("z".repeat(40));
+        assertThat(Files.readString(old)).contains(title);
+    }
+
+    @Test
+    void exportsThroughASymbolicLinkToTheProject() throws Exception {
+        Path project = Files.createDirectory(tempDir.resolve("project"));
+        Path link = Files.createSymbolicLink(tempDir.resolve("linked-project"), project);
+        var export = plannerFor(link, decision("a", "First"));
+
+        export.export(link, link.resolve("docs/adr"), 8760, true, true);
+
+        Path out = project.resolve("docs/adr");
+        assertThat(Files.readString(out.resolve("0001-first.md"))).contains("# ADR-0001: First");
+        assertThat(Files.readString(out.resolve("DECISIONS.md"))).contains("0001-first.md");
+    }
+
+    @Test
+    void doesNotFollowALinkToAnOutputFolder() throws Exception {
+        Path elsewhere = Files.createDirectory(tempDir.resolve("elsewhere"));
+        Path docs = Files.createDirectory(tempDir.resolve("docs"));
+        Path out = Files.createSymbolicLink(docs.resolve("adr"), elsewhere);
+        var export = planner(decision("a", "First"));
+
+        assertThatThrownBy(() -> export.export(tempDir, out, 8760, true, true))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining(out.toString());
+        assertThat(elsewhere.resolve("DECISIONS.md")).doesNotExist();
+        assertThat(elsewhere.resolve("0001-first.md")).doesNotExist();
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {"human", "directory", "symlink", "dangling symlink", "wrong number", "missing event", "index"})
+    void stopsBeforeWritingTheIndexOrAnyDecisionWhenOneTargetIsUnsafe(String conflict) throws Exception {
+        Path out = tempDir.resolve("docs/adr");
+        var one = decision("a", "First");
+        var two = decision("b", "Second");
+        planner(one, two).export(tempDir, out, 8760, true, true);
+        Path first = out.resolve("0001-first.md");
+        Path last = out.resolve("0002-second.md");
+        Path index = out.resolve("DECISIONS.md");
+        Path outside = tempDir.resolve("outside");
+        Path target = conflict.equals("index") ? index : last;
+        String original = Files.readString(last);
+        Files.delete(target);
+        switch (conflict) {
+            case "directory" -> Files.createDirectory(last);
+            case "symlink", "dangling symlink" -> {
+                if (conflict.equals("symlink")) {
+                    Files.writeString(outside, original);
+                }
+                Files.createSymbolicLink(last, outside);
+            }
+            case "wrong number" -> Files.writeString(last, original.replace("# ADR-0002:", "# ADR-0001:"));
+            case "missing event" -> Files.writeString(last, original.replace(" · event `b`", ""));
+            case "index" -> Files.writeString(index, "# Architecture Decision Records\n\nMy notes\n");
+            default -> Files.writeString(last, "A maintainer's notes.");
+        }
+        String savedFirst = Files.readString(first) + "Do not overwrite.\n";
+        Files.writeString(first, savedFirst);
+        String savedIndex = Files.readString(index);
+        String savedLast = Files.isRegularFile(last, LinkOption.NOFOLLOW_LINKS) ? Files.readString(last) : null;
+        var export = planner(one, two, decision("c", "Third"));
+
+        assertThatThrownBy(() -> export.export(tempDir, out, 8760, true, true))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining(target.getFileName().toString());
+        assertThat(Files.readString(index)).isEqualTo(savedIndex);
+        assertThat(Files.readString(first)).isEqualTo(savedFirst);
+        assertThat(out.resolve("0003-third.md")).doesNotExist();
+        if (savedLast != null) {
+            assertThat(Files.readString(last)).isEqualTo(savedLast);
+        } else if (conflict.equals("directory")) {
+            try (var entries = Files.list(last)) {
+                assertThat(entries.toList()).isEmpty();
+            }
+        } else {
+            assertThat(Files.readSymbolicLink(last)).isEqualTo(outside);
+            if (conflict.equals("symlink")) {
+                assertThat(Files.readString(outside)).isEqualTo(original);
+            } else {
+                assertThat(outside).doesNotExist();
+            }
+        }
     }
 }
