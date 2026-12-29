@@ -94,6 +94,15 @@ public class BraidGraphExportService {
         if (wanted != null) {
             braids = braids.stream()
                     .filter(b -> inProject(b, wanted, aliases, sessionProjects))
+                    .map(b -> new BraidRow(
+                            b.id(),
+                            b.projectKey(),
+                            b.title(),
+                            b.createdAt(),
+                            b.inputs().stream()
+                                    .filter(input -> !input.sessionExists()
+                                            || wanted.equals(sessionProjects.get(input.sessionId())))
+                                    .toList()))
                     .toList();
         }
 
@@ -166,9 +175,8 @@ public class BraidGraphExportService {
 
     private static boolean inProject(
             BraidRow braid, String wanted, ProjectAliasSnapshot aliases, Map<String, String> sessionProjects) {
-        if (braid.projectKey() != null && wanted.equals(ContinuityCapture.projectOf(braid.projectKey(), aliases))) {
-
-            return true;
+        if (braid.projectKey() != null) {
+            return wanted.equals(ContinuityCapture.projectOf(braid.projectKey(), aliases));
         }
 
         return braid.inputs().stream().anyMatch(i -> wanted.equals(sessionProjects.get(i.sessionId())));

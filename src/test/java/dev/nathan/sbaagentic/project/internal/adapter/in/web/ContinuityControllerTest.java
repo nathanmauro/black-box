@@ -94,6 +94,24 @@ class ContinuityControllerTest {
     // ------------------------------------------------------------------------------- empty store
 
     @Test
+    void scopedBraidsNeverExportOtherProjectsSessionsOrLabels() throws Exception {
+        Instant now = Instant.now();
+        session("local-input", "codex", "Local label", REPO, now);
+        session("other-input", "claude", "Unrelated title", OTHER_REPO, now);
+        braid("local-braid", REPO, "Visible", now, "local-input", "other-input");
+        braid("other-braid", OTHER_REPO, "Elsewhere", now, "local-input", "other-input");
+
+        String path = "/api/export/braid-graph?project=" + REPO;
+        assertThat(body(path))
+                .contains("local-input", "local-braid")
+                .doesNotContain("other-input", "Unrelated title", OTHER_REPO, "other-braid", "Elsewhere");
+        assertThat(mermaid(path + "&format=mermaid"))
+                .contains("Visible")
+                .doesNotContain("Unrelated title", "Elsewhere");
+        assertThat(body("/api/export/braid-graph")).contains("other-input", "other-braid");
+    }
+
+    @Test
     void emptyDatabaseYieldsEmptyReportsInEveryFormat() throws Exception {
         http.perform(get("/api/diagnostics/continuity"))
                 .andExpect(status().isOk())
