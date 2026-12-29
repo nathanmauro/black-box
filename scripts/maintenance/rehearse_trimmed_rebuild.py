@@ -71,9 +71,12 @@ class TranscriptIndex:
                 continue
             found = set()
             if candidate.endswith(".zst"):
-                blob = subprocess.run(
-                    ["zstd", "-dcq", candidate], capture_output=True, check=False
-                ).stdout
+                try:
+                    blob = subprocess.run(
+                        ["zstd", "-dcq", candidate], capture_output=True, check=False
+                    ).stdout
+                except FileNotFoundError:
+                    raise SystemExit("Install zstd to read compressed transcripts.") from None
             else:
                 with open(candidate, "rb") as handle:
                     blob = handle.read()
@@ -141,12 +144,6 @@ def create_schema(source, target, with_indexes):
 
 def build(source_path, out_path, first, last, trim, report, dedup=False):
     source = sqlite3.connect(Path(source_path).resolve().as_uri() + "?mode=ro", uri=True)
-    os.close(os.open(out_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
-    target = sqlite3.connect(out_path)
-    target.execute("PRAGMA journal_mode=OFF")
-    target.execute("PRAGMA synchronous=OFF")
-    create_schema(source, target, with_indexes=False)
-    started = time.monotonic()
     session_ids = {
         r[0]
         for r in source.execute(
@@ -154,6 +151,14 @@ def build(source_path, out_path, first, last, trim, report, dedup=False):
             (first, last),
         )
     }
+    if not session_ids:
+        raise SystemExit("No events in that rowid range. Choose a slice containing events.")
+    os.close(os.open(out_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+    target = sqlite3.connect(out_path)
+    target.execute("PRAGMA journal_mode=OFF")
+    target.execute("PRAGMA synchronous=OFF")
+    create_schema(source, target, with_indexes=False)
+    started = time.monotonic()
     columns = [r[1] for r in source.execute("PRAGMA table_info(agent_sessions)")]
     marks = ", ".join("?" for _ in columns)
     for sid in session_ids:

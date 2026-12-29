@@ -29,6 +29,42 @@ class RehearsalTest(unittest.TestCase):
                 self.assertEqual(source.read_bytes(), previous)
                 self.assertIn("already exists", result.stderr)
 
+    def test_missing_zstd_explains_the_compressed_transcript_requirement(self):
+        script = Path(__file__).resolve().parents[1] / "maintenance/rehearse_trimmed_rebuild.py"
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, "sample.jsonl.zst").touch()
+            result = subprocess.run(
+                [
+                    sys.executable, "-I", "-c",
+                    "import runpy, sys; runpy.run_path(sys.argv[1])['TranscriptIndex']()._load('sample.jsonl')",
+                    str(script),
+                ],
+                cwd=directory, env={"PATH": directory}, text=True, capture_output=True, timeout=5,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("zstd", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+
+    def test_empty_range_creates_no_outputs(self):
+        script = Path(__file__).resolve().parents[1] / "maintenance/rehearse_trimmed_rebuild.py"
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory, "copy.db")
+            connection = sqlite3.connect(source)
+            connection.execute("CREATE TABLE agent_sessions(id)")
+            connection.execute(
+                "CREATE TABLE agent_events(session_id, event_type, tool_name, text, metadata_json, "
+                "tool_input_json, tool_output_json)"
+            )
+            connection.close()
+            result = subprocess.run(
+                [sys.executable, "-I", str(script), str(source), directory, "2", "3"],
+                text=True, capture_output=True, timeout=5,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("No events", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+            self.assertEqual(list(Path(directory).iterdir()), [source])
+
     def test_a_fresh_rehearsal_copies_only_the_slice_to_private_files(self):
         if sqlite3.sqlite_version_info < (3, 43, 0):
             self.skipTest("contentless-delete FTS5 tables require SQLite 3.43 or newer")
