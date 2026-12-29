@@ -698,7 +698,20 @@ class OutboxTest(unittest.TestCase):
                         self.assertEqual(outbox.redact_text(expected), expected)
 
     def test_drop_partial_token_at_the_scan_boundary(self):
-        for marker in ("glpat-", "npm_", "rk_live_", "sk_test_", "AIza", "xapp-", "eyJ"):
+        for marker in (
+            "glpat-",
+            "npm_",
+            "rk_live_",
+            "sk_test_",
+            "AIza",
+            "xapp-",
+            "eyJ",
+            "xoxe-",
+            "glrt-",
+            "whsec_",
+            "GOCSPX-",
+            "hf_",
+        ):
             sample = marker + "A7b"
             prefix = " " * (outbox.MAX_SCAN_CHARS - len(sample))
             self.assertNotIn(sample, outbox.redact_text(prefix + sample + "z" * 50))

@@ -2,6 +2,34 @@
   "provenance": "Synthetic golden cases from src/test/java/dev/nathan/sbaagentic/event/RedactionServiceTest.java and EventIngestServiceTest.java; additional local-outbox cases are explicitly marked.",
   "javaCases": [
     {
+      "input": ["xox", "e-", "A7bA7bA7bA7bA7bA7bA7bA7bA7bA7bA7bA7b"],
+      "expected": "[REDACTED]"
+    },
+    {
+      "input": ["gl", "rt-", "A7bA7bA7bA7bA7bA7bA7bA7bA7bA7bA7bA7b"],
+      "expected": "[REDACTED]"
+    },
+    {
+      "input": ["wh", "sec_", "A7bA7bA7bA7bA7bA7bA7bA7bA7bA7bA7bA7b"],
+      "expected": "[REDACTED]"
+    },
+    {
+      "input": ["GO", "CSPX-", "A7bA7bA7bA7bA7bA7bA7bA7bA7bA7bA7bA7b"],
+      "expected": "[REDACTED]"
+    },
+    {
+      "input": ["h", "f_", "A7bA7bA7bA7bA7bA7bA7bA7bA7bA7bA7bA7b"],
+      "expected": "[REDACTED]"
+    },
+    {
+      "input": ["The xox", "e- and gl", "rt- prefixes appear in the docs."],
+      "expected": "The xoxe- and glrt- prefixes appear in the docs."
+    },
+    {
+      "input": ["Keep wh", "sec_example, GO", "CSPX-placeholder and h", "f_model_name as text."],
+      "expected": "Keep whsec_example, GOCSPX-placeholder and hf_model_name as text."
+    },
+    {
       "input": ["Authorization: Token ", "sample", "1234 value follows"],
       "expected": "Authorization: [REDACTED] value follows"
     },

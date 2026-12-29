@@ -57,6 +57,9 @@ PROVIDERS = (
     re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b"),
     re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"),
     re.compile(r"\bxapp-" + GENERATED + r"[A-Za-z0-9-]{10,}"),
+    re.compile(r"\bxoxe-" + GENERATED + r"[A-Za-z0-9_-]{10,}"),
+    re.compile(r"\b(?:glrt-|whsec_|GOCSPX-)" + GENERATED + r"[A-Za-z0-9_-]{16,}"),
+    re.compile(r"\bhf_" + GENERATED + r"[A-Za-z0-9]{20,}"),
     re.compile(r"\bglpat-" + GENERATED + r"[A-Za-z0-9_-]{20,}"),
     re.compile(r"\bnpm_" + GENERATED + r"[A-Za-z0-9]{36}\b"),
     re.compile(r"\b[rs]k_(?:live|test)_" + GENERATED + r"[A-Za-z0-9]{16,}"),
@@ -104,7 +107,7 @@ def redact_text(value):
         # threshold. Drop that partial token rather than retain a credential fragment.
         text = re.sub(
             r"\b(?:sk-|gh[pousr]_|xox[baprs]-|github_pat_|AKIA|ASIA|A3T[A-Z0-9]|"
-            r"glpat-|npm_|[rs]k_(?:live|test)_|AIza|xapp-|eyJ)[A-Za-z0-9_./+=-]*$",
+            r"glpat-|npm_|[rs]k_(?:live|test)_|AIza|xapp-|eyJ|xoxe-|glrt-|whsec_|GOCSPX-|hf_)[A-Za-z0-9_./+=-]*$",
             REDACTED,
             text,
         )
