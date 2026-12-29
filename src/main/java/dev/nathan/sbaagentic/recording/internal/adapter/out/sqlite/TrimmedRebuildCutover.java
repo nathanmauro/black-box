@@ -161,7 +161,7 @@ public final class TrimmedRebuildCutover {
             // can only clean up sidecars belonging to this link, never a new writer's WAL.
             Path lock = live.resolveSibling(".cutover-lock-" + UUID.randomUUID());
             Files.createLink(lock, live);
-            try (Closeable cleanup = () -> removeTemporaryFile(lock);
+            try (Closeable cleanup = () -> removeLock(lock);
                     Connection guard = SqliteFiles.openWritable(lock)) {
                 SqliteFiles.execute(guard, "PRAGMA locking_mode = EXCLUSIVE");
                 SqliteFiles.execute(guard, "BEGIN EXCLUSIVE");
@@ -192,6 +192,14 @@ public final class TrimmedRebuildCutover {
                 }
                 restart = true;
                 report.put("previousDatabase", kept.toString());
+            } catch (IOException | SQLException | RuntimeException failure) {
+                if (!report.containsKey("previousDatabase")) {
+                    throw failure;
+                }
+                // Replacement succeeded. A failed close or unlink must not skip recorder verification.
+                String warning = "Could not clean up cutover lock " + lock + ". " + failure;
+                report.put("warning", warning);
+                progress.println("cutover: warning: " + warning);
             }
 
             progress.println("cutover: starting the service. Original database kept at " + kept);
@@ -249,11 +257,18 @@ public final class TrimmedRebuildCutover {
         }
     }
 
+    private static void removeLock(Path lock) throws IOException {
+        // SQLite can leave an empty WAL even when BEGIN EXCLUSIVE fails.
+        try (Closeable cleanup = () -> removeTemporaryFile(lock)) {
+            deleteSidecars(lock);
+        }
+    }
+
     private static void removeTemporaryFile(Path path) throws IOException {
         try {
             Files.delete(path);
         } catch (IOException first) {
-            // Retry a transient unlink failure, but still report it and abort the cutover.
+            // Retry a transient unlink failure, but still report the failure.
             try {
                 Files.deleteIfExists(path);
             } catch (IOException retry) {

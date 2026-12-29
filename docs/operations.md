@@ -1395,7 +1395,9 @@ The offline command omits those caches, the native index’s backing tables and 
 stops cutover before the recorder is stopped. Check the named table and use a matching
 version of the recorder before retrying. A changed schema may require a new snapshot.
 
-If replacement fails, the command checks or restores the original before restarting. If
+If only lock cleanup fails after replacement, the command warns about the leftover file
+and still restarts and verifies the recorder. If replacement fails, the command checks
+or restores the original before restarting. If
 recovery fails, the recorder stays off and the error names the kept file. Do not overwrite a
 different file that has appeared at the live path. After resolving a failure before replacement,
 retry with the same `--rebuilt` and build ID. The merge rebuilds the tail from the original

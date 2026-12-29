@@ -801,6 +801,48 @@ class TrimmedRebuildTest {
         assertThat(service.calls).isEmpty();
     }
 
+    @Test
+    void lockFailureCleansThePrivateWal() throws Exception {
+        var opts = preparedCutover();
+        var wal = new AtomicReference<Path>();
+        try (var files = mockStatic(SqliteFiles.class, call -> {
+            if (call.getMethod().getName().equals("openWritable")
+                    && call.getArgument(0).toString().contains(".cutover-lock-")) {
+                wal.set(Files.createFile(Path.of(call.getArgument(0) + "-wal")));
+                throw new SQLException("lock busy");
+            }
+
+            return call.callRealMethod();
+        })) {
+            assertThatThrownBy(() -> TrimmedRebuildCutover.run(opts, new FakeService(), quiet()))
+                    .hasMessageContaining("lock busy");
+        }
+        assertThat(wal.get()).doesNotExist();
+    }
+
+    @Test
+    void leftoverLockAfterReplacementStillStartsAndVerifies() throws Exception {
+        var opts = preparedCutover();
+        var service = new FakeService();
+        var denied = new AtomicReference<Path>();
+        try (var files = mockStatic(Files.class, call -> {
+            if (call.getMethod().getName().startsWith("delete")
+                    && call.getArgument(0).toString().matches(".*\\.cutover-lock-[0-9a-f-]+")) {
+                denied.set(call.getArgument(0));
+                throw new java.nio.file.AccessDeniedException(denied.get().toString());
+            }
+
+            return call.callRealMethod();
+        })) {
+            var report = TrimmedRebuildCutover.run(opts, service, quiet());
+            assertThat(report).containsEntry("ok", true).containsEntry("serviceVerified", true);
+            assertThat(report.get("warning").toString()).contains(denied.get().toString());
+            assertThat(Files.isSameFile(denied.get(), Path.of((String) report.get("previousDatabase"))))
+                    .isTrue();
+        }
+        assertThat(service.calls).endsWith("start", "verify");
+    }
+
     private TrimmedRebuildCutover.Options preparedCutover() throws Exception {
         TrimmedRebuildCutover.installDirtyLog(live);
         Path snapshot = Files.copy(live, dir.resolve("snapshot.db"));
