@@ -22,7 +22,7 @@ def listener():
             requests.append((self.path, body, self.headers.get("X-From-Curlrc")))
             self.send_response(200)
             self.end_headers()
-            self.wfile.write(b'{"items":[]}')
+            self.wfile.write(b'{"status":"ok","items":[]}')
 
         do_POST = do_GET
 
@@ -117,6 +117,37 @@ class HookTransportTest(unittest.TestCase):
                 else:
                     self.assertIn("project=%2Fsample", path)
                     self.assertIn("includeSubfolders=true", path)
+
+    def test_status_and_doctor_route_the_selected_recorder(self):
+        command = str(Path(__file__).parents[1] / "blackbox")
+        with routed_curl() as (env, recorder, proxy):
+            for host, settings, direct in (
+                ("127.0.0.1", {}, True),
+                ("127.2.3.4", {}, True),
+                ("[0::1]", {}, True),
+                ("localhost", {}, True),
+                ("shop.localhost", {}, False),
+                ("127.0.0.1.invalid", {}, False),
+                ("box.invalid", {"NO_PROXY": "*"}, True),
+                ("box.invalid", {"no_proxy": "*"}, True),
+                ("box.invalid", {"no_proxy": "", "NO_PROXY": "*"}, True),
+                ("box.invalid", {"no_proxy": "", "NO_PROXY": "box.invalid"}, True),
+                ("box.invalid", {"no_proxy": "other.invalid", "NO_PROXY": "*"}, False),
+                ("box.invalid", {}, False),
+            ):
+                for name in ("status", "doctor"):
+                    with self.subTest(name=name, host=host, settings=settings):
+                        recorder[1].clear()
+                        proxy[1].clear()
+                        result = subprocess.run(
+                            ["bash", command, name, f"--url=http://{host}:{recorder[0]}"],
+                            env={**env, **settings}, capture_output=True, timeout=20,
+                        )
+                        self.assertEqual(len(proxy[1]), 0 if direct else 1)
+                        self.assertEqual(len(recorder[1]), 1 if direct else 0)
+                        if direct:
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            self.assertEqual(json.loads(result.stdout)["status"], "ok")
 
     def test_a_star_still_switches_every_proxy_off(self):
         # curl knows the star only as the whole value, not as one entry of a list.

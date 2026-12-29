@@ -165,7 +165,8 @@ doctor)
     ;;
   esac
   # Fetch separately so transport failures keep the curl exit status.
-  report="$(curl -fsS --connect-timeout 3 --max-time 15 -- "${url%/}/api/diagnostics/doctor")"
+  source "$PROJECT_DIR/scripts/hooks/recorder-curl.sh"
+  report="$(blackbox_curl "${url%/}/api/diagnostics/doctor" -fsS --connect-timeout 3 --max-time 15)"
   python3 -c '
 import json, sys
 try:
@@ -186,10 +187,11 @@ status)
     --url=*) url="${arg#--url=}" ;;
     esac
   done
+  source "$PROJECT_DIR/scripts/hooks/recorder-curl.sh"
   if command -v jq >/dev/null 2>&1; then
-    curl -fsS "${url%/}/api/status" | jq .
+    blackbox_curl "${url%/}/api/status" -fsS | jq .
   else
-    curl -fsS "${url%/}/api/status"
+    blackbox_curl "${url%/}/api/status" -fsS
     printf '\n'
   fi
   ;;
