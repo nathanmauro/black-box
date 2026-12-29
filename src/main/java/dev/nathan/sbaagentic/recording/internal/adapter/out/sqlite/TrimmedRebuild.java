@@ -566,7 +566,8 @@ public final class TrimmedRebuild {
 
     private void recordBuild(Connection output, String buildId, boolean ok) throws SQLException {
         try (Connection snapshot = SqliteFiles.openImmutable(options.snapshot())) {
-            long maxRowid = SqliteFiles.longValue(snapshot, "SELECT coalesce(max(rowid), 0) FROM agent_events");
+            // Never advance past an event that arrived after verification read the input.
+            long maxRowid = SqliteFiles.longValue(output, "SELECT coalesce(max(rowid), 0) FROM agent_events");
             boolean dirtyLog = SqliteFiles.tableExists(snapshot, "main", TrimmedRebuildCutover.DIRTY_TABLE);
             SqliteFiles.execute(output, TrimmedRebuildCutover.STATE_DDL);
             try (PreparedStatement insert = output.prepareStatement("""

@@ -386,6 +386,37 @@ class TrimmedRebuildTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void writerDuringRebuildIsNotSkippedAtCutover(boolean separateSnapshot) throws Exception {
+        TrimmedRebuildCutover.installDirtyLog(live);
+        // Also simulate an undeclared writer using the input itself after the comparison has closed.
+        Path input = separateSnapshot ? Files.copy(live, dir.resolve("snapshot.db")) : live;
+        Path rebuilt = live.resolveSibling("rebuilt.db");
+        var progress = new PrintStream(java.io.OutputStream.nullOutputStream()) {
+            @Override
+            public void println(String line) {
+                if ("verify: integrity_check".equals(line)) {
+                    try (Connection writer = SqliteFiles.openWritable(live)) {
+                        insert(writer, "late", "Decision", "written during rebuild", null, null, "{}", NOW.toString());
+                    } catch (SQLException ex) {
+                        throw new AssertionError(ex);
+                    }
+                }
+            }
+        };
+        var report = TrimmedRebuild.run(options(input, rebuilt, true), progress);
+        assertThat(report).containsEntry("snapshotMaxRowid", 4L);
+        var opts = new TrimmedRebuildCutover.Options(
+                live, rebuilt, (String) report.get("buildId"), Clock.fixed(NOW, ZoneOffset.UTC));
+        var swapped = TrimmedRebuildCutover.run(opts, new FakeService(), quiet());
+        assertThat(swapped).containsEntry("rowsAddedSinceSnapshot", 1L);
+        try (Connection db = SqliteFiles.openImmutable(live)) {
+            assertThat(SqliteFiles.stringValue(db, "SELECT text FROM agent_events WHERE id = 'late'"))
+                    .isEqualTo("written during rebuild");
+        }
+    }
+
     private TrimmedRebuildCutover.Options preparedCutover() throws Exception {
         TrimmedRebuildCutover.installDirtyLog(live);
         Path snapshot = Files.copy(live, dir.resolve("snapshot.db"));
