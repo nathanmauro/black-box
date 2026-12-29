@@ -420,6 +420,20 @@ public final class TrimmedRebuildCutover {
                         """) != 0) {
             throw new IllegalStateException("Missing or changed live trim record. Refusing to swap.");
         }
+        List<String> liveTables = copiedTables(guard, "main");
+        if (!liveTables.equals(copiedTables(guard, "merged"))) {
+            throw new IllegalStateException("Copied tables differ from live tables. Refusing to swap.");
+        }
+        for (String table : liveTables) {
+            String quoted = SqliteFiles.quote(table);
+            if (SqliteFiles.longValue(guard, """
+                    SELECT (SELECT count(*) FROM main.%1$s) != (SELECT count(*) FROM merged.%1$s)
+                        OR EXISTS (SELECT * FROM main.%1$s EXCEPT SELECT * FROM merged.%1$s)
+                        OR EXISTS (SELECT * FROM merged.%1$s EXCEPT SELECT * FROM main.%1$s)
+                    """.formatted(quoted)) != 0) {
+                throw new IllegalStateException("Live table differs from its copy: " + table + ". Refusing to swap.");
+            }
+        }
     }
 
     private static String columnDiffers(String column) {
@@ -437,6 +451,17 @@ public final class TrimmedRebuildCutover {
                     AND (%s EXISTS (SELECT 1 FROM json_each(t.clips_json, '$.clips') c
                                     WHERE json_extract(c.value, '$.column') = '%s'))))
                 """.formatted(different, dedup, column);
+    }
+
+    private static List<String> copiedTables(Connection guard, String schema) throws SQLException {
+        return SqliteFiles.strings(guard, """
+                        SELECT name FROM %s.sqlite_master WHERE type = 'table'
+                          AND (name NOT LIKE 'sqlite_%%' OR name = 'sqlite_sequence')
+                          AND name NOT LIKE 'event_fts%%' ORDER BY name
+                        """.formatted(schema))
+                .stream()
+                .filter(table -> !REBUILD_OWNED.contains(table))
+                .toList();
     }
 
     private long replayDirty(Connection target, List<String> eventColumns, boolean liveTrims) throws SQLException {

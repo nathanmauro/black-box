@@ -1374,6 +1374,14 @@ Swapping a rebuild in for the live database requires the owner's approval at the
    journal or a WAL that cannot be drained stops the swap. Leave other clients closed until
    the command restarts the job and verifies `/api/status` and one capture.
 
+The final comparison checks event counts, rowids and all event columns except individual
+fields marked as clipped or deduplicated in a trim record. It checks every live trim record
+and permits new trims. Both dirty-log triggers must exist. Each copied table, including
+`sqlite_sequence` when present, must have the same count and the same rows in both
+directions. The full-text check covers event rowids and count, not individual postings.
+Index progress, the dirty log, rebuild metadata and SQLite statistics are
+maintained separately and are excluded from the whole-table comparison.
+
 If replacement fails, the command checks or restores the original before restarting. If
 recovery fails, the recorder stays off and the error names the kept file. Do not overwrite a
 different file that has appeared at the live path. After resolving a failure before replacement,

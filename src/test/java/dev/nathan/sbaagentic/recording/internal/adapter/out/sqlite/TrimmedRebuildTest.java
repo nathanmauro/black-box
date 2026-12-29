@@ -591,7 +591,7 @@ class TrimmedRebuildTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"unlogged", "trigger", "index", "trims"})
+    @ValueSource(strings = {"unlogged", "trigger", "dropped", "other", "index", "trims"})
     void refusesToLoseEditsOrKeepStaleTablesDespiteMatchingEventCounts(String fault) throws Exception {
         var opts = preparedCutover();
         try (Connection db = SqliteFiles.openWritable(live);
@@ -605,6 +605,12 @@ class TrimmedRebuildTest {
                     SqliteFiles.execute(db, "DROP TRIGGER rebuild_dirty_au");
                     SqliteFiles.execute(db, "UPDATE agent_events SET text = 'changed' WHERE id = 'e1'");
                 }
+                case "dropped" -> SqliteFiles.execute(db, "DROP TABLE project_aliases");
+                case "other" -> SqliteFiles.execute(output, """
+                    CREATE TRIGGER drift AFTER INSERT ON agent_sessions BEGIN
+                        UPDATE agent_sessions SET title = 'different' WHERE id = new.id;
+                    END
+                    """);
                 case "trims" -> {
                     SqliteFiles.execute(db, ToolOutputTrimSqlStore.TRIMS_DDL);
                     SqliteFiles.execute(db, """
