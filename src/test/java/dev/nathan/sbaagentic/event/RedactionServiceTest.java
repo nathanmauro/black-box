@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -23,11 +24,13 @@ class RedactionServiceTest {
         var cases = mapper.readTree(fixture.toFile()).required("javaCases");
         assertThat(cases.isArray()).isTrue();
         RedactionService service = redactionService();
+        var checks = new SoftAssertions();
         for (var example : cases) {
             var parts = mapper.treeToValue(example.required("input"), String[].class);
             String input = String.join("", parts);
-            assertThat(service.redact(input)).isEqualTo(example.required("expected").asText());
+            checks.assertThat(service.redact(input)).isEqualTo(example.required("expected").asText());
         }
+        checks.assertAll();
     }
 
     @Test

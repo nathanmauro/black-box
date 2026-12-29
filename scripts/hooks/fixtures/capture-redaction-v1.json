@@ -2,6 +2,26 @@
   "provenance": "Synthetic golden cases from src/test/java/dev/nathan/sbaagentic/event/RedactionServiceTest.java and EventIngestServiceTest.java; additional local-outbox cases are explicitly marked.",
   "javaCases": [
     {
+      "input": ["Authorization: Token ", "sample", "1234 value follows"],
+      "expected": "Authorization: [REDACTED] value follows"
+    },
+    {
+      "input": ["authorization: ApiKey\t", "example", "ABCD==,next"],
+      "expected": "authorization: [REDACTED],next"
+    },
+    {
+      "input": ["Authorization: PrivateScheme ", "sample", "1234\nnext line"],
+      "expected": "Authorization: [REDACTED]\nnext line"
+    },
+    {
+      "input": ["Authorization: Digest ", "username=\"demo\", nonce=\"", "example\"\nnext line"],
+      "expected": "Authorization: [REDACTED]\nnext line"
+    },
+    {
+      "input": ["The authorization schemes Token and ApiKey appear in this guide."],
+      "expected": "The authorization schemes Token and ApiKey appear in this guide."
+    },
+    {
       "input": ["Authorization: Basic ", "RklYVFVSRTpOT1RfUkVBTA=="],
       "expected": "Authorization: Basic [REDACTED]"
     },

@@ -189,8 +189,8 @@ Raw hook input stays in process memory and pipes through Bash/jq normalization. 
 does not use raw-payload here-strings, which some Bash versions spill to temporary files. It removes
 `metadata.rawHook` and sanitizes recognized event content before opening queue storage. Sanitization
 covers AWS, GitHub, GitLab, npm, Stripe secret and restricted keys, Google API keys, Slack app
-and other supported provider tokens, signed JWTs, Bearer tokens, Basic authorization credentials,
-complete and unterminated private-key blocks, secret assignments and explicit secret JSON keys
+and other supported provider tokens, signed JWTs, Bearer tokens, Authorization headers (including
+Token, ApiKey and Digest), complete and unterminated private-key blocks, secret assignments and explicit secret JSON keys
 recursively, including secret-bearing member names. Recognized suspicious identity or path fields are rejected instead of silently
 changing session identity or routing, except for the optional top-level transcript locator omitted
 as described above. An object or list nested under an identity name, like the `source` of an image

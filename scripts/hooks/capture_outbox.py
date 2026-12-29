@@ -45,6 +45,8 @@ PRIVATE_END = re.compile(r"-----END [^\r\n-]{0,80}PRIVATE KEY-----", re.I)
 # the pair from them.
 ASSIGNMENT = re.compile(r'''(?<![A-Za-z0-9_-])(["']?)([A-Za-z0-9_-]+)\1(\s*(?:=(?!>|\\{1,15}u003[eE])|:)\s*)''')
 AUTH_SCHEME = re.compile(r"(basic|bearer)[ \t]+", re.I)
+HEADER_SCHEME = re.compile(r"[A-Za-z0-9!#$%&'*+.^_`|~-]+[ \t]+")
+AUTH_PARAMS = re.compile(r"""["']|[^\s=,]+[ \t]*=[ \t]*(?=[^=\s,])""")
 BEARER = re.compile(r"\bbearer\s+[A-Za-z0-9._~+/=-]+", re.I)
 # Keep provider examples shared with RedactionServiceTest in capture-redaction-v1.json.
 GENERATED = r"(?=[a-z_-]{0,64}[A-Z0-9])"
@@ -134,6 +136,15 @@ def redact_text(value):
             scheme = AUTH_SCHEME.match(text, start)
             if scheme:
                 end = scheme.end()
+            elif key_kind(match.group(2)) in ("authorization", "proxyauthorization"):
+                # A bare credential can look like a scheme. Never echo an unknown first word.
+                other = HEADER_SCHEME.match(text, start)
+                if other:
+                    end = other.end()
+                    # Digest and other parameter lists can contain commas and quoted spaces.
+                    if AUTH_PARAMS.match(text, end):
+                        while end < len(text) and text[end] not in "\r\n":
+                            end += 1
             # Every marker is an atomic span, including ones introduced by provider
             # redaction inside this value. Its bracket must not expose an attached suffix.
             while end < len(text) and not text[end].isspace():
