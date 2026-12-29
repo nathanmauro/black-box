@@ -52,7 +52,13 @@ done
 
 if [[ -n "$db" ]]; then
     [[ -f "$db" ]] || { echo "no such database: $db" >&2; exit 2; }
-    db="$(cd "$(dirname "$db")" && pwd)/$(basename "$db")"
+    # Compare sidecar names against the file SQLite opens, even before those files exist.
+    db="$(cd -P "$(dirname "$db")" && pwd -P)/$(basename "$db")"
+    while [[ -L "$db" ]]; do
+        target="$(readlink "$db")"
+        [[ "$target" == /* ]] || target="$(dirname "$db")/$target"
+        db="$(cd -P "$(dirname "$target")" && pwd -P)/$(basename "$target")"
+    done
     args+=("-Dsba.replay.db=$db")
     until_time="${until_time:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
 fi
@@ -63,6 +69,19 @@ case "$report" in
 /*) ;;
 *) report="$PWD/$report" ;;
 esac
+
+# The shell removes the previous report and truncates its log before Java reads any rows.
+if [[ -n "$db" ]]; then
+    for input in "$db" "$db-wal" "$db-shm" "$db-journal"; do
+        for output in "$report" "$report.log"; do
+            if [[ "$output" -ef "$input" ]] ||
+                [[ "${output##*/}" == "${input##*/}" && "$(dirname "$output")" -ef "$(dirname "$input")" ]]; then
+                echo "Choose a report and log separate from the database and its sidecars." >&2
+                exit 2
+            fi
+        done
+    done
+fi
 
 mkdir -p "$(dirname "$report")"
 rm -f "$report"
