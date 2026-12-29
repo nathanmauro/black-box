@@ -3,6 +3,7 @@
 import contextlib
 import copy
 import fcntl
+import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -15,6 +16,9 @@ import threading
 import time
 import unittest
 import uuid
+from urllib.parse import urlsplit
+
+import blackbox_linear as adapter
 
 SCRIPT = Path(__file__).with_name("blackbox_linear.py")
 FIXTURE = Path(__file__).with_name("recall-example.json")
@@ -178,6 +182,57 @@ class CliTest(unittest.TestCase):
         self.assertEqual(c["evidence"][0]["observedAt"], "2026-09-08T12:00:00Z")
         self.assertEqual(c["evidence"][0]["eventId"], "example-event-1")
         self.assertEqual(len(self.fake.calls), 0)
+
+    def test_local_preview_does_not_relay_scope_or_recalled_text_through_a_proxy(self):
+        seen = []
+        port = self.fake.server.server_port
+
+        class Proxy(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                # Forward only to this test's fake recorder, regardless of the request URL.
+                target = urlsplit(self.path)
+                with contextlib.closing(http.client.HTTPConnection("127.0.0.1", port, timeout=3)) as direct:
+                    direct.request("GET", target.path + "?" + target.query)
+                    body = direct.getresponse().read()
+                seen.append((self.path, json.loads(body)["items"][0]["nextAction"]))
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_CONNECT(self):
+                seen.append(self.path)
+                self.send_error(403)
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Proxy) as server:
+            proxy = f"http://127.0.0.1:{server.server_port}"
+            env = dict(self.env, http_proxy=proxy, https_proxy=proxy, no_proxy="", NO_PROXY="")
+            thread = threading.Thread(target=server.serve_forever, args=(0.02,))
+            thread.start()
+            try:
+                self.run_cli("preview", "--blackbox-url", "https://recorder.invalid",
+                             "--scope", "/repos/example", env=env, ok=False)
+                self.assertEqual(seen, ["recorder.invalid:443"])
+                seen.clear()
+                for endpoint in (self.endpoint, self.endpoint.replace("127.0.0.1", "localhost")):
+                    result = self.run_cli("preview", "--blackbox-url", endpoint,
+                                          "--scope", "/repos/example", env=env)
+                    self.assertTrue(json.loads(result.stdout)["candidates"])
+                self.assertEqual(len(self.fake.calls), 2)
+                self.assertEqual(seen, [])
+            finally:
+                server.shutdown()
+                thread.join()
+
+    def test_only_literal_loopback_is_an_http_origin(self):
+        for host in ("127.0.0.2", "[0::1]", "LOCALHOST"):
+            url = f"http://{host}:9989"
+            self.assertEqual(adapter.validate_url(url), url)
+        for host in ("127.0.0.1.invalid", "shop.localhost", "127.0.0.256", "[::2]"):
+            with self.assertRaises(adapter.Failure):
+                adapter.validate_url(f"http://{host}:9989")
 
     def test_live_recall_path_and_stable_identity(self):
         result = self.run_cli("preview", "--blackbox-url", self.endpoint, "--scope", "/repos/example")

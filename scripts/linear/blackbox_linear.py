@@ -18,6 +18,9 @@ import urllib.parse
 import urllib.request
 import uuid
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from blackbox_loopback import is_loopback_host
+
 ENDPOINT = "https://api.linear.app/graphql"
 MAX_BYTES = 8 * 1024 * 1024
 NO_ACTION = re.compile(r"^(?:none|n/?a|no (?:further )?(?:action|open loops?)|nothing|done|completed)(?:$|[.\s—–:-])", re.I)
@@ -82,7 +85,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def validate_url(value, linear=False):
     parsed = urllib.parse.urlsplit(value)
-    loopback = parsed.hostname in ("localhost", "127.0.0.1", "::1")
+    loopback = is_loopback_host(parsed.hostname)
     if parsed.username or parsed.password or parsed.fragment:
         raise Failure("URL credentials and fragments are forbidden")
     if linear and value != ENDPOINT and not (parsed.scheme == "http" and loopback):
@@ -103,8 +106,12 @@ def http_json(url, timeout, payload=None, key=None):
     if key:
         headers["Authorization"] = key
     request = urllib.request.Request(url, data=data, headers=headers)
+    # A proxy sees both the requested scope and the response from a local HTTP recorder.
+    handlers = [NoRedirect]
+    if is_loopback_host(urllib.parse.urlsplit(url).hostname):
+        handlers.append(urllib.request.ProxyHandler({}))
     try:
-        with urllib.request.build_opener(NoRedirect).open(request, timeout=timeout) as response:
+        with urllib.request.build_opener(*handlers).open(request, timeout=timeout) as response:
             raw = response.read(MAX_BYTES + 1)
         if len(raw) > MAX_BYTES:
             raise Failure("HTTP response exceeds 8 MiB")
