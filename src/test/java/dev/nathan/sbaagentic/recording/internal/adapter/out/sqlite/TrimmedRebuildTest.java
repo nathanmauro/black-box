@@ -1051,6 +1051,27 @@ class TrimmedRebuildTest {
         assertThat(service.calls).endsWith("start").doesNotContain("verify");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"--live", "--rebuilt"})
+    void refusesSymbolicLinksBeforeStopping(String option) throws Exception {
+        var opts = preparedCutover();
+        Path file = option.equals("--live") ? live : opts.rebuilt();
+        Path link = Files.createSymbolicLink(file.resolveSibling("alias.db"), file);
+        var linked = new TrimmedRebuildCutover.Options(
+                option.equals("--live") ? link : live,
+                option.equals("--rebuilt") ? link : opts.rebuilt(),
+                opts.confirmBuildId(),
+                opts.clock());
+        var service = new FakeService();
+        assertThatThrownBy(() -> TrimmedRebuildCutover.run(linked, service, quiet()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining(option)
+                .hasMessageContaining("real path");
+        assertThat(service.calls).isEmpty();
+        assertThat(link).isSymbolicLink();
+        assertThat(opts.rebuilt()).isRegularFile();
+    }
+
     private TrimmedRebuildCutover.Options preparedCutover() throws Exception {
         TrimmedRebuildCutover.installDirtyLog(live);
         Path snapshot = Files.copy(live, dir.resolve("snapshot.db"));

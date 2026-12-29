@@ -1402,7 +1402,9 @@ or restores the original before restarting. If recovery fails, the recorder stay
 and the error names the kept file. Do not overwrite a
 different file that has appeared at the live path. After resolving a failure before replacement,
 retry with the same `--rebuilt` and build ID. The merge rebuilds the tail from the original
-snapshot boundary each time. Once replacement succeeds, `--rebuilt` has become the live
+snapshot boundary each time. If the newest event in the snapshot was deleted and its rowid
+reused, the swap refuses to proceed and you need a new snapshot.
+Once replacement succeeds, `--rebuilt` has become the live
 file. Resolve a startup or health check failure there without rerunning the swap.
 
 The lock connection uses a private hard link named `.cutover-lock-<uuid>` so it cannot

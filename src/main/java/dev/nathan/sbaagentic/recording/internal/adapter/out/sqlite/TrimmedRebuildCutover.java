@@ -123,6 +123,10 @@ public final class TrimmedRebuildCutover {
     private Map<String, Object> run() throws IOException, SQLException {
         Path live = options.live().toAbsolutePath();
         Path rebuilt = options.rebuilt().toAbsolutePath();
+        if (Files.isSymbolicLink(live) || Files.isSymbolicLink(rebuilt)) {
+            throw new IllegalArgumentException(
+                    "Give the real path for --live and --rebuilt. SQLite keeps its WAL beside the real file.");
+        }
         requireEmpty(live, "-journal");
         requireEmpty(rebuilt, "-journal");
         long snapshotMaxRowid = preflight(live, rebuilt);
