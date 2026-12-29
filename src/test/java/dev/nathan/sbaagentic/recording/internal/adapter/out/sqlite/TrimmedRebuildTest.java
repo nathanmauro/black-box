@@ -7,6 +7,7 @@ import static org.mockito.Mockito.mockStatic;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.nathan.sbaagentic.SbaAgenticApplication;
 import dev.nathan.sbaagentic.recording.ToolOutputMaintenance;
+import dev.nathan.sbaagentic.recording.internal.application.ToolOutputRetentionJob;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -28,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,6 +40,7 @@ import org.junit.jupiter.api.parallel.Resources;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /** The offline rebuild and its guarded cutover, end to end on small fixture databases. */
 class TrimmedRebuildTest {
@@ -56,14 +59,31 @@ class TrimmedRebuildTest {
     }
 
     static void startRecorder(Path database, String extension) {
-        // Use the same schema, startup migrations and triggers as the recorder. No provider calls.
+        startRecorder(database, extension, false);
+    }
+
+    private static void startRecorder(Path database, String extension, boolean optional) {
+        // Only enable providers on a fresh, empty ledger. There is nothing to embed.
         try (var app = new SpringApplicationBuilder(SbaAgenticApplication.class)
                 .run("--server.port=0", "--server.address=127.0.0.1",
                         "--spring.datasource.url=jdbc:sqlite:" + database,
-                        "--sba.local-ai.enabled=false", "--sba.memory.embedding.enabled=false",
+                        "--sba.local-ai.enabled=false", "--sba.memory.embedding.enabled=" + optional,
+                        "--sba.memory.embedding.base-url=http://127.0.0.1:1",
+                        "--sba.ingestion.command-retention.full.enabled=" + optional,
+                        "--sba.broadcasts.local-ref.enabled=" + optional,
+                        "--sba.retention.tool-output.enabled=" + optional,
+                        "--sba.retention.tool-output.transcript-roots[0]=" + database.resolveSibling("empty"),
                         "--sba.memory.vector.sqlite-vec-path=" + extension,
                         "--sba.editor.enabled=false", "--logging.level.root=ERROR")) {
-            assertThat(app.isActive()).isTrue();
+            // Run the scheduled work now, including jobs whose first tick follows ApplicationReady.
+            ReflectionTestUtils.invokeMethod(app.getBean("spawnedLinkRecovery"), "reconcilePage");
+            ReflectionTestUtils.invokeMethod(app.getBean("eventBroadcaster"), "heartbeat");
+            app.getBean(EventFtsIndex.class).runBackfill();
+            app.getBean(CommandPayloadStore.class).sweep();
+            app.getBean(ToolOutputRetentionJob.class).runOnce();
+            if (optional) {
+                ReflectionTestUtils.invokeMethod(app.getBean("eventEmbeddingProjection"), "drain");
+            }
         }
     }
 
@@ -87,6 +107,10 @@ class TrimmedRebuildTest {
                         + "\n");
         live = Files.createDirectories(dir.resolve("data")).resolve("recorder.db");
         Files.copy(schemaDir.resolve("server.db"), live);
+        populate(transcript);
+    }
+
+    private void populate(Path transcript) throws Exception {
         try (Connection connection = SqliteFiles.openWritable(live)) {
             SqliteFiles.execute(connection, "PRAGMA journal_mode = WAL");
             SqliteFiles.execute(connection, """
@@ -786,14 +810,15 @@ class TrimmedRebuildTest {
     @ValueSource(strings = {
         "CREATE VIRTUAL TABLE unknown_data USING fts5(body)",
         "CREATE VIRTUAL TABLE memory_vec USING fts5(body)",
-        "CREATE TABLE duplicates (item TEXT)",
-        "CREATE TABLE memory_vec_notes (id INTEGER PRIMARY KEY)",
-        "CREATE TABLE event_fts_notes (id INTEGER PRIMARY KEY)"
+        "CREATE TABLE duplicates (item TEXT)"
     })
-    void refusesUnknownIndexesBeforeStopping(String sql) throws Exception {
+    void refusesUnsupportedTablesBeforeStopping(String sql) throws Exception {
         var opts = preparedCutover();
         try (Connection db = SqliteFiles.openWritable(live)) {
             SqliteFiles.execute(db, sql);
+            if (sql.contains("duplicates")) {
+                SqliteFiles.execute(db, "INSERT INTO duplicates VALUES ('same'), ('same')");
+            }
         }
         var service = new FakeService();
         assertThatThrownBy(() -> TrimmedRebuildCutover.run(opts, service, quiet()))
@@ -841,6 +866,189 @@ class TrimmedRebuildTest {
                     .isTrue();
         }
         assertThat(service.calls).endsWith("start", "verify");
+    }
+
+    @Test
+    void copiesOrdinaryTablesWithoutFiringTheirTriggersAndKeepsSequenceHighWater() throws Exception {
+        try (Connection db = SqliteFiles.openWritable(live)) {
+            // Only a real vec0 index owns shadow tables. Similar ordinary names must survive.
+            SqliteFiles.execute(db, "CREATE TABLE memory_vec_rowids (id INTEGER PRIMARY KEY AUTOINCREMENT)");
+            SqliteFiles.execute(db, "INSERT INTO memory_vec_rowids VALUES (7)");
+            SqliteFiles.execute(db, "CREATE TABLE extra (id INTEGER PRIMARY KEY AUTOINCREMENT, value TEXT)");
+            SqliteFiles.execute(db, "INSERT INTO extra(value) VALUES ('before'), ('before')");
+            SqliteFiles.execute(db, """
+                    CREATE TRIGGER audit_event AFTER UPDATE ON agent_events BEGIN
+                        INSERT INTO extra(value) VALUES ('side effect');
+                    END
+                    """);
+            SqliteFiles.execute(db, """
+                    CREATE TRIGGER extra_written AFTER INSERT ON extra BEGIN
+                        UPDATE agent_sessions SET title = 'trigger fired';
+                    END
+                    """);
+        }
+        var opts = preparedCutover();
+        try (Connection db = SqliteFiles.openWritable(live)) {
+            SqliteFiles.execute(db, "DELETE FROM extra WHERE id = 2");
+            SqliteFiles.execute(db, "CREATE UNIQUE INDEX by_value ON extra(value)");
+            SqliteFiles.execute(db, "INSERT INTO extra VALUES (99, 'after'), (100, 'discard')");
+            SqliteFiles.execute(db, "DELETE FROM extra WHERE id = 100");
+            SqliteFiles.execute(db, "UPDATE agent_sessions SET title = 'authoritative'");
+            SqliteFiles.execute(db, "CREATE TABLE memory_vec_notes (id INTEGER PRIMARY KEY)");
+            SqliteFiles.execute(db, "CREATE TABLE event_fts_notes (id INTEGER PRIMARY KEY)");
+            SqliteFiles.execute(db, "CREATE TABLE spellings (value TEXT COLLATE NOCASE)");
+            SqliteFiles.execute(db, "INSERT INTO spellings VALUES ('Same'), ('same')");
+            SqliteFiles.execute(db, "CREATE TABLE later (note TEXT)");
+            SqliteFiles.execute(db, "CREATE VIEW latest AS SELECT note FROM later");
+            SqliteFiles.execute(db, """
+                    CREATE TRIGGER agent_events_fts_notes INSTEAD OF DELETE ON latest BEGIN
+                        DELETE FROM later;
+                    END
+                    """);
+            SqliteFiles.execute(db, "INSERT INTO later VALUES ('late')");
+        }
+        var report = TrimmedRebuildCutover.run(opts, new FakeService(), quiet());
+        try (Connection db = SqliteFiles.openWritable(live)) {
+            assertThat(SqliteFiles.stringValue(db, "SELECT title FROM agent_sessions WHERE id = 's1'"))
+                    .isEqualTo("authoritative");
+            assertThat(SqliteFiles.longValue(db, "SELECT id FROM memory_vec_rowids")).isEqualTo(7);
+            assertThat(SqliteFiles.tableExists(db, "main", "memory_vec_notes")).isTrue();
+            assertThat(SqliteFiles.tableExists(db, "main", "event_fts_notes")).isTrue();
+            assertThat(SqliteFiles.strings(db, "SELECT value FROM spellings")).containsExactlyInAnyOrder("Same", "same");
+            assertThat(SqliteFiles.stringValue(db, "SELECT note FROM latest")).isEqualTo("late");
+            SqliteFiles.execute(db, "DELETE FROM latest");
+            assertThat(SqliteFiles.longValue(db, "SELECT count(*) FROM later")).isZero();
+            assertThat(SqliteFiles.strings(db, "SELECT value FROM extra ORDER BY id"))
+                    .containsExactly("before", "after");
+            try (Connection original = SqliteFiles.openImmutable(Path.of((String) report.get("previousDatabase")))) {
+                String ddl = "SELECT sql FROM sqlite_schema WHERE name = 'extra_written'";
+                assertThat(SqliteFiles.stringValue(db, ddl)).isEqualTo(SqliteFiles.stringValue(original, ddl));
+            }
+            SqliteFiles.execute(db, "INSERT INTO extra(value) VALUES ('new')");
+            assertThat(SqliteFiles.longValue(db, "SELECT max(id) FROM extra")).isEqualTo(101);
+            assertThat(SqliteFiles.stringValue(db, "SELECT title FROM agent_sessions WHERE id = 's1'"))
+                    .isEqualTo("trigger fired");
+        }
+    }
+
+    @Test
+    void rejectsChangedSchemaEvenWhenTheRowsAreEqual() throws Exception {
+        var opts = preparedCutover();
+        try (Connection db = SqliteFiles.openWritable(live);
+                Connection output = SqliteFiles.openWritable(opts.rebuilt())) {
+            SqliteFiles.execute(db, "CREATE INDEX extra_idx ON agent_sessions(title)");
+            SqliteFiles.execute(output, "CREATE INDEX extra_idx ON agent_sessions(source)");
+        }
+        assertThatThrownBy(() -> TrimmedRebuildCutover.run(opts, new FakeService(), quiet()))
+                .hasMessageContaining("extra_idx");
+    }
+
+    @Test
+    void scheduledRecoveryStateSurvivesTheSwap() throws Exception {
+        try (Connection db = SqliteFiles.openWritable(live)) {
+            SqliteFiles.execute(db, "INSERT OR REPLACE INTO lineage_recovery_cursor VALUES (1, 'before')");
+        }
+        var opts = preparedCutover();
+        try (Connection db = SqliteFiles.openWritable(live)) {
+            SqliteFiles.execute(db, "UPDATE lineage_recovery_cursor SET after_child_id = 'after'");
+            SqliteFiles.execute(db, "INSERT INTO lineage_recovery_failures VALUES ('child', 2, '2026-11-01')");
+        }
+        TrimmedRebuildCutover.run(opts, new FakeService(), quiet());
+        try (Connection db = SqliteFiles.openImmutable(live)) {
+            assertThat(SqliteFiles.stringValue(db, "SELECT after_child_id FROM lineage_recovery_cursor"))
+                    .isEqualTo("after");
+            assertThat(SqliteFiles.longValue(db, "SELECT attempts FROM lineage_recovery_failures")).isEqualTo(2);
+        }
+    }
+
+    @Test
+    void optionalStorageSurvivesARetriedSwapWithItsBudgetTriggers() throws Exception {
+        live = live.resolveSibling("optional.db");
+        String extension = System.getenv().getOrDefault("SBA_SQLITE_VEC_PATH", "");
+        startRecorder(live, extension, true);
+        populate(transcriptRoot.resolve("s1.jsonl"));
+        try (Connection db = SqliteFiles.openWritable(live)) {
+            if (!extension.isBlank()) {
+                assertThat(SqliteFiles.tableExists(db, "main", "memory_vec")).isTrue();
+            }
+            SqliteFiles.execute(db, "INSERT INTO command_full_payloads VALUES ('e2', 1, 9999999999999, 2, '{}')");
+            // A stale budget would go negative if the copy fired the deletion trigger.
+            SqliteFiles.execute(db, "UPDATE command_payload_budget SET used_bytes = 0");
+        }
+        var opts = preparedCutover();
+        try (Connection db = SqliteFiles.openWritable(live)) {
+            SqliteFiles.execute(db, "UPDATE command_payload_budget SET used_bytes = 2, next_position = 1");
+        }
+        Path occupied = Files.createFile(live.resolveSibling("optional.db.pre-trim-20261213T120000Z"));
+        assertThatThrownBy(() -> TrimmedRebuildCutover.run(opts, new FakeService(), quiet()))
+                .isInstanceOf(java.nio.file.FileAlreadyExistsException.class);
+        Files.delete(occupied);
+        TrimmedRebuildCutover.run(opts, new FakeService(), quiet());
+        try (Connection db = SqliteFiles.openWritable(live)) {
+            String budget = "SELECT used_bytes FROM command_payload_budget";
+            assertThat(SqliteFiles.longValue(db, budget)).isEqualTo(2);
+            SqliteFiles.execute(db, "DELETE FROM command_full_payloads");
+            assertThat(SqliteFiles.longValue(db, budget)).isZero();
+            SqliteFiles.execute(db, "INSERT INTO command_full_payloads VALUES ('e2', 2, 9999999999999, 3, '[1]')");
+            assertThat(SqliteFiles.longValue(db, budget)).isEqualTo(3);
+        }
+    }
+
+    @Test
+    void everyDeclaredTableGoesThroughTheSwap() throws Exception {
+        Pattern ddl = Pattern.compile("(?i)\\bCREATE\\s+(?:VIRTUAL\\s+)?TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?"
+                + "[\"\\x60\\[]?(\\w+)[\"\\x60\\]]?\\s*(?:\\(|USING\\b)");
+        var names = new java.util.TreeSet<String>();
+        try (var files = Files.walk(Path.of("src/main"))) {
+            for (Path path : files.filter(p -> p.toString().matches(".*\\.(java|sql)")).toList()) {
+                ddl.matcher(Files.readString(path)).results().forEach(match -> names.add(match.group(1)));
+            }
+        }
+        assertThat(names).contains("lineage_recovery_cursor", "command_full_payloads", "agent_events", "memory_vec");
+        TrimmedRebuildCutover.installDirtyLog(live);
+        try (Connection db = SqliteFiles.openWritable(live)) {
+            SqliteFiles.execute(db, TrimmedRebuildCutover.STATE_DDL);
+            // Exercise names from optional or transient migrations even when this startup lacks them.
+            for (String table : names) {
+                if (!table.equals("memory_vec") && !SqliteFiles.tableExists(db, "main", table)) {
+                    SqliteFiles.execute(db, "CREATE TABLE " + SqliteFiles.quote(table) + " (id INTEGER PRIMARY KEY)");
+                    SqliteFiles.execute(db, "INSERT INTO " + SqliteFiles.quote(table) + " VALUES (1)");
+                }
+            }
+        }
+        var opts = preparedCutover();
+        TrimmedRebuildCutover.run(opts, new FakeService(), quiet());
+        names.removeAll(List.of("rebuild_dirty_rows", "event_vector_index_state", "memory_vec"));
+        try (Connection db = SqliteFiles.openImmutable(live)) {
+            assertThat(SqliteFiles.strings(db, "SELECT name FROM sqlite_schema WHERE type = 'table'"))
+                    .containsAll(names);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"word = 'First'", "number = 1.0", "id = 2"})
+    void comparesLateWritesByValueAndStorageType(String change) throws Exception {
+        var opts = preparedCutover();
+        try (Connection db = SqliteFiles.openWritable(live)) {
+            SqliteFiles.execute(db, "CREATE TABLE custom(id INTEGER PRIMARY KEY, word TEXT COLLATE NOCASE, number)");
+            SqliteFiles.execute(db, "INSERT INTO custom VALUES (1, 'first', 1)");
+        }
+        var service = new FakeService() {
+            @Override
+            public boolean holdsFile(Path path) {
+                if (calls.contains("holds")) {
+                    try (Connection db = SqliteFiles.openWritable(path)) {
+                        SqliteFiles.execute(db, "UPDATE custom SET " + change);
+                    } catch (SQLException ex) {
+                        throw new AssertionError(ex);
+                    }
+                }
+
+                return super.holdsFile(path);
+            }
+        };
+        assertThatThrownBy(() -> TrimmedRebuildCutover.run(opts, service, quiet())).hasMessageContaining("custom");
+        assertThat(service.calls).endsWith("start").doesNotContain("verify");
     }
 
     private TrimmedRebuildCutover.Options preparedCutover() throws Exception {

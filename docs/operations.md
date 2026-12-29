@@ -1372,9 +1372,10 @@ Swapping a rebuild in for the live database requires the owner's approval at the
    the job. If the volume cannot create hard links, plan an offline migration that preserves
    intervening writes. The command stops the job and waits for the database and its
    sidecars to close. It checkpoints both databases, merges events added since the snapshot,
-   replays logged updates and deletes, copies the other application tables and adds missing
-   schema objects. It runs integrity and foreign key checks, drains the rebuilt WAL, checks
-   for file holders again and prints the backup path.
+   replays logged updates and deletes and copies all other ordinary tables, including tables
+   added after the snapshot. It removes application triggers while copying and restores their
+   definitions in creation order. It checks integrity and foreign keys, drains the rebuilt
+   WAL, checks for file holders again and prints the backup path.
 4. The command takes an exclusive SQLite lock on the original, compares it with the merged
    database and holds the lock through creation of the hard link at
    `<db>.pre-trim-<timestamp>` and atomic replacement of the live path. A nonempty rollback
@@ -1383,22 +1384,23 @@ Swapping a rebuild in for the live database requires the owner's approval at the
 
 The final comparison checks event counts, rowids and all event columns except individual
 fields marked as clipped or deduplicated in a trim record. It checks every live trim record
-and permits new trims. Both dirty-log triggers must exist. Every copied table, including
-`memory_embeddings`, must have the same count and the same rows in both directions.
+and permits new trims. Both dirty-log triggers must exist. The command compares table, index,
+view and trigger definitions, checks each copied table in both directions and preserves the
+`sqlite_sequence` counters for ordinary tables.
 The full-text check covers event rowids and count. Individual postings, index progress,
 the dirty log, rebuild metadata and SQLite statistics are outside the table comparison.
 
 The recorder recreates the vector revision counter and its triggers at startup. With
 sqlite-vec enabled it also rebuilds `memory_vec` from the canonical embeddings.
 The offline command omits those caches, the native index’s backing tables and their
-`sqlite_sequence` counters. It needs no native extension. An unknown table or counter
-stops cutover before the recorder is stopped. Check the named table and use a matching
-version of the recorder before retrying. A changed schema may require a new snapshot.
+`sqlite_sequence` counters. It needs no native extension. An unsupported virtual table or
+duplicate rows without a distinguishing key stop cutover before the recorder is stopped.
+The error names the table. A changed schema may require a new snapshot.
 
 If only lock cleanup fails after replacement, the command warns about the leftover file
 and still restarts and verifies the recorder. If replacement fails, the command checks
-or restores the original before restarting. If
-recovery fails, the recorder stays off and the error names the kept file. Do not overwrite a
+or restores the original before restarting. If recovery fails, the recorder stays off
+and the error names the kept file. Do not overwrite a
 different file that has appeared at the live path. After resolving a failure before replacement,
 retry with the same `--rebuilt` and build ID. The merge rebuilds the tail from the original
 snapshot boundary each time. Once replacement succeeds, `--rebuilt` has become the live

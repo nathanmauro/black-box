@@ -146,24 +146,8 @@ final class RebuildVerification {
     }
 
     private void otherTables(Connection output) throws SQLException {
-        Map<String, Object> tables = new TreeMap<>();
-        boolean allEqual = true;
-        for (String table : RebuildTables.copied(output, "s")) {
-            if (!SqliteFiles.tableExists(output, "main", table)) {
-                tables.put(table, "missing");
-                allEqual = false;
-                continue;
-            }
-            String quoted = SqliteFiles.quote(table);
-            long differing = SqliteFiles.longValue(output, """
-                SELECT (SELECT count(*) FROM (SELECT * FROM s.%1$s EXCEPT SELECT * FROM main.%1$s))
-                     + (SELECT count(*) FROM (SELECT * FROM main.%1$s EXCEPT SELECT * FROM s.%1$s))
-                     + abs((SELECT count(*) FROM s.%1$s) - (SELECT count(*) FROM main.%1$s))
-                """.formatted(quoted));
-            tables.put(table, differing);
-            allEqual &= differing == 0;
-        }
-        check("otherTablesIdentical", allEqual, tables);
+        var differences = RebuildTables.compare(output, "s", "main");
+        check("otherTablesIdentical", differences.values().stream().allMatch(count -> count == 0), differences);
     }
 
     private void fullText(Connection output) throws SQLException {

@@ -128,7 +128,7 @@ public final class TrimmedRebuildCutover {
         long snapshotMaxRowid = preflight(live, rebuilt);
 
         try (Connection source = java.sql.DriverManager.getConnection("jdbc:sqlite:" + live.toUri() + "?mode=ro")) {
-            RebuildTables.copied(source, "main");
+            RebuildTables.preflight(source, "main");
         }
         checkHardLinks(live.getParent());
         progress.println("cutover: stopping the service");
@@ -312,7 +312,7 @@ public final class TrimmedRebuildCutover {
                 throw new IllegalArgumentException(
                         "The snapshot predates the dirty-row log; install it, take a new snapshot and rebuild");
             }
-            RebuildTables.copied(connection, "main");
+            RebuildTables.preflight(connection, "main");
             report.put("buildId", buildId);
 
             return SqliteFiles.longValue(connection, "SELECT snapshot_max_rowid FROM " + STATE_TABLE + " WHERE id = 1");
@@ -360,6 +360,16 @@ public final class TrimmedRebuildCutover {
             long lastChange;
             long liveVersion = SqliteFiles.longValue(target, "PRAGMA live.data_version");
             try {
+                var original = RebuildTables.read(target, "main");
+                var source = RebuildTables.read(target, "live");
+                original.requireSchema(source, true);
+                // Keep the fresh FTS maintenance triggers for the event tail only. Restore
+                // application triggers in live creation order once every table is populated.
+                for (var object : original.schema()) {
+                    if (object.trigger()) {
+                        SqliteFiles.execute(target, "DROP TRIGGER main." + SqliteFiles.quote(object.name()));
+                    }
+                }
                 List<String> eventColumns = sameColumns(target, "agent_events");
                 String columns = String.join(", ", eventColumns);
                 boolean liveTrims = SqliteFiles.tableExists(target, "live", "event_payload_trims");
@@ -384,8 +394,7 @@ public final class TrimmedRebuildCutover {
                 }
                 report.put("rowsAddedSinceSnapshot", added);
                 report.put("dirtyRowsReplayed", replayDirty(target, eventColumns, liveTrims));
-                report.put("tablesCopied", copyOtherTables(target));
-                report.put("schemaObjectsAdded", addMissingSchema(target));
+                copyOtherTables(target, original, source);
                 // Counts alone miss a different event at a reused rowid. The full-text index
                 // also depends on each event retaining its rowid.
                 if (SqliteFiles.longValue(target, """
@@ -465,18 +474,10 @@ public final class TrimmedRebuildCutover {
                         """) != 0) {
             throw new IllegalStateException("Missing or changed live trim record. Refusing to swap.");
         }
-        List<String> liveTables = RebuildTables.copied(guard, "main");
-        if (!liveTables.equals(RebuildTables.copied(guard, "merged"))) {
-            throw new IllegalStateException("Copied tables differ from live tables. Refusing to swap.");
-        }
-        for (String table : liveTables) {
-            String quoted = SqliteFiles.quote(table);
-            if (SqliteFiles.longValue(guard, """
-                    SELECT (SELECT count(*) FROM main.%1$s) != (SELECT count(*) FROM merged.%1$s)
-                        OR EXISTS (SELECT * FROM main.%1$s EXCEPT SELECT * FROM merged.%1$s)
-                        OR EXISTS (SELECT * FROM merged.%1$s EXCEPT SELECT * FROM main.%1$s)
-                    """.formatted(quoted)) != 0) {
-                throw new IllegalStateException("Live table differs from its copy: " + table + ". Refusing to swap.");
+        for (var table : RebuildTables.compare(guard, "main", "merged").entrySet()) {
+            if (table.getValue() != 0) {
+                throw new IllegalStateException(
+                        "Live table differs from its copy: " + table.getKey() + ". Refusing to swap.");
             }
         }
     }
@@ -534,48 +535,34 @@ public final class TrimmedRebuildCutover {
         return ids.size();
     }
 
-    private List<String> copyOtherTables(Connection target) throws SQLException {
-        List<String> copied = RebuildTables.copied(target, "live");
-        for (String table : copied) {
-            if (!SqliteFiles.tableExists(target, "main", table)) {
-                SqliteFiles.execute(
-                        target,
-                        SqliteFiles.stringValue(
-                                target, "SELECT sql FROM live.sqlite_master WHERE type = 'table' AND name = ?", table));
+    private void copyOtherTables(Connection target, RebuildTables original, RebuildTables source) throws SQLException {
+        var added = source.schema().stream().filter(d -> !original.schema().contains(d)).toList();
+        for (var object : added) {
+            if (object.type().equals("table")) {
+                SqliteFiles.execute(target, object.sql());
             }
+        }
+        for (String table : source.copied()) {
             String columns = String.join(", ", sameColumns(target, table));
             String quoted = SqliteFiles.quote(table);
             SqliteFiles.execute(target, "DELETE FROM main." + quoted);
             SqliteFiles.execute(
                     target, "INSERT INTO main.%1$s (%2$s) SELECT %2$s FROM live.%1$s".formatted(quoted, columns));
         }
-
-        return copied;
-    }
-
-    /** Indexes, triggers and views a newer service created after the snapshot. */
-    private List<String> addMissingSchema(Connection target) throws SQLException {
-        List<String> added = new ArrayList<>();
-        try (PreparedStatement statement = target.prepareStatement("""
-            SELECT l.name, l.sql FROM live.sqlite_master l
-             WHERE l.type IN ('index', 'trigger', 'view') AND l.sql IS NOT NULL
-               AND l.name NOT LIKE 'rebuild_dirty%' AND l.name NOT LIKE 'agent_events_fts%'
-               AND l.name NOT IN ('event_vector_revision_insert', 'event_vector_revision_delete',
-                                  'event_vector_revision_update')
-               AND NOT EXISTS (SELECT 1 FROM main.sqlite_master m WHERE m.name = l.name)
-            """);
-                ResultSet rows = statement.executeQuery()) {
-            List<String[]> pending = new ArrayList<>();
-            while (rows.next()) {
-                pending.add(new String[] {rows.getString(1), rows.getString(2)});
-            }
-            for (String[] object : pending) {
-                SqliteFiles.execute(target, object[1]);
-                added.add(object[0]);
+        // Explicit IDs alone do not preserve a high-water mark above the last surviving row.
+        if (SqliteFiles.tableExists(target, "main", "sqlite_sequence")) {
+            SqliteFiles.execute(target, "DELETE FROM main.sqlite_sequence");
+            SqliteFiles.execute(target, "INSERT INTO main.sqlite_sequence " + source.sequences());
+        }
+        // A new unique index may only be valid on the current rows.
+        for (var object : added) {
+            if (object.type().equals("index") || object.type().equals("view")) {
+                SqliteFiles.execute(target, object.sql());
             }
         }
-
-        return added;
+        source.restoreTriggers(target);
+        report.put("tablesCopied", source.copied());
+        report.put("schemaObjectsAdded", added.stream().map(RebuildTables.Definition::name).toList());
     }
 
     /** The shared column list, refusing a schema drift between the two databases. */

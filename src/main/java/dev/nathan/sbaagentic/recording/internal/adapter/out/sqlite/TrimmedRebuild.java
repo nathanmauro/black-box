@@ -144,7 +144,7 @@ public final class TrimmedRebuild {
             SqliteFiles.cloneFile(options.snapshot(), work);
             timings.put("cloneSeconds", seconds(phase));
             try (Connection working = SqliteFiles.openWritable(work)) {
-                prepareWorkingCopy(working);
+                var original = prepareWorkingCopy(working);
                 phase = System.nanoTime();
                 trimAll(groups, working);
                 timings.put("trimSeconds", seconds(phase));
@@ -152,6 +152,7 @@ public final class TrimmedRebuild {
 
                 phase = System.nanoTime();
                 rebuildFullText(working);
+                original.restoreTriggers(working);
                 timings.put("ftsSeconds", seconds(phase));
 
                 phase = System.nanoTime();
@@ -348,31 +349,26 @@ public final class TrimmedRebuild {
         return groups;
     }
 
-    private void prepareWorkingCopy(Connection working) throws SQLException {
+    private RebuildTables prepareWorkingCopy(Connection working) throws SQLException {
         // A scratch clone of the snapshot: crash safety buys nothing here, speed does.
         SqliteFiles.execute(working, "PRAGMA journal_mode = OFF");
         SqliteFiles.execute(working, "PRAGMA synchronous = OFF");
         SqliteFiles.execute(working, "PRAGMA cache_size = -262144");
         SqliteFiles.execute(working, "PRAGMA foreign_keys = OFF");
-        for (String trigger : SqliteFiles.strings(
-                working,
-                "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'agent_events'"
-                        + " AND (name LIKE 'agent_events_fts%' OR name LIKE 'rebuild_dirty%')")) {
+        var original = RebuildTables.preflight(working, "main");
+        // No application trigger may see a partial trim. The index triggers are rebuilt below.
+        for (String trigger : SqliteFiles.strings(working, "SELECT name FROM sqlite_schema WHERE type = 'trigger'")) {
             SqliteFiles.execute(working, "DROP TRIGGER " + SqliteFiles.quote(trigger));
         }
-        RebuildTables.copied(working, "main");
         RebuildTables.removeVectorIndexFromScratchCopy(working);
-        // The recorder installs a fresh revision counter and triggers on startup. Copying
-        // memory_embeddings would advance a restored counter for every delete and insert.
-        for (String operation : List.of("insert", "delete", "update")) {
-            SqliteFiles.execute(working, "DROP TRIGGER IF EXISTS event_vector_revision_" + operation);
-        }
         SqliteFiles.execute(working, "DROP TABLE IF EXISTS event_vector_index_state");
         // Full-text search is rebuilt from scratch after trimming, so trims never touch it.
         SqliteFiles.execute(working, "DROP TABLE IF EXISTS event_fts");
         SqliteFiles.execute(working, "DROP TABLE IF EXISTS " + TrimmedRebuildCutover.DIRTY_TABLE);
         SqliteFiles.execute(working, "DROP TABLE IF EXISTS " + TrimmedRebuildCutover.STATE_TABLE);
         SqliteFiles.execute(working, ToolOutputTrimSqlStore.TRIMS_DDL);
+
+        return original;
     }
 
     private void trimAll(Map<String, List<Target>> groups, Connection working) throws SQLException {
