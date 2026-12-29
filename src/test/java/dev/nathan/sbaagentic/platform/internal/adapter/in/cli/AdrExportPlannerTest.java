@@ -1,10 +1,13 @@
 package dev.nathan.sbaagentic.platform.internal.adapter.in.cli;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.nathan.sbaagentic.memory.MemoryRecallOperations;
 import dev.nathan.sbaagentic.memory.RecallResult;
 import dev.nathan.sbaagentic.memory.RecalledItem;
+import dev.nathan.sbaagentic.recording.IngestionProperties;
+import dev.nathan.sbaagentic.recording.internal.application.RedactionService;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,6 +29,7 @@ class AdrExportPlannerTest {
         Files.writeString(srcDir.resolve("Storage.java"), "class Storage {}", StandardCharsets.UTF_8);
         Path outputDir = project.resolve("docs/adr");
 
+        String marker = "ghp_" + "z".repeat(40);
         RecalledItem older = new RecalledItem(
                 "evt-1",
                 "sess-1",
@@ -34,11 +38,11 @@ class AdrExportPlannerTest {
                 "client-1",
                 project.toString(),
                 Instant.parse("2026-09-01T10:00:00Z"),
-                "Use SQLite WAL mode in src/main/Storage.java",
-                "Keep local setup single-file and fast.",
-                List.of("External Postgres by default"),
+                "Use SQLite WAL mode in src/main/Storage.java {\"token\": \"[REDACTED]\"} " + marker,
+                "Keep {\"password\": \"" + marker + "\"} local setup single-file and fast.",
+                List.of("External Postgres by default " + marker),
                 0.9,
-                List.of("Verify busy_timeout"),
+                List.of("Verify busy_timeout " + marker),
                 null,
                 null,
                 null,
@@ -84,7 +88,7 @@ class AdrExportPlannerTest {
             }
         };
 
-        AdrExportPlanner planner = new AdrExportPlanner(recall);
+        AdrExportPlanner planner = new AdrExportPlanner(recall, new RedactionService(new IngestionProperties()));
 
         var dryRun = planner.export(project, outputDir, 8760, true, false);
         assertThat(dryRun.mode()).isEqualTo("dry-run");
@@ -98,8 +102,22 @@ class AdrExportPlannerTest {
         assertThat(dryRun.decisions().get(1).status()).isEqualTo("Accepted");
         assertThat(dryRun.decisions().get(1).markdown()).contains("- **Supersedes:** `evt-1`");
 
+        Path occupied = Files.createDirectories(project.resolve("existing"));
+        Path existing = occupied.resolve(dryRun.decisions().get(1).filename());
+        Files.writeString(existing, "Maintainer notes");
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertThat(dryRun.toString()).doesNotContain(marker),
+                () -> assertThatThrownBy(() -> planner.export(project, occupied, 8760, true, true))
+                        .isInstanceOf(java.io.IOException.class),
+                () -> assertThat(Files.readString(existing)).isEqualTo("Maintainer notes"),
+                () -> assertThat(occupied.resolve("DECISIONS.md")).doesNotExist());
+
         var applied = planner.export(project, outputDir, 8760, true, true);
         assertThat(applied.applied()).isTrue();
+        assertThat(Files.readString(
+                        outputDir.resolve(applied.decisions().getFirst().filename())))
+                .contains("local setup single-file and fast.", "External Postgres by default", "Verify busy_timeout")
+                .doesNotContain(marker);
         assertThat(Files.exists(outputDir.resolve("DECISIONS.md"))).isTrue();
         assertThat(Files.exists(outputDir.resolve(applied.decisions().get(0).filename())))
                 .isTrue();

@@ -12,7 +12,6 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectWriter;
 import dev.nathan.sbaagentic.memory.MemoryEmbeddingOperations;
-import dev.nathan.sbaagentic.memory.MemoryRecallOperations;
 import dev.nathan.sbaagentic.memory.MemorySearchOperations;
 import dev.nathan.sbaagentic.platform.CliCommands;
 import dev.nathan.sbaagentic.platform.internal.application.DoctorHealth;
@@ -58,7 +57,7 @@ class SbaCliTest {
             summaries,
             model,
             mapper,
-            mock(MemoryRecallOperations.class),
+            mock(AdrExportPlanner.class),
             doctor,
             captures,
             openLoops);

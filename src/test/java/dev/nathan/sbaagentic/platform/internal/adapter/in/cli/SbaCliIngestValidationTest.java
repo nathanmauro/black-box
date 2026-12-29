@@ -10,7 +10,6 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectWriter;
 import dev.nathan.sbaagentic.memory.MemoryEmbeddingOperations;
-import dev.nathan.sbaagentic.memory.MemoryRecallOperations;
 import dev.nathan.sbaagentic.memory.MemorySearchOperations;
 import dev.nathan.sbaagentic.platform.internal.application.DoctorHealthService;
 import dev.nathan.sbaagentic.recording.EventIngestRequest;
@@ -43,7 +42,7 @@ class SbaCliIngestValidationTest {
             mock(SummaryOperations.class),
             mock(SummaryModelOperations.class),
             mapper,
-            mock(MemoryRecallOperations.class),
+            mock(AdrExportPlanner.class),
             mock(DoctorHealthService.class));
 
     @BeforeEach

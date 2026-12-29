@@ -3,16 +3,19 @@ package dev.nathan.sbaagentic.platform.internal.adapter.in.cli;
 import dev.nathan.sbaagentic.memory.MemoryRecallOperations;
 import dev.nathan.sbaagentic.memory.RecallResult;
 import dev.nathan.sbaagentic.memory.RecalledItem;
+import dev.nathan.sbaagentic.recording.ExportRedactor;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -26,6 +29,7 @@ import java.util.regex.Pattern;
  * ({@code docs/adr/NNNN-<slug>.md} and {@code DECISIONS.md}) with optional Git drift inspection.
  * Defaults to dry-run mode unless {@code --apply} is supplied.
  */
+@org.springframework.stereotype.Component
 public final class AdrExportPlanner {
 
     private static final DateTimeFormatter ISO_DATE = DateTimeFormatter.ISO_LOCAL_DATE.withZone(ZoneOffset.UTC);
@@ -34,7 +38,10 @@ public final class AdrExportPlanner {
 
     private final MemoryRecallOperations memoryRecall;
 
-    public AdrExportPlanner(MemoryRecallOperations memoryRecall) {
+    private final ExportRedactor redactor;
+
+    public AdrExportPlanner(MemoryRecallOperations memoryRecall, ExportRedactor redactor) {
+        this.redactor = redactor;
         this.memoryRecall = memoryRecall;
     }
 
@@ -57,7 +64,7 @@ public final class AdrExportPlanner {
         boolean gitRepo = isGitRepository(normalizedProject);
         List<AdrDocument> documents = new ArrayList<>();
         for (int i = 0; i < ordered.size(); i++) {
-            RecalledItem item = ordered.get(i);
+            RecalledItem item = forExport(ordered.get(i));
             int number = i + 1;
             String title = firstNonBlank(item.headline(), "Recorded decision " + number);
             String filename = String.format(Locale.ROOT, "%04d-%s.md", number, slug(title));
@@ -84,7 +91,7 @@ public final class AdrExportPlanner {
                     markdown));
         }
 
-        String indexMarkdown = renderIndexMarkdown(normalizedProject.toString(), documents);
+        String indexMarkdown = renderIndexMarkdown(redactor.redactForSummary(normalizedProject.toString()), documents);
         if (apply) {
             writeOutput(normalizedOutput, documents, indexMarkdown);
         }
@@ -101,6 +108,32 @@ public final class AdrExportPlanner {
                 indexMarkdown);
     }
 
+    // Keep redaction local to each value, before deriving filenames, file references or Markdown.
+    private RecalledItem forExport(RecalledItem item) {
+        return new RecalledItem(
+                redactor.redactForSummary(item.eventId()),
+                redactor.redactForSummary(item.sessionId()),
+                item.kind(),
+                redactor.redactForSummary(item.source()),
+                null,
+                null,
+                item.observedAt(),
+                redactor.redactForSummary(item.headline()),
+                redactor.redactForSummary(item.rationale()),
+                redacted(item.alternatives()),
+                item.confidence(),
+                redacted(item.openLoops()),
+                null,
+                null,
+                null,
+                redactor.redactForSummary(item.supersedesEventId()),
+                redactor.redactForSummary(item.supersededByEventId()));
+    }
+
+    private List<String> redacted(List<String> fields) {
+        return fields == null ? List.of() : fields.stream().map(redactor::redactForSummary).toList();
+    }
+
     private static void writeOutput(Path outputDir, List<AdrDocument> documents, String indexMarkdown)
             throws IOException {
         if (Files.isSymbolicLink(outputDir)) {
@@ -108,21 +141,25 @@ public final class AdrExportPlanner {
         }
         Files.createDirectories(outputDir);
         Path indexFile = outputDir.resolve("DECISIONS.md");
-        writeRegularFile(indexFile, indexMarkdown);
+        var files = new LinkedHashMap<Path, String>();
+        files.put(indexFile, indexMarkdown);
         for (AdrDocument doc : documents) {
             Path target = outputDir.resolve(doc.filename()).normalize();
             if (!target.startsWith(outputDir) || target.equals(outputDir)) {
                 throw new IOException("Refusing to write ADR outside output directory: " + target);
             }
-            writeRegularFile(target, doc.markdown());
+            files.put(target, doc.markdown());
         }
-    }
-
-    private static void writeRegularFile(Path file, String content) throws IOException {
-        if (Files.isSymbolicLink(file)) {
-            throw new IOException("Refusing to overwrite symbolic link: " + file);
+        // Check the entire plan before writing even the index. CREATE_NEW also closes the
+        // race with a file or symlink created after this check.
+        for (Path target : files.keySet()) {
+            if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException("ADR already exists: " + target + ". Choose an empty --output directory.");
+            }
         }
-        Files.writeString(file, content, StandardCharsets.UTF_8);
+        for (var entry : files.entrySet()) {
+            Files.writeString(entry.getKey(), entry.getValue(), StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW);
+        }
     }
 
     static DriftSummary inspectDrift(Path projectRoot, boolean gitRepo, RecalledItem item) {

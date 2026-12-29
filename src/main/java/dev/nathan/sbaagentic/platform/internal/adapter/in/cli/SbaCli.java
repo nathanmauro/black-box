@@ -6,7 +6,6 @@ import static dev.nathan.sbaagentic.platform.internal.adapter.in.cli.CliOptions.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.nathan.sbaagentic.memory.MemoryEmbeddingBackfillRequest;
 import dev.nathan.sbaagentic.memory.MemoryEmbeddingOperations;
-import dev.nathan.sbaagentic.memory.MemoryRecallOperations;
 import dev.nathan.sbaagentic.memory.MemorySearchOperations;
 import dev.nathan.sbaagentic.platform.CliCommands;
 import dev.nathan.sbaagentic.platform.internal.application.DoctorHealthService;
@@ -46,7 +45,7 @@ public class SbaCli implements ApplicationRunner {
     private final SummaryOperations summaryService;
     private final SummaryModelOperations localAiClient;
     private final ObjectMapper objectMapper;
-    private final MemoryRecallOperations memoryRecallOperations;
+    private final AdrExportPlanner adrExport;
 
     private final DoctorHealthService doctorHealth;
     private final RecordingCaptureOperations captureOperations;
@@ -60,7 +59,7 @@ public class SbaCli implements ApplicationRunner {
             SummaryOperations summaryService,
             SummaryModelOperations localAiClient,
             ObjectMapper objectMapper,
-            MemoryRecallOperations memoryRecallOperations,
+            AdrExportPlanner adrExport,
             DoctorHealthService doctorHealth) {
         this(
                 ingestService,
@@ -70,7 +69,7 @@ public class SbaCli implements ApplicationRunner {
                 summaryService,
                 localAiClient,
                 objectMapper,
-                memoryRecallOperations,
+                adrExport,
                 doctorHealth,
                 null,
                 null);
@@ -85,7 +84,7 @@ public class SbaCli implements ApplicationRunner {
             SummaryOperations summaryService,
             SummaryModelOperations localAiClient,
             ObjectMapper objectMapper,
-            MemoryRecallOperations memoryRecallOperations,
+            AdrExportPlanner adrExport,
             DoctorHealthService doctorHealth,
             RecordingCaptureOperations captureOperations,
             OpenLoopOperations openLoops) {
@@ -96,7 +95,7 @@ public class SbaCli implements ApplicationRunner {
         this.summaryService = summaryService;
         this.localAiClient = localAiClient;
         this.objectMapper = objectMapper;
-        this.memoryRecallOperations = memoryRecallOperations;
+        this.adrExport = adrExport;
         this.doctorHealth = doctorHealth;
         this.captureOperations = captureOperations;
         this.openLoops = openLoops;
@@ -266,8 +265,7 @@ public class SbaCli implements ApplicationRunner {
         int withinHours = optionInt(args, "within-hours", 8760);
         boolean includeSuperseded = !args.containsOption("include-superseded") || flag(args, "include-superseded");
         boolean apply = flag(args, "apply");
-        writeJson(new AdrExportPlanner(memoryRecallOperations)
-                .export(project, outputDir, withinHours, includeSuperseded, apply));
+        writeJson(adrExport.export(project, outputDir, withinHours, includeSuperseded, apply));
     }
 
     private void usage() {
