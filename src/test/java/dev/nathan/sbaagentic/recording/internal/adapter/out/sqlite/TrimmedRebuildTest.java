@@ -275,6 +275,10 @@ class TrimmedRebuildTest {
     }
 
     private int runChild(Path log, String... args) throws Exception {
+        return runChild(log, true, args);
+    }
+
+    private int runChild(Path log, boolean configured, String... args) throws Exception {
         String classpath = Arrays.stream(System.getProperty("java.class.path").split(File.pathSeparator))
                 .map(path -> Path.of(path).toAbsolutePath().toString())
                 .collect(Collectors.joining(File.pathSeparator));
@@ -289,7 +293,9 @@ class TrimmedRebuildTest {
         builder.environment().put("HOME", dir.toString());
         builder.environment().put("PATH", "/usr/bin:/bin");
         builder.environment().put("SPRING_DATASOURCE_URL", "");
-        builder.environment().put("SBA_DATASOURCE_URL", "jdbc:sqlite:" + live);
+        if (configured) {
+            builder.environment().put("SBA_DATASOURCE_URL", "jdbc:sqlite:" + live);
+        }
         Process child = builder.directory(dir.toFile())
                 .redirectErrorStream(true)
                 .redirectOutput(log.toFile())
@@ -414,6 +420,21 @@ class TrimmedRebuildTest {
         try (Connection db = SqliteFiles.openImmutable(live)) {
             assertThat(SqliteFiles.stringValue(db, "SELECT text FROM agent_events WHERE id = 'late'"))
                     .isEqualTo("written during rebuild");
+        }
+    }
+
+    @Test
+    void defaultDatabaseIsRefusedByIdentityAndCopiesWithItsNameStillWork() throws Exception {
+        Path db = Files.copy(live, dir.resolve("sba-agentic.db"));
+        Path alias = Files.createLink(dir.resolve("alias.db"), db);
+        Path copy = Files.copy(db, Files.createDirectory(dir.resolve("backup")).resolve(db.getFileName()));
+        Path log = dir.resolve("default.log");
+        for (Path input : List.of(db, alias, copy)) {
+            int exit = runChild(log, false, "dev.nathan.sbaagentic.SbaAgenticApplication",
+                    "rebuild-trimmed", "--snapshot=" + dir.relativize(input), "--threads=2",
+                    "--transcript-root=" + dir.resolve("claude-projects"));
+            assertThat(exit).as(Files.readString(log)).isEqualTo(input.equals(copy) ? 0 : 64);
+            if (!input.equals(copy)) assertThat(Files.readString(log)).contains("Refusing the live recorder");
         }
     }
 

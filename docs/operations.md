@@ -1318,7 +1318,8 @@ before using it for cutover. Keep the snapshot and working directory private.
 database. Use a closed, verified copy. Without starting the server, the command checks the
 two standard user service locations. It looks for a configured database in the
 `spring.datasource.url` system property, then `SPRING_DATASOURCE_URL`, then `SBA_DATASOURCE_URL`,
-using the first nonblank value. SQLite `file:` URLs can contain spaces or use `//localhost`.
+using the first nonblank value. Without an override, the recorder defaults to `./sba-agentic.db`.
+The check compares file identity, including links. SQLite `file:` URLs can contain spaces or use `//localhost`.
 If the command cannot parse the address or the URL names a remote host, it stops before opening
 the snapshot. It refuses the live files and a snapshot with a nonempty WAL. A snapshot can keep
 the name `sba-agentic.db`. A live file at an undeclared custom path cannot always be identified.

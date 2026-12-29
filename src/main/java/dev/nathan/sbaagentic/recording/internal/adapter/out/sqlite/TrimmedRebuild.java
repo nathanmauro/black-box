@@ -232,7 +232,9 @@ public final class TrimmedRebuild {
                 .filter(value -> value != null && !value.isBlank())
                 .findFirst()
                 .orElse(null);
-        if (url != null && !url.startsWith("jdbc:postgresql:")
+        if (url == null) {
+            paths.add(Path.of("sba-agentic.db"));
+        } else if (!url.startsWith("jdbc:postgresql:")
                 && !url.equals("jdbc:sqlite:") && !url.equals("jdbc:sqlite::memory:")) {
             paths.add(configuredFile(url));
         }
