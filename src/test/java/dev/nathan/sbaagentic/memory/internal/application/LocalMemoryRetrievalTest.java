@@ -100,6 +100,13 @@ class LocalMemoryRetrievalTest {
     }
 
     @Test
+    void queryFindsRedactedInProseInsteadOfTheInsertedMarker() {
+        String text = "Authorization: Bearer " + "A7b".repeat(12) + "\n" + "x".repeat(1000) + " redacted by policy";
+        events.ranked.add(match("a", 1, text, null, ""));
+        assertThat(retrieval.lexical("redacted", 1).getFirst().snippet()).contains("redacted by policy");
+    }
+
+    @Test
     void semanticHitsFollowVectorOrderWithCosineScores() {
         embedding.setEnabled(true);
         vectors.ranked = List.of(

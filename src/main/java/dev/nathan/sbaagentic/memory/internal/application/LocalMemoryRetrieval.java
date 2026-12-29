@@ -197,10 +197,12 @@ public class LocalMemoryRetrieval implements MemoryRetrievalOperations {
             return flat;
         }
         // Lowercasing the entire note can change its length. Find offsets in the original string.
+        // A masking marker is not a match for a question about redacted text. Keep offsets intact.
+        String searchable = flat.replace("[REDACTED]", " ".repeat("[REDACTED]".length()));
         int first = -1;
         for (String term : terms) {
             var match = Pattern.compile(term, Pattern.LITERAL | Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE)
-                    .matcher(flat);
+                    .matcher(searchable);
             if (match.find() && (first < 0 || match.start() < first)) {
                 first = match.start();
             }
