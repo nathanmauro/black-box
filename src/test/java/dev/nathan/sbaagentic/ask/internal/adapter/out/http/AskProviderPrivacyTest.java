@@ -9,6 +9,8 @@ import dev.nathan.sbaagentic.ask.AskCitation;
 import dev.nathan.sbaagentic.ask.AskModelProperties;
 import dev.nathan.sbaagentic.ask.AskProperties;
 import dev.nathan.sbaagentic.ask.internal.application.AskDependencyUnavailable;
+import dev.nathan.sbaagentic.recording.IngestionProperties;
+import dev.nathan.sbaagentic.recording.internal.application.RedactionService;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -41,12 +43,44 @@ class AskProviderPrivacyTest {
         models.setEnabled(true);
         models.setBaseUrl(url);
         models.setTimeout(Duration.ofSeconds(2));
-        chat = new LocalAskSynthesizer(models, new AskProperties());
+        var redactor = new RedactionService(new IngestionProperties());
+        chat = new LocalAskSynthesizer(models, new AskProperties(), redactor::redactForSummary);
     }
 
     @AfterEach
     void stop() {
         server.stop(0);
+    }
+
+    @Test
+    void modelReceivesRedactedQuestionsAndHistoricalSources() throws IOException {
+        String stored = "ghp_" + "x".repeat(40);
+        String typed = "glpat-" + "Y7".repeat(15);
+        var citation = new AskCitation(
+                1,
+                "note",
+                "An entry",
+                "fixture",
+                "/example",
+                "session",
+                "client",
+                "2025-01-01T00:00:00Z",
+                "Stored value {\"token\": \"[REDACTED]\"} costs " + stored + " after the key",
+                1.0);
+        String other = "ghp_" + "y".repeat(40);
+        var second = new AskCitation(2, "note", "Next entry", "fixture", "/example", "session", "client",
+                "2025-01-02T00:00:00Z", "Another {\"password\": \"" + other + "\"} detail", 0.9);
+
+        assertThatThrownBy(() -> chat.synthesize("Look up " + typed, List.of(citation, second)))
+                .isInstanceOf(AskDependencyUnavailable.class);
+
+        assertThat(new ObjectMapper()
+                        .readTree(requestBody)
+                        .at("/messages/1/content")
+                        .asText())
+                .contains("Look up", "Stored value", "after the key", "\n[2] Next entry", "Another", "detail")
+                .endsWith("Answer with citations.")
+                .doesNotContain(stored, typed, other);
     }
 
     @Test

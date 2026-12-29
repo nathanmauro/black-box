@@ -3,6 +3,7 @@ package dev.nathan.sbaagentic.ask.internal.adapter.out.http;
 import dev.nathan.sbaagentic.ask.AskCitation;
 import dev.nathan.sbaagentic.ask.AskComponentStatus;
 import dev.nathan.sbaagentic.ask.AskModelProperties;
+import dev.nathan.sbaagentic.ask.AskPromptRedactor;
 import dev.nathan.sbaagentic.ask.AskProperties;
 import dev.nathan.sbaagentic.ask.internal.application.AskDependencyUnavailable;
 import dev.nathan.sbaagentic.ask.internal.application.port.AnswerSynthesizer;
@@ -32,8 +33,10 @@ public class LocalAskSynthesizer implements AnswerSynthesizer {
     private final AskModelProperties localAi;
     private final AskProperties ask;
     private final RestClient restClient;
+    private final AskPromptRedactor redactor;
 
-    public LocalAskSynthesizer(AskModelProperties localAi, AskProperties ask) {
+    public LocalAskSynthesizer(AskModelProperties localAi, AskProperties ask, AskPromptRedactor redactor) {
+        this.redactor = redactor;
         this.localAi = localAi;
         this.ask = ask;
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
@@ -79,7 +82,8 @@ public class LocalAskSynthesizer implements AnswerSynthesizer {
                                             "user",
                                             "content",
                                             clampToBudget(
-                                                    userPrompt(question, citations), localAi.getMaxInputChars()))));
+                                                    userPrompt(question, citations),
+                                                    localAi.getMaxInputChars()))));
             Map<?, ?> response = restClient
                     .post()
                     .uri(localAi.getChatPath())
@@ -113,9 +117,9 @@ public class LocalAskSynthesizer implements AnswerSynthesizer {
         return null;
     }
 
-    private static String userPrompt(String question, List<AskCitation> citations) {
+    private String userPrompt(String question, List<AskCitation> citations) {
         StringBuilder prompt = new StringBuilder();
-        prompt.append("Question:\n").append(question).append("\n\nMemory sources:\n");
+        prompt.append("Question:\n").append(redactor.redact(question)).append("\n\nMemory sources:\n");
         for (AskCitation citation : citations) {
             prompt.append("[")
                     .append(citation.number())
@@ -135,8 +139,8 @@ public class LocalAskSynthesizer implements AnswerSynthesizer {
     }
 
     // Only the server can introduce a new numbered citation line.
-    private static String sourceField(String text) {
-        return text == null ? "" : text.replaceAll("[\\p{Cc}\\p{Zl}\\p{Zp}\\u202a-\\u202e\\u2066-\\u2069]+", " ");
+    private String sourceField(String text) {
+        return text == null ? "" : redactor.redact(text).replaceAll("[\\p{Cc}\\p{Zl}\\p{Zp}\\u202a-\\u202e\\u2066-\\u2069]+", " ");
     }
 
     private static String clampToBudget(String text, int budget) {

@@ -1,12 +1,16 @@
 package dev.nathan.sbaagentic.platform.internal.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import dev.nathan.sbaagentic.ask.AskModelProperties;
+import dev.nathan.sbaagentic.ask.AskPromptRedactor;
 import dev.nathan.sbaagentic.ask.AskProperties;
 import dev.nathan.sbaagentic.memory.MemoryEmbeddingProperties;
 import dev.nathan.sbaagentic.memory.MemoryRecallProperties;
 import dev.nathan.sbaagentic.memory.MemoryVectorProperties;
+import dev.nathan.sbaagentic.recording.ExportRedactor;
 import dev.nathan.sbaagentic.recording.IngestionProperties;
 import dev.nathan.sbaagentic.summary.SummaryExportProperties;
 import dev.nathan.sbaagentic.summary.SummaryModelProperties;
@@ -22,6 +26,18 @@ class SbaConfigurationTest {
     private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
             .withInitializer(new ConfigDataApplicationContextInitializer())
             .withUserConfiguration(SbaConfiguration.class);
+
+    @Test
+    void askUsesTheRedactorThatPreservesTextAfterCredentialFields() {
+        var redactor = mock(ExportRedactor.class);
+        when(redactor.redactForSummary("citation")).thenReturn("masked citation");
+
+        contextRunner
+                .withUserConfiguration(AskPromptConfiguration.class)
+                .withBean(ExportRedactor.class, () -> redactor)
+                .run(context -> assertThat(context.getBean(AskPromptRedactor.class).redact("citation"))
+                        .isEqualTo("masked citation"));
+    }
 
     @Test
     void disablesModelSummariesByDefault() {
