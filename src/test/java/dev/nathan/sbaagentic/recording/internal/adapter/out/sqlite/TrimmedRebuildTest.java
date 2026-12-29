@@ -2,6 +2,7 @@ package dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mockStatic;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.nathan.sbaagentic.recording.ToolOutputMaintenance;
@@ -32,6 +33,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.parallel.Resources;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
@@ -383,6 +386,62 @@ class TrimmedRebuildTest {
         }
     }
 
+    private TrimmedRebuildCutover.Options preparedCutover() throws Exception {
+        TrimmedRebuildCutover.installDirtyLog(live);
+        Path snapshot = Files.copy(live, dir.resolve("snapshot.db"));
+        Path rebuilt = live.resolveSibling("rebuilt.db");
+        var report = TrimmedRebuild.run(options(snapshot, rebuilt, true), quiet());
+
+        return new TrimmedRebuildCutover.Options(
+                live, rebuilt, (String) report.get("buildId"), Clock.fixed(NOW, ZoneOffset.UTC));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"full", "missing", "denied"})
+    void failedReplacementRestoresBeforeStartingOrLeavesTheRecorderOff(String fault) throws Exception {
+        var cutover = preparedCutover();
+        var service = new FakeService();
+        var log = new ByteArrayOutputStream();
+        Path kept = live.resolveSibling("recorder.db.pre-trim-20261213T120000Z");
+        try (var files = mockStatic(Files.class, call -> {
+            if (call.getMethod().getName().equals("move") && cutover.rebuilt().equals(call.getArgument(0))) {
+                if (!fault.equals("full")) {
+                    Files.deleteIfExists(live);
+                }
+                throw new IOException("No space left on device");
+            }
+            if (fault.equals("denied") && call.getMethod().getName().equals("move")
+                    && kept.equals(call.getArgument(0))) {
+                throw new java.nio.file.AccessDeniedException(live.toString());
+            }
+            return call.callRealMethod();
+        })) {
+            assertThatThrownBy(() -> TrimmedRebuildCutover.run(cutover, service, new PrintStream(log)))
+                    .isInstanceOf(IOException.class)
+                    .hasMessageContaining(fault.equals("denied") ? kept.toString() : "No space left");
+        }
+        assertThat(log.toString(StandardCharsets.UTF_8)).contains(kept.toString());
+        boolean denied = fault.equals("denied");
+        assertThat(service.calls).doesNotContain("empty");
+        assertThat(service.calls.contains("start")).isEqualTo(!denied);
+        assertThat(Files.exists(live)).isEqualTo(!denied);
+        try (Connection db = SqliteFiles.openImmutable(denied ? kept : live)) {
+            assertThat(SqliteFiles.stringValue(db, "SELECT text FROM agent_events WHERE id = 'e1'")).isEqualTo(OUTPUT);
+        }
+    }
+
+    @Test
+    void cutoverDoesNotReplaceAnEarlierBackupWithTheSameName() throws Exception {
+        var cutover = preparedCutover();
+        Path kept = Files.writeString(live.resolveSibling("recorder.db.pre-trim-20261213T120000Z"), "older");
+        var service = new FakeService();
+        assertThatThrownBy(() -> TrimmedRebuildCutover.run(cutover, service, quiet()))
+                .isInstanceOf(java.nio.file.FileAlreadyExistsException.class);
+        assertThat(Files.readString(kept)).isEqualTo("older");
+        assertThat(live).isRegularFile();
+        assertThat(service.calls).endsWith("start");
+    }
+
     @Test
     void dryRunWritesNothingAndCutoverRefusesWithoutItsGuards() throws Exception {
         Path snapshot = dir.resolve("snapshot.db");
@@ -469,6 +528,7 @@ class TrimmedRebuildTest {
 
     private static final class FakeService implements TrimmedRebuildCutover.ServiceControl {
         final List<String> calls = new ArrayList<>();
+        Path database;
 
         @Override
         public void stop() {
@@ -477,6 +537,7 @@ class TrimmedRebuildTest {
 
         @Override
         public boolean holdsFile(Path database) {
+            this.database = database;
             calls.add("holds");
 
             return false;
@@ -484,7 +545,7 @@ class TrimmedRebuildTest {
 
         @Override
         public void start() {
-            calls.add("start");
+            calls.add(Files.isRegularFile(database) ? "start" : "empty");
         }
 
         @Override

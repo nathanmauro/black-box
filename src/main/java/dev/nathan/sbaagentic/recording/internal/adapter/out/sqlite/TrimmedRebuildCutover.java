@@ -3,6 +3,7 @@ package dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.sql.Connection;
@@ -26,7 +27,7 @@ import java.util.stream.Collectors;
  * in the moment. Order: stop the service, confirm nothing holds the file, checkpoint both
  * databases to an empty WAL, copy rows captured after the snapshot, replay rows changed since it
  * (logged by triggers installed before the snapshot), re-copy every other table, check integrity,
- * rename within the volume keeping the old file, start the service and verify it.
+ * link the old file, atomically replace the live path, start the service and verify it.
  */
 public final class TrimmedRebuildCutover {
 
@@ -129,7 +130,7 @@ public final class TrimmedRebuildCutover {
 
         progress.println("cutover: stopping the service");
         service.stop();
-        boolean started = false;
+        boolean restart = true;
         try {
             awaitReleased(live);
             checkpointEmpty(live);
@@ -142,18 +143,41 @@ public final class TrimmedRebuildCutover {
                     .withZone(ZoneOffset.UTC)
                     .format(options.clock().instant());
             Path kept = live.resolveSibling(live.getFileName() + ".pre-trim-" + stamp);
-            Files.move(live, kept, StandardCopyOption.ATOMIC_MOVE);
-            Files.move(rebuilt, live, StandardCopyOption.ATOMIC_MOVE);
+            progress.println("cutover: keeping the previous database at " + kept);
+            if (progress.checkError()) {
+                throw new IOException("Cannot report the backup path. Refusing to swap.");
+            }
+            // A kill between two renames would leave no live database. Link first without
+            // overwriting an earlier backup. The only rename replaces the live file atomically.
+            Files.createLink(kept, live);
+            restart = false;
+            try {
+                Files.move(rebuilt, live, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException failed) {
+                try {
+                    if (Files.exists(live, LinkOption.NOFOLLOW_LINKS) && Files.isSameFile(live, kept)) {
+                        Files.delete(kept);
+                    } else {
+                        // Never replace a file another process put at the vacated path.
+                        Files.move(kept, live);
+                    }
+                } catch (IOException restore) {
+                    failed.addSuppressed(restore);
+                    throw new IOException("Recorder left stopped. Original database kept at " + kept, failed);
+                }
+                restart = true;
+                throw failed;
+            }
+            restart = true;
             report.put("previousDatabase", kept.toString());
 
             progress.println("cutover: starting the service");
             service.start();
-            started = true;
+            restart = false;
             service.verify();
             report.put("serviceVerified", true);
         } finally {
-            if (!started) {
-                // Leave the recorder running on whichever file sits at the live path.
+            if (restart && Files.isRegularFile(live)) {
                 service.start();
             }
         }

@@ -1362,5 +1362,11 @@ Swapping a rebuild in for the live database requires the owner's approval at the
    checkpoints both databases to an empty WAL, copies events newer than the snapshot, replays the
    logged updates and deletes, re-copies every other table listed in `sqlite_master` (including
    `sqlite_sequence`), adds indexes and triggers a newer service created, checks integrity,
-   renames the live file to `<db>.pre-trim-<timestamp>` and the rebuild into its place, then
-   bootstraps the job and verifies `/api/status` and one capture.
+   prints the backup path, creates a hard link at `<db>.pre-trim-<timestamp>` and atomically
+   replaces the live file. It then bootstraps the job and verifies `/api/status` and one capture.
+
+If the backup name is taken or the volume cannot create hard links, the original stays in place.
+If replacement fails, the command checks or restores the original before restarting. If recovery
+fails, it leaves the recorder stopped and names the kept database. After an interruption, check
+the live file and the printed backup path before starting the recorder. Never open both names for
+writing if they still refer to the same file.
