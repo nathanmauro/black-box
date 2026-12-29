@@ -7,12 +7,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import jakarta.servlet.AsyncEvent;
 import java.io.IOException;
+import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.web.context.WebServerGracefulShutdownLifecycle;
+import org.springframework.http.HttpOutputMessage;
+import org.springframework.http.converter.StringHttpMessageConverter;
 import org.springframework.mock.web.MockAsyncContext;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -102,6 +107,51 @@ class EventHeartbeatTest {
         int before = checks.get();
         broadcaster.heartbeat();
         assertThat(checks.get()).isEqualTo(before);
+    }
+
+    @Test
+    void shutdownLetsAnInFlightFrameFinishBeforeCompletingTheStream() throws Exception {
+        var writing = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var interrupted = new AtomicBoolean();
+        var converter = new StringHttpMessageConverter() {
+            @Override
+            protected void writeInternal(String text, HttpOutputMessage output) throws IOException {
+                if (text.contains(":heartbeat")) {
+                    writing.countDown();
+                    try {
+                        if (!release.await(2, TimeUnit.SECONDS)) {
+                            throw new IOException("Frame was never released");
+                        }
+                    } catch (InterruptedException ex) {
+                        interrupted.set(true);
+                        Thread.currentThread().interrupt();
+                        throw new IOException("Interrupted while writing a frame", ex);
+                    }
+                }
+                super.writeInternal(text, output);
+            }
+        };
+        var mvc = MockMvcBuilders.standaloneSetup(new FixtureController(broadcaster, () -> true))
+                .setMessageConverters(converter)
+                .build();
+        var stream = mvc.perform(get("/fixture-stream")).andReturn();
+        broadcaster.heartbeat();
+        assertThat(writing.await(2, TimeUnit.SECONDS)).isTrue();
+
+        var shutdown = Thread.ofPlatform().start(broadcaster::stop);
+        try {
+            // Release the write only once shutdown has closed the queue to new frames.
+            await().pollInterval(Duration.ofMillis(5))
+                    .atMost(Duration.ofSeconds(1))
+                    .until(() -> broadcaster.subscriberCount() == 0);
+        } finally {
+            release.countDown();
+        }
+        assertThat(shutdown.join(Duration.ofSeconds(1))).isTrue();
+        assertThat(interrupted.get()).as("shutdown interrupted the frame write").isFalse();
+        assertThat(stream.getAsyncResult(1000)).isNull();
+        assertThat(stream.getResponse().getContentAsString()).isEqualTo(":connected\n\n:heartbeat\n\n");
     }
 
     @Test

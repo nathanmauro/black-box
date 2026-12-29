@@ -100,11 +100,13 @@ class SlowStreamFanoutTest {
             hub.closeAll();
 
             var secondRead = new CountDownLatch(1);
+            var interrupted = new CountDownLatch(1);
             var holdSecond = new AtomicBoolean();
             hub.register(() -> true, "0", false, cursor -> {
                 if (holdSecond.get()) {
                     secondRead.countDown();
                     awaitGate(blocked);
+                    if (Thread.currentThread().isInterrupted()) interrupted.countDown();
                 }
 
                 return EMPTY;
@@ -115,6 +117,7 @@ class SlowStreamFanoutTest {
             long before = System.nanoTime();
             hub.stop();
             assertThat(Duration.ofNanos(System.nanoTime() - before)).isLessThan(Duration.ofSeconds(1));
+            assertThat(interrupted.await(1, TimeUnit.SECONDS)).isTrue();
             assertThat(hub.subscriberCount()).isZero();
         } finally {
             blocked.countDown();

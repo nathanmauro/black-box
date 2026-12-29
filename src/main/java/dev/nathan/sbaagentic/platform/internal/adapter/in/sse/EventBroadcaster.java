@@ -343,15 +343,25 @@ public class EventBroadcaster implements SmartLifecycle {
     }
 
     private void terminate(Subscriber subscriber, boolean complete) {
+        if (markClosed(subscriber, complete)) interruptWorker(subscriber);
+    }
+
+    private static boolean markClosed(Subscriber subscriber, boolean complete) {
         synchronized (subscriber.pending) {
-            if (subscriber.closed) return;
+            if (subscriber.closed) return false;
 
             subscriber.complete = complete;
             subscriber.closed = true;
             subscriber.pending.clear();
             subscriber.pending.notifyAll();
+
+            return true;
         }
-        if (subscriber.worker != null && Thread.currentThread() != subscriber.worker) subscriber.worker.interrupt();
+    }
+
+    private static void interruptWorker(Subscriber subscriber) {
+        Thread worker = subscriber.worker;
+        if (worker != null && worker != Thread.currentThread() && worker.isAlive()) worker.interrupt();
     }
 
     private boolean send(Subscriber subscriber, SseEmitter.SseEventBuilder event) {
@@ -404,7 +414,9 @@ public class EventBroadcaster implements SmartLifecycle {
     @PreDestroy
     void closeAll() {
         List<Subscriber> closing = List.copyOf(subscribers);
-        closing.forEach(this::close);
+        // Interrupting a socket flush truncates the HTTP response. Stop accepting frames and
+        // give in-flight writes the existing shared shutdown budget before cancelling stragglers.
+        closing.forEach(subscriber -> markClosed(subscriber, true));
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(500);
         for (Subscriber subscriber : closing) {
             long remaining = deadline - System.nanoTime();
@@ -418,6 +430,7 @@ public class EventBroadcaster implements SmartLifecycle {
                 break;
             }
         }
+        closing.forEach(EventBroadcaster::interruptWorker);
     }
 
     int subscriberCount() {
