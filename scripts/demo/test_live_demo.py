@@ -74,6 +74,14 @@ class LiveDemoGuardTest(unittest.TestCase):
             timeout=15,
         )
 
+    def test_checks_boundary_build_prerequisites_before_starting(self):
+        self.add_current_jar("black-box-9.9.9.jar")
+        (self.repo / "mvnw").unlink()
+        result = self.run_demo()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--skip-boundaries", result.stderr)
+        self.assertFalse(self.java_record.exists())
+
     def test_refuses_the_installed_recorder_port(self):
         self.env["SBA_DEMO_PORT"] = "8766"
 

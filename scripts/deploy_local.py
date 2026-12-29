@@ -172,6 +172,9 @@ class Deployment:
         if not args.prebuilt_jar:
             if self.repo != self.cwd:
                 raise DeployError('Rebuild checkout must be the installed WorkingDirectory; use --prebuilt-jar for an isolated build')
+            wrapper = self.repo / 'mvnw'
+            if not wrapper.is_file() or not os.access(wrapper, os.X_OK):
+                raise DeployError('Rebuild needs an executable mvnw in the checkout. Restore it or use --prebuilt-jar.')
             pom = ET.parse(self.repo / 'pom.xml').getroot()
             ns = {'m': 'http://maven.apache.org/POM/4.0.0'} if pom.tag.startswith('{') else {}
             prefix = 'm:' if ns else ''
@@ -374,7 +377,7 @@ class Deployment:
                 # Clean may remove target/ entirely; recovery remains outside it.
                 if not self.stopped(self.old_pid):
                     raise DeployError('JAR consumers appeared before Maven')
-                result = run('mvn', '-q', 'clean', '-Pfrontend', *([] if self.args.with_tests else ['-DskipTests']), 'package', timeout=1200)
+                result = run(str(self.repo / 'mvnw'), '-q', 'clean', '-Pfrontend', *([] if self.args.with_tests else ['-DskipTests']), 'package', timeout=1200)
                 (self.recovery / 'build.log').write_text(result.stdout+result.stderr)
                 if result.returncode:
                     raise DeployError('Maven failed; build log is retained with recovery files')

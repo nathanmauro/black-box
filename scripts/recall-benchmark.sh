@@ -53,7 +53,7 @@ esac
 mkdir -p "$report_dir"
 cd "$repo_dir"
 status=0
-mvn -q test \
+./mvnw -q test \
     -Dtest=RecallQualityBenchmarkTest \
     -Dsurefire.failIfNoSpecifiedTests=false \
     -Dsba.bench.iterations="$iterations" \

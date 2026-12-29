@@ -67,7 +67,7 @@ esac
 mkdir -p "$(dirname "$report")"
 rm -f "$report"
 status=0
-mvn -q -f "$repo_dir/pom.xml" test \
+"$repo_dir/mvnw" -q -f "$repo_dir/pom.xml" test \
     -Dtest=OpenLoopReplayTest \
     -Dsurefire.failIfNoSpecifiedTests=false \
     -Dsba.replay.report="$report" \

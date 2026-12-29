@@ -71,7 +71,7 @@ elif cmd == 'curl':
     if not s['alive'] or (not old() and s['scenario'] in ('readiness_failure', 'rollback_failure')): fail()
     print('{"error": "down"}' if s['scenario'] == 'wrong_json' else '{"storage": {"sessions": 1, "events": 1}}')
     print('302' if s['scenario'] == 'redirect' else '200', end='')
-elif cmd == 'mvn':
+elif cmd == 'mvnw':
     if s['alive']:
         (p/'unsafe').write_text('Maven ran while JVM alive'); sys.exit(9)
     jar.unlink()
@@ -137,7 +137,11 @@ class DeployTests(unittest.TestCase):
         self.bin = self.base / 'bin'; self.bin.mkdir()
         fake = self.bin / 'fake'
         fake.write_text(FAKE.replace('#!/usr/bin/env python3', '#!'+sys.executable, 1)); fake.chmod(0o755)
-        for name in ('uname', 'launchctl', 'ps', 'lsof', 'curl', 'mvn', 'cp', 'sleep', 'stat'): (self.bin / name).symlink_to(fake)
+        for name in ('uname', 'launchctl', 'ps', 'lsof', 'curl', 'cp', 'sleep', 'stat'): (self.bin / name).symlink_to(fake)
+        (self.repo / 'mvnw').symlink_to(fake)
+        blocked = self.bin / 'mvn'
+        blocked.write_text('#!/bin/sh\nexit 127\n')
+        blocked.chmod(0o755)
         self.env = dict(os.environ, PATH=str(self.bin)+os.pathsep+os.environ['PATH'], BB_DEPLOY_FIXTURE=str(self.base), SBA_LAUNCHD_LABEL='com.test.blackbox', SBA_LAUNCHD_DOMAIN='gui/'+str(os.getuid()), SBA_LAUNCHD_PLIST=str(self.plist), SBA_JAR_PATH=str(self.jar), SBA_STATUS_URL='http://127.0.0.1:9999/api/status', SBA_DEPLOY_STOP_TIMEOUT='0.2', SBA_DEPLOY_READY_TIMEOUT='0.2')
 
     def deploy(self, scenario='success', prebuilt=False):
@@ -203,11 +207,18 @@ class DeployTests(unittest.TestCase):
         self.assertNotIn('launchctl bootout', self.calls)
         self.assertNotIn('launchctl bootstrap', self.calls)
 
+    def test_missing_wrapper_never_stops(self):
+        (self.repo / 'mvnw').unlink()
+        result = self.deploy()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('mvnw', result.stderr)
+        self.assertNotIn('launchctl bootout', self.calls)
+
     def test_rebuild_success(self):
         result = self.deploy()
         self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
         self.assertEqual(self.jar.read_bytes(), (self.base / 'new.jar').read_bytes())
-        self.assertIn('mvn -q clean -Pfrontend -DskipTests package', self.calls)
+        self.assertIn('mvnw -q clean -Pfrontend -DskipTests package', self.calls)
 
     def test_rendered_service_template_supports_prebuilt_deployment(self):
         rendered = (ROOT / 'scripts/black-box.plist.template').read_text()
@@ -254,7 +265,7 @@ class DeployTests(unittest.TestCase):
     def test_prebuilt_success_never_runs_maven(self):
         result = self.deploy(prebuilt=True)
         self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
-        self.assertNotIn('mvn ', self.calls)
+        self.assertNotIn('mvnw ', self.calls)
         self.assertEqual(self.jar.read_bytes(), (self.base / 'new.jar').read_bytes())
 
     def test_build_failure_after_old_jar_deleted(self): self.assert_restored(self.deploy('build_failure'))
@@ -267,13 +278,13 @@ class DeployTests(unittest.TestCase):
     def test_stop_failure_never_rebuilds_or_replaces(self):
         result = self.deploy('stop_failure')
         self.assertNotEqual(result.returncode, 0)
-        self.assertNotIn('mvn ', self.calls)
+        self.assertNotIn('mvnw ', self.calls)
         self.assertEqual(self.jar.read_bytes(), self.old)
 
     def test_lingering_jvm_never_rebuilds_or_replaces(self):
         result = self.deploy('lingering')
         self.assertNotEqual(result.returncode, 0)
-        self.assertNotIn('mvn ', self.calls)
+        self.assertNotIn('mvnw ', self.calls)
         self.assertEqual(self.jar.read_bytes(), self.old)
 
     def test_invalid_archive_never_stops(self):
@@ -380,7 +391,7 @@ class DeployTests(unittest.TestCase):
         self.plist.write_bytes(plistlib.dumps(self.definition)); self.plist_bytes = self.plist.read_bytes()
         result = self.deploy()
         self.assertNotEqual(result.returncode, 0)
-        self.assertNotIn('mvn ', self.calls)
+        self.assertNotIn('mvnw ', self.calls)
         self.assertNotIn('launchctl bootout', self.calls)
 
     def test_plain_zip_is_not_a_boot_archive(self):

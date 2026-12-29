@@ -16,7 +16,7 @@
 # Usage: scripts/live-demo.sh [--step] [--keep] [--skip-boundaries] [--semantic] [--real-agent]
 #   --step             Wait for Enter between acts, for presenting.
 #   --keep             Leave the recorder and its scratch directory for exploring.
-#   --skip-boundaries  Skip Act 4, which needs Maven.
+#   --skip-boundaries  Skip the Maven wrapper checks in Act 4.
 #   --semantic         Turn on hybrid recall. It needs a local Ollama with nomic-embed-text.
 #   --real-agent       Run Act 2b. It needs a signed-in `claude` CLI and costs a few cents.
 #
@@ -156,6 +156,9 @@ preflight() {
   [[ "$PORT" -ne 8766 ]] || die "Port 8766 belongs to an installed recorder; pick another port."
   [[ -z "$(port_listener_pids)" ]] || die "Port ${PORT} is in use. Set SBA_DEMO_PORT to a free port."
   [[ -f "$SEED_FILE" ]] || die "Seed file is missing: ${SEED_FILE}"
+  if [[ "$SKIP_BOUNDARIES" -eq 0 && ! -x "$PROJECT_DIR/mvnw" ]]; then
+    die "Act 4 needs the executable Maven wrapper (mvnw). Restore it or use --skip-boundaries."
+  fi
   [[ "$SEMANTIC" -eq 0 ]] || embedding_model_is_available \
     || die "--semantic needs ${EMBEDDING_MODEL} on a local Ollama at ${EMBEDDING_URL}."
 }
@@ -691,7 +694,7 @@ boundary_tests() {
 
   (
     cd "$directory"
-    mvn -q test -Dtest='ApplicationModuleStructureTest,PackageArchitectureTest'
+    ./mvnw -q test -Dtest='ApplicationModuleStructureTest,PackageArchitectureTest'
   ) >"${directory}/boundary.log" 2>&1
 }
 
@@ -719,7 +722,6 @@ act_boundaries() {
     note "Skipped by --skip-boundaries."
     return 0
   }
-  command -v mvn >/dev/null 2>&1 || die "mvn is required for Act 4; use --skip-boundaries."
 
   mkdir -p "$copy"
   git -C "$PROJECT_DIR" archive HEAD | tar -x -C "$copy"
