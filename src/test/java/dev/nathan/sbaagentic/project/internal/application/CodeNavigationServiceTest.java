@@ -24,6 +24,8 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 
 class CodeNavigationServiceTest {
 
@@ -213,6 +215,29 @@ class CodeNavigationServiceTest {
     }
 
     @Test
+    @ResourceLock(Resources.SYSTEM_PROPERTIES)
+    void refusesNonMacOpenEvenWhenTheCommandExists() throws Exception {
+        Path repo = gitRepo("other-open");
+        Files.writeString(repo.resolve("file.txt"), "fixture");
+        String key = ProjectKey.of(repo.toString()).encoded();
+        when(catalog.summaries()).thenReturn(List.of(summary(repo, scope(repo.toString()))));
+        Path command = Files.writeString(tempDir.resolve("open"), "#!/bin/sh\nexit 1\n");
+        assertThat(command.toFile().setExecutable(true, true)).isTrue();
+        assertThat(Files.isExecutable(command)).isTrue();
+        var service = new CodeNavigationService(new CodeScopeResolver(catalog), launcher, properties, command);
+        String previous = System.setProperty("os.name", "Linux");
+        try {
+            assertThatThrownBy(() -> service.revealInFinder(new CodeReference(key, "file.txt", null, null, null)))
+                    .isInstanceOf(CodeNavigationException.class)
+                    .satisfies(ex -> assertThat(((CodeNavigationException) ex).code())
+                            .isEqualTo(CodeNavigationError.REVEAL_UNAVAILABLE));
+            assertThat(launcher.commands).isEmpty();
+        } finally {
+            System.setProperty("os.name", previous);
+        }
+    }
+
+    @Test
     void revealsOnlyAfterTheSameSecureResolution() throws Exception {
         assumeTrue(finderCommandPresent(), "Reveal needs the platform Finder command; it is absent on this machine.");
         Path repo = gitRepo("reveal");
@@ -251,7 +276,9 @@ class CodeNavigationServiceTest {
     private static boolean finderCommandPresent() {
         Path command = Path.of("/usr/bin/open");
 
-        return Files.isRegularFile(command) && Files.isExecutable(command);
+        return System.getProperty("os.name", "").startsWith("Mac")
+                && Files.isRegularFile(command)
+                && Files.isExecutable(command);
     }
 
     private CodeNavigationService service() {

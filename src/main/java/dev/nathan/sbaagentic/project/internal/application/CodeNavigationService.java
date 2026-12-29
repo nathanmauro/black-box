@@ -12,18 +12,26 @@ import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 @Service
 public class CodeNavigationService implements CodeNavigationOperations {
 
-    private static final String FINDER_COMMAND = "/usr/bin/open";
+    private final Path finderCommand;
 
     private final CodeScopeResolver resolver;
     private final CommandLauncher launcher;
     private final EditorProperties properties;
 
+    @Autowired
     public CodeNavigationService(CodeScopeResolver resolver, CommandLauncher launcher, EditorProperties properties) {
+        this(resolver, launcher, properties, Path.of("/usr/bin/open"));
+    }
+
+    CodeNavigationService(
+            CodeScopeResolver resolver, CommandLauncher launcher, EditorProperties properties, Path finderCommand) {
+        this.finderCommand = finderCommand;
         this.resolver = resolver;
         this.launcher = launcher;
         this.properties = properties;
@@ -52,12 +60,15 @@ public class CodeNavigationService implements CodeNavigationOperations {
     @Override
     public CodeNavigationResult revealInFinder(CodeReference reference) {
         ResolvedCodeTarget resolved = resolver.resolve(reference);
-        Path command = Path.of(FINDER_COMMAND);
-        if (!Files.isRegularFile(command) || !Files.isExecutable(command)) {
+        Path command = finderCommand;
+        // Linux can provide an unrelated executable at the same path.
+        if (!System.getProperty("os.name", "").startsWith("Mac")
+                || !Files.isRegularFile(command)
+                || !Files.isExecutable(command)) {
             throw failure(CodeNavigationError.REVEAL_UNAVAILABLE, "Finder reveal is unavailable on this machine.");
         }
         try {
-            launcher.launch(List.of(FINDER_COMMAND, "-R", resolved.target().toString()), properties.getTimeout());
+            launcher.launch(List.of(command.toString(), "-R", resolved.target().toString()), properties.getTimeout());
         } catch (CommandLaunchException ex) {
             throw failure(CodeNavigationError.REVEAL_UNAVAILABLE, "Finder could not reveal the file.", ex);
         }
