@@ -3,6 +3,7 @@ package dev.nathan.sbaagentic.platform.internal.adapter.out.model;
 import dev.nathan.sbaagentic.memory.ContinuationModelReply;
 import dev.nathan.sbaagentic.memory.ContinuationSynthesisProperties;
 import dev.nathan.sbaagentic.memory.ContinuationSynthesizer;
+import dev.nathan.sbaagentic.recording.LoopbackAddress;
 import dev.nathan.sbaagentic.summary.ModelCompletion;
 import dev.nathan.sbaagentic.summary.SummaryModelOperations;
 import dev.nathan.sbaagentic.summary.SummaryModelProperties;

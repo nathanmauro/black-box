@@ -5,6 +5,7 @@ import hmac
 import json
 import re
 import sqlite3
+import sys
 from pathlib import Path
 from typing import Annotated, Literal, Any
 from uuid import UUID
@@ -15,6 +16,11 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 from starlette.responses import JSONResponse
 from starlette.routing import Route
+
+# The installed gateway carries this module beside gateway.py.
+if not Path(__file__).with_name("blackbox_loopback.py").is_file():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from blackbox_loopback import is_loopback_host
 
 SOURCE = "chatgpt-work"
 VOICE_ORIGINS = {"chatgpt_voice", "chatgpt_work_voice", "codex_voice", "voice_unknown"}
@@ -62,8 +68,11 @@ def query_value(value):
 
 class BlackBox:
     def __init__(self, base_url, ledger, token=None, voice_project=None):
-        url = httpx.URL(base_url)
-        if url.scheme != "http" or url.host not in ("127.0.0.1", "localhost", "::1") or url.path not in ("", "/"):
+        try:
+            url = httpx.URL(base_url)
+        except httpx.InvalidURL:
+            raise ValueError("The upstream must be a loopback HTTP origin") from None
+        if url.scheme != "http" or not is_loopback_host(url.host) or url.path not in ("", "/"):
             raise ValueError("The upstream must be a loopback HTTP origin")
         # Operator-configured destination for projectless voice captures; None fails those closed.
         self.voice_project = voice_project or None

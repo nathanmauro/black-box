@@ -185,14 +185,11 @@ case "$CLIENT" in codex | claude | manual | sidebar | other) TELEMETRY_CLIENT="$
 case "${SBA_RECALL_PURPOSE:-normal}" in normal | audit | test) TELEMETRY_PURPOSE="${SBA_RECALL_PURPOSE:-normal}" ;; *) TELEMETRY_PURPOSE="unknown" ;; esac
 TELEMETRY_PROJECT="${SBA_RECALL_PROJECT_ALIAS:-unknown}"
 [[ "$TELEMETRY_PROJECT" =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || TELEMETRY_PROJECT="unknown"
-# curl takes "*" (no proxy at all) only as the whole value, so it is never put into a list.
-DIRECT_HOSTS="${no_proxy:-${NO_PROXY:-}}"
-[[ "$DIRECT_HOSTS" == "*" ]] || DIRECT_HOSTS="localhost,127.0.0.1,::1,$DIRECT_HOSTS"
-if ! RESPONSE="$(curl -q --noproxy "$DIRECT_HOSTS" -fsS --max-time 3 \
+source "$(dirname "${BASH_SOURCE[0]}")/recorder-curl.sh" || exit 0
+if ! RESPONSE="$(blackbox_curl "$RECALL_URL" -fsS --max-time 3 \
     -H "X-Blackbox-Client: $TELEMETRY_CLIENT" \
     -H "X-Blackbox-Purpose: $TELEMETRY_PURPOSE" \
-    -H "X-Blackbox-Project: $TELEMETRY_PROJECT" \
-    "$RECALL_URL" 2>/dev/null)"; then
+    -H "X-Blackbox-Project: $TELEMETRY_PROJECT" 2>/dev/null)"; then
     recall_log "unreachable" "$CWD" "$SESSION_ID" 0 0
     exit 0
 fi

@@ -8,6 +8,32 @@ import org.springframework.mock.web.MockHttpServletRequest;
 class ToolOutputControllerTest {
 
     @Test
+    void acceptsMappedIpv4LoopbackOnlyFromTheSocket() {
+        for (String mapped : new String[] {"::ffff:127.0.0.1", "0:0:0:0:0:FFFF:127.0.0.2"}) {
+            assertThat(ToolOutputController.fromLoopback(request(mapped, "localhost", null))).isTrue();
+            assertThat(ToolOutputController.fromLoopback(request("127.0.0.1", "[" + mapped + "]", null))).isFalse();
+            assertThat(ToolOutputController.fromLoopback(request(mapped, "localhost", "http://[" + mapped + "]")))
+                    .isFalse();
+        }
+        for (String remote : new String[] {"::ffff:10.0.0.1", "::ffff:127.2", "::ffff:localhost"}) {
+            assertThat(ToolOutputController.fromLoopback(request(remote, "localhost", null))).isFalse();
+        }
+    }
+
+    @Test
+    void toolOutputUsesTheSameLiteralHostsAsTheRecorder() {
+        assertThat(ToolOutputController.fromLoopback(
+                        request("127.0.0.2", "127.5.6.7:9981", "http://[0:0:0:0:0:0:0:1]:9981")))
+                .isTrue();
+        assertThat(ToolOutputController.fromLoopback(request("127.0.0.2", "[::1].invalid", null)))
+                .isFalse();
+        assertThat(ToolOutputController.fromLoopback(request("127.2", "localhost", null)))
+                .isFalse();
+        assertThat(ToolOutputController.fromLoopback(request("127.0.0.1", "shop.localhost", null)))
+                .isFalse();
+    }
+
+    @Test
     void onlyLoopbackClientsWithLoopbackHostAndOriginMayLoadTranscripts() {
         assertThat(ToolOutputController.fromLoopback(request("127.0.0.1", "localhost:8766", null)))
                 .isTrue();

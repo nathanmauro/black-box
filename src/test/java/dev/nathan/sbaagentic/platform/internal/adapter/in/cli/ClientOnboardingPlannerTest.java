@@ -22,6 +22,23 @@ class ClientOnboardingPlannerTest {
     Path tempDir;
 
     @Test
+    void hookPreviewRecognizesLiteralLoopbackWithoutLookingUpNames() throws Exception {
+        Path repo = tempDir.resolve("repo");
+        fixtureHooks(repo);
+        for (String host : List.of("127.0.0.2", "LOCALHOST", "[0::0001]")) {
+            var report = planner.plan(tempDir, repo, "http://" + host + ":9910", false);
+            assertThat(report.targets())
+                    .as(host)
+                    .extracting(ClientOnboardingPlanner.TargetResult::status)
+                    .containsExactly("would_create", "would_create", "would_create");
+        }
+        for (String host : List.of("shop.localhost", "127.0.0.1.invalid", "127.0.0.01", "[::2]")) {
+            var report = planner.plan(tempDir, repo, "http://" + host + ":9910", false);
+            assertThat(report.targets().getFirst().status()).as(host).startsWith("skipped");
+        }
+    }
+
+    @Test
     void dryRunPreviewsTargetsWithoutCreatingFiles() throws Exception {
         Path home = tempDir.resolve("home");
         Path repo = tempDir.resolve("repo");

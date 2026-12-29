@@ -1,13 +1,10 @@
 package dev.nathan.sbaagentic.recording.internal.adapter.in.web;
 
+import dev.nathan.sbaagentic.recording.LoopbackAddress;
 import dev.nathan.sbaagentic.recording.internal.application.ToolOutputLoader;
 import jakarta.servlet.http.HttpServletRequest;
-import java.net.InetAddress;
-import java.net.URI;
 import java.util.LinkedHashMap;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -25,8 +22,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api")
 public class ToolOutputController {
-
-    private static final Set<String> LOOPBACK_NAMES = Set.of("localhost", "127.0.0.1", "[::1]", "::1");
 
     private final ToolOutputLoader loader;
 
@@ -68,48 +63,19 @@ public class ToolOutputController {
     }
 
     static boolean fromLoopback(HttpServletRequest request) {
-        if (!loopbackAddress(request.getRemoteAddr())) {
+        String address = request.getRemoteAddr();
+        // A dual-stack socket can report IPv4 this way. Keep Host and Origin policy unchanged.
+        if (address != null && address.contains(".")) {
+            address = address.replaceFirst("(?i)^(::|(?:0{1,4}:){5})ffff:(?=127[.])", "");
+        }
+        if ("localhost".equalsIgnoreCase(address) || !LoopbackAddress.isLoopbackHost(address)) {
             return false;
         }
-        String host = request.getHeader(HttpHeaders.HOST);
-        if (host == null || !LOOPBACK_NAMES.contains(hostName(host))) {
+        if (!LoopbackAddress.isLoopbackAuthority(request.getHeader(HttpHeaders.HOST))) {
             return false;
         }
         String origin = request.getHeader(HttpHeaders.ORIGIN);
-        if (origin == null) {
-            return true;
-        }
-        try {
-            String originHost = URI.create(origin).getHost();
 
-            return originHost != null && LOOPBACK_NAMES.contains(originHost.toLowerCase(Locale.ROOT));
-        } catch (IllegalArgumentException malformed) {
-            return false;
-        }
-    }
-
-    private static boolean loopbackAddress(String address) {
-        if (address == null || address.isBlank() || !address.matches("[0-9a-fA-F:.%]+")) {
-            return false;
-        }
-        try {
-            // A numeric literal never triggers a name lookup.
-            return InetAddress.getByName(address).isLoopbackAddress();
-        } catch (java.net.UnknownHostException invalid) {
-            return false;
-        }
-    }
-
-    /** The host part of a Host header: {@code [::1]:8766} gives {@code [::1]}. */
-    private static String hostName(String host) {
-        String value = host.strip().toLowerCase(Locale.ROOT);
-        if (value.startsWith("[")) {
-            int close = value.indexOf(']');
-
-            return close < 0 ? value : value.substring(0, close + 1);
-        }
-        int colon = value.indexOf(':');
-
-        return colon < 0 ? value : value.substring(0, colon);
+        return origin == null || LoopbackAddress.isLoopbackUrl(origin);
     }
 }

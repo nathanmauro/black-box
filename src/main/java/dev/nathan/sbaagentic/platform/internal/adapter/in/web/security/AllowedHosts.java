@@ -1,5 +1,6 @@
 package dev.nathan.sbaagentic.platform.internal.adapter.in.web.security;
 
+import dev.nathan.sbaagentic.recording.LoopbackAddress;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -11,7 +12,6 @@ import java.util.stream.Stream;
 final class AllowedHosts {
     static final String SETTING = "SBA_ALLOWED_HOSTS";
 
-    private static final Pattern LOOPBACK = Pattern.compile("localhost|127(?:\\.\\d{1,3}){3}|\\[::1]");
     private static final Pattern ENTRY = Pattern.compile("(?:[a-z0-9._-]+|\\[[0-9a-f:.]+])(?::\\d{1,5})?");
     private static final Pattern WEB_ORIGIN = Pattern.compile("https?://([^/?#]+)", Pattern.CASE_INSENSITIVE);
     private static final Pattern PORT = Pattern.compile(":\\d*$");
@@ -34,7 +34,7 @@ final class AllowedHosts {
     boolean allowsHost(String host) {
         String authority = host.strip().toLowerCase(Locale.ROOT);
 
-        return LOOPBACK.matcher(withoutPort(authority)).matches() || isConfigured(authority);
+        return LoopbackAddress.isLoopbackAuthority(authority) || isConfigured(authority);
     }
 
     /** A page may call the server that served it, or be served from a configured host name. */

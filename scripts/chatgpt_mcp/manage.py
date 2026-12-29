@@ -221,6 +221,7 @@ def install():
     subprocess.run([uv, "pip", "sync", "--python", str(ROOT / "venv/bin/python"),
                     str(source / "requirements.lock")], check=True)
     (ROOT / "app").mkdir(exist_ok=True)
+    shutil.copy2(source.parent / "blackbox_loopback.py", ROOT / "app")
     for name in ("gateway.py", "manage.py", "smoke.py", "requirements.lock"):
         shutil.copy2(source / name, ROOT / "app" / name)
     credential = ROOT / "gateway-token"

@@ -344,3 +344,15 @@ def test_upstream_cannot_be_arbitrary_remote(tmp_path):
     for url in ("https://example.com", "http://169.254.169.254", "http://127.0.0.1:8766/files"):
         with pytest.raises(ValueError):
             BlackBox(url, tmp_path / "unused.db")
+
+
+@pytest.mark.parametrize("host", ["localhost", "127.33.0.2", "[0:0:0:0:0:0:0:1]"])
+def test_upstream_accepts_literal_loopback(tmp_path, host):
+    backend = BlackBox(f"http://{host}:9901", tmp_path / "temporary.db")
+    backend.http.close()
+
+
+@pytest.mark.parametrize("host", ["shop.localhost", "127.33.0.2.invalid", "127.33.0.256"])
+def test_upstream_refuses_similar_names(tmp_path, host):
+    with pytest.raises(ValueError):
+        BlackBox(f"http://{host}:9901", tmp_path / "unused.db")

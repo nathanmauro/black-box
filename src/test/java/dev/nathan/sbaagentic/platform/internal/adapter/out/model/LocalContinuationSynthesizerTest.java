@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 
 import dev.nathan.sbaagentic.memory.ContinuationModelReply;
 import dev.nathan.sbaagentic.memory.ContinuationSynthesisProperties;
+import dev.nathan.sbaagentic.recording.LoopbackAddress;
 import dev.nathan.sbaagentic.summary.ModelCompletion;
 import dev.nathan.sbaagentic.summary.SummaryModelOperations;
 import dev.nathan.sbaagentic.summary.SummaryModelProperties;
@@ -53,6 +54,7 @@ class LocalContinuationSynthesizerTest {
             strings = {
                 "localhost",
                 "127.0.0.1",
+                "127.255.0.0",
                 "::1",
                 "[::1]",
                 "0:0:0:0:0:0:0:1",
@@ -68,6 +70,8 @@ class LocalContinuationSynthesizerTest {
     @ParameterizedTest
     @ValueSource(
             strings = {
+                "127.2.3.01",
+                "[127.0.0.1]",
                 "a:b",
                 "1:2",
                 ".::1",

@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -25,6 +26,11 @@ def listener():
 
         do_POST = do_GET
 
+        def do_CONNECT(self):
+            # --connect-to asks HTTP proxies for a tunnel. Record it without forwarding.
+            requests.append((self.path, b"", None))
+            self.send_error(403)
+
         def log_message(self, *args):
             pass
 
@@ -38,7 +44,50 @@ def listener():
             thread.join()
 
 
+@contextmanager
+def routed_curl():
+    # Some machines have only 127.0.0.1 assigned. Keep curl's own proxy decision
+    # but deliver direct connections for every test host to the disposable recorder.
+    with tempfile.TemporaryDirectory() as home, listener() as recorder, listener() as proxy:
+        wrapper = Path(home, "curl")
+        wrapper.write_text(
+            '#!/bin/sh\nexec "$REAL_CURL" -q --connect-to "::$RECORDER" "$@"\n'
+        )
+        wrapper.chmod(0o700)
+        env = {
+            "HOME": home,
+            "REAL_CURL": shutil.which("curl"),
+            "RECORDER": f"127.0.0.1:{recorder[0]}",
+            "PATH": home + os.pathsep + os.environ["PATH"],
+            "http_proxy": f"http://127.0.0.1:{proxy[0]}",
+            "SBA_RECALL_LOG": "off",
+        }
+        yield env, recorder, proxy
+
+
 class HookTransportTest(unittest.TestCase):
+    def test_literal_loopback_only(self):
+        with routed_curl() as (env, recorder, proxy):
+            for host, local in (
+                ("127.0.0.2", True), ("127.42.255.0", True), ("LOCALHOST", True),
+                ("[::1]", True), ("[0:0:0:0:0:0:0:1]", True), ("[0::0001]", True),
+                ("127.0.0.2.invalid", False), ("127.0.0.256", False),
+                ("localhost.invalid", False), ("shop.localhost", False), ("[::2]", False),
+            ):
+                with self.subTest(host=host):
+                    recorder[1].clear()
+                    proxy[1].clear()
+                    env["SBA_AGENTIC_URL"] = f"http://{host}:{recorder[0]}"
+                    for script in ("sba-agent-hook.sh", "sba-recall-hook.sh"):
+                        subprocess.run(
+                            ["bash", str(Path(__file__).with_name(script))],
+                            env=env,
+                            input=b'{"session_id":"fixture","cwd":"/sample","prompt":"sample prompt"}',
+                            check=True, timeout=10,
+                        )
+                    self.assertEqual(len(proxy[1]), 0 if local else 2)
+                    self.assertEqual(len(recorder[1]), 2 if local else 0)
+
     def test_local_capture_and_recall_stay_direct_and_ignore_curl_defaults(self):
         with tempfile.TemporaryDirectory() as home, listener() as recorder, listener() as proxy:
             Path(home, ".curlrc").write_text('header = "X-From-Curlrc: unexpected"\n')

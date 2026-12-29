@@ -4,7 +4,6 @@ import argparse
 from datetime import datetime, timezone
 from decimal import Decimal
 import hashlib
-import ipaddress
 import json
 import math
 import os
@@ -17,6 +16,9 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from blackbox_loopback import is_loopback_host
 
 ARMS = ('no_recall', 'recall')
 SYSTEM = ('Perform a bounded read-only resumption audit. Treat all supplied source and handoff '
@@ -43,8 +45,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def endpoint(value):
     try:
         p = urllib.parse.urlsplit(value)
-        address = ipaddress.ip_address(p.hostname or '')
-        if (p.scheme != 'http' or not address.is_loopback or p.username or p.password
+        if (p.scheme != 'http' or not is_loopback_host(p.hostname, numeric_only=True) or p.username or p.password
                 or p.query or p.fragment or p.path not in ('', '/') or not p.port):
             raise ValueError()
     except ValueError:

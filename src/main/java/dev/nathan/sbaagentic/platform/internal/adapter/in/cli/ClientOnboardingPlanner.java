@@ -3,6 +3,7 @@ package dev.nathan.sbaagentic.platform.internal.adapter.in.cli;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.nathan.sbaagentic.recording.LoopbackAddress;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.channels.FileChannel;
@@ -191,12 +192,12 @@ public final class ClientOnboardingPlanner {
     // These hooks send raw capture data and have no authentication. Never redirect them to a
     // remote MCP host or fall back silently to whichever recorder owns the default port.
     private static boolean localHookUrl(String url) {
-        if (!url.matches("http://(localhost|127\\.0\\.0\\.1|\\[::1\\]):[0-9]{1,5}")) {
-            return false;
-        }
-        int port = URI.create(url).getPort();
+        URI endpoint = URI.create(url);
 
-        return port >= 1 && port <= 65535;
+        return "http".equalsIgnoreCase(endpoint.getScheme())
+                && LoopbackAddress.isLoopbackUri(endpoint)
+                && endpoint.getPort() > 0
+                && endpoint.getRawPath().isEmpty();
     }
 
     private static TargetResult unsupportedHookUrl(String id, Path file) {

@@ -1,4 +1,4 @@
-package dev.nathan.sbaagentic.platform.internal.adapter.out.model;
+package dev.nathan.sbaagentic.recording;
 
 import java.net.URI;
 import java.util.ArrayList;
@@ -12,15 +12,16 @@ import java.util.regex.Pattern;
  * are compared as text and never resolved, so {@code 0.0.0.0}, LAN names and any other host are
  * refused.
  */
-final class LoopbackAddress {
+public final class LoopbackAddress {
 
+    private static final Pattern AUTHORITY = Pattern.compile("([^:\\[\\]]+|\\[[0-9:]+])(?::[0-9]{1,5})?");
     private static final Pattern IPV4 = Pattern.compile("\\d{1,3}(?:\\.\\d{1,3}){3}");
     private static final Pattern HEX_GROUP = Pattern.compile("[0-9a-f]{1,4}");
     private static final List<Integer> IPV6_LOOPBACK = List.of(0, 0, 0, 0, 0, 0, 0, 1);
 
     private LoopbackAddress() {}
 
-    static boolean isLoopbackUrl(String url) {
+    public static boolean isLoopbackUrl(String url) {
         if (url == null || url.isBlank()) {
 
             return false;
@@ -34,15 +35,27 @@ final class LoopbackAddress {
         }
     }
 
-    static boolean isLoopbackUri(URI uri) {
-
+    public static boolean isLoopbackUri(URI uri) {
         return uri != null && uri.getHost() != null && isLoopbackHost(uri.getHost());
     }
 
-    static boolean isLoopbackHost(String rawHost) {
-        String host = rawHost.strip().toLowerCase(Locale.ROOT);
+    /** A Host header must contain the whole name and brackets around IPv6. */
+    public static boolean isLoopbackAuthority(String authority) {
+        if (authority == null) {
+            return false;
+        }
+        var match = AUTHORITY.matcher(authority.strip());
+
+        return match.matches() && isLoopbackHost(match.group(1));
+    }
+
+    public static boolean isLoopbackHost(String rawHost) {
+        if (rawHost == null || rawHost.isBlank() || !rawHost.equals(rawHost.strip())) {
+            return false;
+        }
+        String host = rawHost.toLowerCase(Locale.ROOT);
         if (host.startsWith("[") && host.endsWith("]")) {
-            host = host.substring(1, host.length() - 1);
+            return IPV6_LOOPBACK.equals(ipv6Groups(host.substring(1, host.length() - 1)));
         }
         if (host.equals("localhost")) {
 
@@ -51,8 +64,7 @@ final class LoopbackAddress {
         if (IPV4.matcher(host).matches()) {
             String[] octets = host.split("\\.");
             for (String octet : octets) {
-                if (Integer.parseInt(octet) > 255) {
-
+                if ((octet.length() > 1 && octet.startsWith("0")) || Integer.parseInt(octet) > 255) {
                     return false;
                 }
             }

@@ -67,6 +67,7 @@ class EvaluationTests(unittest.TestCase):
         for origin in ('https://127.0.0.1:9', 'http://example.com:8', 'http://localhost:8',
                        'http://127.0.0.1:8/private', 'http://u:p@127.0.0.1:8',
                        'http://127.0.0.1:8?query=x', 'http://127.0.0.1:8#x',
+                       'http://[::1%25lo0]:8', 'http://[::0.0.0.1]:8',
                        'file:///private', 'http://127.0.0.1'):
             with self.subTest(origin=origin), self.assertRaises(e.EvalError):
                 e.endpoint(origin)

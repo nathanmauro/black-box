@@ -12,13 +12,33 @@ class AllowedHostsTest {
 
     @ParameterizedTest
     @ValueSource(
-            strings = {"localhost", "localhost:8766", "LOCALHOST:8766", "127.0.0.1:8766", "127.0.0.2", "[::1]:8766"})
+            strings = {
+                "localhost",
+                "localhost:8766",
+                "LOCALHOST:8766",
+                "127.0.0.1:8766",
+                "127.0.0.2",
+                "[::1]:8766",
+                "[0:0:0:0:0:0:0:1]:9888"
+            })
     void thisMachineIsAlwaysAllowed(String host) {
         assertThat(standard.allowsHost(host)).isTrue();
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "box.example", "box.example:8766", "localhost.box.example", "127.0.0.1.box.example"})
+    @ValueSource(
+            strings = {
+                "",
+                "box.example",
+                "box.example:8766",
+                "localhost.box.example",
+                "127.0.0.1.box.example",
+                "127.255.0.256",
+                "127.0.0.01",
+                "shop.localhost",
+                "[::1].invalid",
+                "127.2"
+            })
     void anyOtherNameIsRefusedUnlessConfigured(String host) {
         assertThat(standard.allowsHost(host)).isFalse();
     }

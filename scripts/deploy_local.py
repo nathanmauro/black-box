@@ -20,6 +20,8 @@ import xml.etree.ElementTree as ET
 from xml.parsers.expat import ExpatError
 import zipfile
 
+from blackbox_loopback import is_loopback_host
+
 
 class DeployError(Exception):
     pass
@@ -165,7 +167,7 @@ class Deployment:
             raise DeployError('SBA_PORT must agree with the installed plist')
         self.url = os.environ.get('SBA_STATUS_URL', f'http://127.0.0.1:{self.port}/api/status')
         url = urlsplit(self.url)
-        if url.scheme != 'http' or url.hostname not in ('127.0.0.1', 'localhost', '::1') or (url.port or 80) != self.port or url.path != '/api/status' or url.query or url.fragment or url.username or url.password:
+        if url.scheme != 'http' or not is_loopback_host(url.hostname) or (url.port or 80) != self.port or url.path != '/api/status' or url.query or url.fragment or url.username or url.password:
             raise DeployError('Readiness must use the installed local port and /api/status without credentials')
         if not args.prebuilt_jar:
             if self.repo != self.cwd:
@@ -263,7 +265,7 @@ class Deployment:
             raise DeployError('Cannot verify readiness port ownership')
         if set(listener.stdout.split()) != {str(pid)}:
             return False
-        result = run('curl', '--noproxy', '*', '--max-time', '2', '--fail', '--silent', '--show-error', '--write-out', '\n%{http_code}', self.url)
+        result = run('curl', '-q', '--noproxy', '*', '--max-time', '2', '--fail', '--silent', '--show-error', '--write-out', '\n%{http_code}', self.url)
         if result.returncode:
             return False
         try:

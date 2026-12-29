@@ -122,7 +122,7 @@ class DeployTests(unittest.TestCase):
         self.repo = self.base / 'checkout'
         (self.repo / 'scripts').mkdir(parents=True)
         (self.repo / 'target').mkdir()
-        for name in ('deploy-local.sh', 'deploy_local.py'):
+        for name in ('deploy-local.sh', 'deploy_local.py', 'blackbox_loopback.py'):
             if (ROOT / 'scripts' / name).exists(): shutil.copy2(ROOT / 'scripts' / name, self.repo / 'scripts' / name)
         (self.repo / 'pom.xml').write_text('<project><artifactId>sba-agentic</artifactId><version>0.1.0</version></project>')
         self.jar = self.repo / 'target/sba-agentic-0.1.0.jar'
@@ -354,6 +354,19 @@ class DeployTests(unittest.TestCase):
         result = self.deploy(prebuilt=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn('launchctl bootout', self.calls)
+
+    def test_status_accepts_other_loopback_addresses(self):
+        self.env['SBA_STATUS_URL'] = 'http://127.5.6.7:9999/api/status'
+        result = self.deploy(prebuilt=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(self.env['SBA_STATUS_URL'], self.calls)
+
+    def test_status_refuses_loopback_lookalikes(self):
+        for host in ('127.0.0.1.invalid', '127.0.0.256', 'shop.localhost'):
+            self.env['SBA_STATUS_URL'] = f'http://{host}:9999/api/status'
+            result = self.deploy(prebuilt=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn('launchctl bootout', self.calls)
 
     def test_mismatched_port_never_stops(self):
         self.env['SBA_STATUS_URL'] = 'http://127.0.0.1:9998/api/status'
