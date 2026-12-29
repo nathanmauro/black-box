@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import textwrap
 import unittest
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -66,6 +67,63 @@ def routed_curl():
 
 
 class HookTransportTest(unittest.TestCase):
+    def test_linked_hooks_find_the_helper_and_standalone_copies_still_send(self):
+        with routed_curl() as (env, recorder, proxy):
+            home = Path(env["HOME"])
+            log = home / "recall.log"
+            env["SBA_RECALL_LOG"] = str(log)
+            for mode, host in (("links", "127.0.0.2"), ("copies", "127.0.0.1")):
+                directory = home / mode
+                directory.mkdir()
+                env["SBA_AGENTIC_URL"] = f"http://{host}:{recorder[0]}"
+                for name in ("sba-agent-hook.sh", "sba-recall-hook.sh"):
+                    original = Path(__file__).resolve().with_name(name)
+                    installed = directory / name
+                    if mode == "links":
+                        middle = directory / ("link-" + name)
+                        middle.symlink_to(original)
+                        installed.symlink_to(middle.name)
+                    else:
+                        shutil.copy(original, installed)
+                    subprocess.run(
+                        ["bash", str(installed)],
+                        env=env,
+                        input=b'{"session_id":"fixture","cwd":"/sample","prompt":"sample prompt"}',
+                        check=True,
+                        timeout=10,
+                    )
+                self.assertEqual(proxy[1], [])
+                self.assertEqual(len(recorder[1]), 2)
+                self.assertTrue(recorder[1][0][0].startswith("/api/events"))
+                self.assertTrue(recorder[1][1][0].startswith("/api/recall"))
+                recorder[1].clear()
+            outcomes = [row.split("\t")[2] for row in log.read_text().splitlines()]
+            self.assertEqual(outcomes, ["empty", "missing-helper:empty"])
+
+    def test_standalone_hooks_keep_the_same_loopback_policy(self):
+        directory = Path(__file__).resolve().parent
+        helper = (directory / "recorder-curl.sh").read_text().split("\n", 1)[1]
+        with routed_curl() as (env, recorder, proxy):
+            for name in ("sba-agent-hook.sh", "sba-recall-hook.sh"):
+                hook = Path(env["HOME"]) / name
+                shutil.copy(directory / name, hook)
+                for host, local in (("127.0.0.2", True), ("[0::1]", True), ("127.0.0.2.invalid", False)):
+                    with self.subTest(script=name, host=host):
+                        recorder[1].clear()
+                        proxy[1].clear()
+                        env["SBA_AGENTIC_URL"] = f"http://{host}:{recorder[0]}"
+                        subprocess.run(
+                            ["bash", str(hook)],
+                            env=env,
+                            input=b'{"session_id":"fixture","cwd":"/sample","prompt":"sample prompt"}',
+                            check=True,
+                            timeout=10,
+                        )
+                        self.assertEqual(len(proxy[1]), 0 if local else 1)
+                        self.assertEqual(len(recorder[1]), 1 if local else 0)
+                with self.subTest(script=name, helper="same rules"):
+                    self.assertIn(textwrap.indent(helper, "    "), hook.read_text())
+
     def test_literal_loopback_only(self):
         with routed_curl() as (env, recorder, proxy):
             for host, local in (

@@ -14,12 +14,53 @@ else
     SBA_AGENTIC_URL="${SBA_AGENTIC_URL:-http://localhost:8766}"
     SBA_AGENTIC_URL="${SBA_AGENTIC_URL%/}"
 fi
-source "$(dirname "${BASH_SOURCE[0]}")/recorder-curl.sh" || exit 0
+# Follow installed links to the distributed helpers. A standalone copy still works.
+hook_file="${BASH_SOURCE[0]}"
+while [[ -L "$hook_file" ]]; do
+    link="$(readlink "$hook_file")" || break
+    [[ "$link" == /* ]] || link="$(dirname "$hook_file")/$link"
+    hook_file="$link"
+done
+SCRIPT_DIR="$(cd -P "$(dirname "$hook_file")" && pwd -P)"
+if [[ ! -r "$SCRIPT_DIR/recorder-curl.sh" ]] || ! source "$SCRIPT_DIR/recorder-curl.sh"; then
+    # Standalone installs still need the same proxy policy. The transport test checks parity.
+    blackbox_loopback_url() {
+        local LC_ALL=C authority host address
+        local octet='(0|[1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5])'
+        [[ "$1" =~ ^[Hh][Tt][Tt][Pp][Ss]?://([^/?#]+) ]] || return 1
+        authority="${BASH_REMATCH[1]##*@}"
+        [[ "$authority" =~ ^([^:]+|\[[0-9:]+\])(:[0-9]+)?$ ]] || return 1
+        host="${BASH_REMATCH[1]}"
+        if [[ "$host" =~ ^[Ll][Oo][Cc][Aa][Ll][Hh][Oo][Ss][Tt]$ || "$host" =~ ^127(\.$octet){3}$ ]]; then
+            return 0
+        fi
+
+        # :: must stand for at least one zero group. Omit it and count the written groups.
+        [[ "$host" == \[*\] ]] || return 1
+        address="${host:1:${#host}-2}"
+        case "$address" in
+            ::*) address="${address#::}" ;;
+            *::*) address="${address/::/:}" ;;
+            *) [[ "$address" =~ ^(0{1,4}:){7}0{0,3}1$ ]]; return ;;
+        esac
+        [[ "$address" =~ ^(0{1,4}:){0,6}0{0,3}1$ ]]
+    }
+
+    blackbox_curl() {
+        local url="$1" direct="${no_proxy:-${NO_PROXY:-}}"
+        shift
+        # A list entry like localhost also matches subdomains. Only a complete star disables
+        # every proxy, so leave the user's value intact unless the actual target is local.
+        if blackbox_loopback_url "$url"; then
+            direct='*'
+        fi
+        command curl -q --noproxy "$direct" "$@" -- "$url"
+    }
+fi
 SOURCE="${SBA_AGENT_SOURCE:-${1:-unknown}}"
 
 if [[ "${SBA_CAPTURE_DURABLE:-0}" == "1" && "${2:-}" != "--outbox-supervised" ]]; then
     command -v python3 >/dev/null 2>&1 || exit 0
-    SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
     # The foreground supervisor bounds stdin reading, normalization, enqueue, and HTTP together.
     # It waits for this invocation only and cleans up its own child group on timeout or signal.
     exec python3 "$SCRIPT_DIR/capture_outbox.py" _hook "$SOURCE"
@@ -248,7 +289,6 @@ def compact_post_tool($raw; $durable):
 '
 
 if [[ "${SBA_CAPTURE_DURABLE:-0}" == "1" ]]; then
-    SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
     # Keep the same jq field precedence/role/lineage. Read large text and tools from stdin rather
     # than process arguments, and omit rawHook before the in-memory sanitizer opens queue storage.
     printf '%s' "$PAYLOAD" | jq \
