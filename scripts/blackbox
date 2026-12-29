@@ -73,7 +73,7 @@ Usage: ./scripts/blackbox <command> [options]
 
 High-level commands:
   demo                               Run the isolated quickstart demo (throwaway DB + sample recall)
-  start [--offline] [--port=8766]    Start the Black Box server (--offline disables all external/model calls)
+  start [--offline] [--port=8766]    Start the Black Box server (optionally with the offline profile)
   doctor --url=<server> [--check]    Read recorder health from a running server
                                      --check exits 0 for ok, 1 for alert, 2 for unknown
   status [--url=http://127.0.0.1:8766]
@@ -89,6 +89,9 @@ CLI commands (run directly against the local database without starting the HTTP 
   sessions [--limit=25]              List recent recorded sessions
   search <query> [--limit=25]        Search recorded events
   ingest [--text=<note>] [...]       Capture a manual event
+  handoff < handoff.json             Capture a handoff from JSON on stdin
+  unaccounted [--repo=<path>]        List unresolved open loops
+  rebuild-trimmed --snapshot=<file>  Check a verified SQLite copy before rebuilding it
   summarize <session-id>             Summarize a recorded session
   summarize-missing [--limit=10]     Summarize sessions that lack a summary
   embeddings-backfill [--apply]      Preview or backfill missing memory embeddings
@@ -133,6 +136,15 @@ start)
   else
     exec java -jar "$JAR" --server.port="$port" "${pass_args[@]+"${pass_args[@]}"}"
   fi
+  ;;
+init)
+  JAR="$(ensure_jar)"
+  for arg in "$@"; do
+    case "$arg" in
+    --repo-root | --repo-root=*) exec java -jar "$JAR" "$@" ;;
+    esac
+  done
+  exec java -jar "$JAR" "$@" --repo-root="$PROJECT_DIR"
   ;;
 doctor)
   # Preserve the standalone JAR command and its Spring options unless remote mode is selected.
@@ -198,9 +210,9 @@ status)
   done
   source "$PROJECT_DIR/scripts/hooks/recorder-curl.sh"
   if command -v jq >/dev/null 2>&1; then
-    blackbox_curl "${url%/}/api/status" -fsS | jq .
+    blackbox_curl "${url%/}/api/status" -fsS --connect-timeout 3 --max-time 15 | jq .
   else
-    blackbox_curl "${url%/}/api/status" -fsS
+    blackbox_curl "${url%/}/api/status" -fsS --connect-timeout 3 --max-time 15
     printf '\n'
   fi
   ;;
