@@ -1329,7 +1329,8 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             boolean lastQuote = arrow && line.starts() && !bareKey;
             boolean continues = arrow && wholeLine && bareKey && line.tabsOnly();
             int level = line.starts() ? line.level() : lineBreakRun(text, matcher);
-            boolean authorization = name.equalsIgnoreCase("authorization") || name.equalsIgnoreCase("proxy-authorization");
+            String normalized = NOT_NAME_LETTER.matcher(name.toLowerCase(Locale.ROOT)).replaceAll("");
+            boolean authorization = normalized.equals("authorization") || normalized.equals("proxyauthorization");
             AssignmentValue value =
                     assignmentValue(text, valueStart, level, wholeLine, lastQuote, continues, line.closer(), authorization);
             searchFrom = value.end();
@@ -1665,7 +1666,10 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
         }
         String prefix = "";
         // "Basic" is an ordinary word too, so its credential has to follow on the same line.
-        String scheme = text.regionMatches(true, start, "Basic ", 0, 6) ? "Basic" : "Bearer";
+        String scheme = text.regionMatches(true, start, "Basic ", 0, 6)
+                        || text.regionMatches(true, start, "Basic\t", 0, 6)
+                ? "Basic"
+                : "Bearer";
         int schemeEnd = start + scheme.length();
         if (text.regionMatches(true, start, scheme, 0, scheme.length())
                 && schemeEnd < text.length()

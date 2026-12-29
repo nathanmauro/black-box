@@ -2,6 +2,26 @@
   "provenance": "Synthetic golden cases from src/test/java/dev/nathan/sbaagentic/event/RedactionServiceTest.java and EventIngestServiceTest.java; additional local-outbox cases are explicitly marked.",
   "javaCases": [
     {
+      "input": ["proxy_authorization: Token ", "sample", "123"],
+      "expected": "proxy_authorization: [REDACTED]"
+    },
+    {
+      "input": ["PROXY_AUTHORIZATION=Token ", "sample", "123"],
+      "expected": "PROXY_AUTHORIZATION=[REDACTED]"
+    },
+    {
+      "input": ["proxyAuthorization: Digest ", "username=\"demo\", nonce=\"", "example\""],
+      "expected": "proxyAuthorization: [REDACTED]"
+    },
+    {
+      "input": ["Authorization: Basic\t", "sample", "123"],
+      "expected": "Authorization: Basic [REDACTED]"
+    },
+    {
+      "input": ["Authorization: Bearer\t", "sample", "123"],
+      "expected": "Authorization: Bearer [REDACTED]"
+    },
+    {
       "input": ["xox", "e-", "A7bA7bA7bA7bA7bA7bA7bA7bA7bA7bA7bA7b"],
       "expected": "[REDACTED]"
     },
