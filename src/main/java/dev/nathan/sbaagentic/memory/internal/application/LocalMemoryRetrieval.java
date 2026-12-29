@@ -120,7 +120,7 @@ public class LocalMemoryRetrieval implements MemoryRetrievalOperations {
 
     @Override
     public List<MemoryHit> semantic(String query, int limit) {
-        if (query == null || query.isBlank()) {
+        if (limit <= 0 || query == null || query.isBlank()) {
             return List.of();
         }
         if (!semanticEnabled()) {
@@ -134,7 +134,10 @@ public class LocalMemoryRetrieval implements MemoryRetrievalOperations {
         }
 
         Map<String, Double> scores = new LinkedHashMap<>();
-        for (ScoredKey key : vectorStore.knnEvents(embedded, limit, ignored -> true)) {
+        // Hydration removes superseded decisions. Leave room for their replacements while
+        // keeping the ID lookup bounded, including on SQLite builds with small bind limits.
+        int candidates = Math.min(limit, 125) * 4;
+        for (ScoredKey key : vectorStore.knnEvents(embedded, candidates, ignored -> true)) {
             // Nearest is not relevant: below recall's floor a neighbour would only pad the answer.
             if (!admits(key.score())) {
                 continue;
@@ -146,6 +149,7 @@ public class LocalMemoryRetrieval implements MemoryRetrievalOperations {
         List<String> noTerms = List.of();
 
         return events.events(new ArrayList<>(scores.keySet())).stream()
+                .limit(limit)
                 .map(match -> hit(withScore(match, scores.get(match.id())), snippet(match.text(), noTerms)))
                 .toList();
     }

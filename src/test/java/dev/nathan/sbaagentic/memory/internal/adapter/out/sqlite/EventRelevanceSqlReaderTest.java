@@ -45,6 +45,32 @@ class EventRelevanceSqlReaderTest {
     EventTextIndex textIndex;
 
     @Test
+    void askSkipsReplacedDecisionsInLexicalAndVectorResults() {
+        String term = uniqueTerm();
+        String old = capture("Decision", term + " " + term + " " + term);
+        String current = capture("Decision", "Choose the current " + term);
+        jdbcTemplate.update(
+                "INSERT INTO decision_replacements "
+                        + "(superseded_event_id, superseding_event_id, created_at) VALUES (?, ?, ?)",
+                old,
+                current,
+                Instant.now().toString());
+
+        try {
+            var fallback = new EventRelevanceSqlReader(jdbcTemplate, "sqlite", new NotReadyIndex());
+            for (var leg : List.of(reader, fallback)) {
+                assertThat(leg.rank(List.of(term), 1)).extracting(EventMatch::id).containsExactly(current);
+                assertThat(leg.events(List.of(old, current)))
+                        .extracting(EventMatch::id)
+                        .containsExactly(current);
+            }
+        } finally {
+            // Other tests share this database and delete their events between cases.
+            jdbcTemplate.update("DELETE FROM decision_replacements WHERE superseded_event_id = ?", old);
+        }
+    }
+
+    @Test
     void readyIndexRanksByBm25AndMatchesAnyTerm() {
         String rare = uniqueTerm();
         String common = uniqueTerm();

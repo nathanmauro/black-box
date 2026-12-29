@@ -165,6 +165,7 @@ public class EventRelevanceSqlReader implements EventRelevanceReader {
               FROM agent_events e
               LEFT JOIN agent_sessions s ON s.id = e.session_id
              WHERE e.id IN (%s)
+               AND NOT EXISTS (SELECT 1 FROM decision_replacements r WHERE r.superseded_event_id = e.id)
             """.formatted(String.join(", ", Collections.nCopies(eventIds.size(), "?")));
         Map<String, EventMatch> byId = new LinkedHashMap<>();
         for (EventMatch match : jdbcTemplate.query(sql, mapper(0.0), eventIds.toArray())) {
@@ -210,6 +211,8 @@ public class EventRelevanceSqlReader implements EventRelevanceReader {
                       FROM event_fts
                      WHERE event_fts MATCH ?
                        AND rowid > ?
+                       AND rowid NOT IN (SELECT old.rowid FROM decision_replacements r
+                                        JOIN agent_events old ON old.id = r.superseded_event_id)
                      ORDER BY score
                      LIMIT ?) m
               JOIN agent_events e ON e.rowid = m.rowid
@@ -245,6 +248,7 @@ public class EventRelevanceSqlReader implements EventRelevanceReader {
                   FROM agent_events e
                   LEFT JOIN agent_sessions s ON s.id = e.session_id
                  WHERE (%s)
+                   AND NOT EXISTS (SELECT 1 FROM decision_replacements r WHERE r.superseded_event_id = e.id)
                    %s
                  ORDER BY %s
                  LIMIT ?

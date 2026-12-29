@@ -98,6 +98,25 @@ class LocalMemoryRetrievalTest {
     }
 
     @Test
+    void supersededNearestNeighbourDoesNotUseTheOnlyCitationSlot() {
+        embedding.setEnabled(true);
+        vectors.ranked = List.of(
+                new MemoryVectorStore.ScoredKey("event:old", 0.99),
+                new MemoryVectorStore.ScoredKey("event:current", 0.92),
+                new MemoryVectorStore.ScoredKey("event:another", 0.91));
+        // The SQL reader omits the superseded id during hydration.
+        events.byId.put("current", match("current", 0, "Current decision", null, ""));
+        events.byId.put("another", match("another", 0, "Another decision", null, ""));
+
+        assertThat(retrieval.semantic("paraphrased question", 1))
+                .extracting(MemoryHit::id)
+                .containsExactly("current");
+        assertThat(vectors.requested).isBetween(2, 500);
+        retrieval.semantic("many", Integer.MAX_VALUE);
+        assertThat(vectors.requested).isBetween(1, 500);
+    }
+
+    @Test
     void semanticDropsNeighboursBelowTheRecallRelevanceFloor() {
         embedding.setEnabled(true);
         recall.setRelevanceFloor(0.61);
@@ -230,9 +249,11 @@ class LocalMemoryRetrievalTest {
 
     private static final class FakeVectors implements MemoryVectorStore {
         private List<ScoredKey> ranked = List.of();
+        private int requested;
 
         @Override
         public List<ScoredKey> knn(EmbeddingVector query, int k, Predicate<String> keyFilter) {
+            requested = k;
             return ranked.stream()
                     .filter(key -> keyFilter.test(key.key()))
                     .limit(k)
