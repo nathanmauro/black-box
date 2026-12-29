@@ -195,7 +195,7 @@ start_recorder() {
 
   (
     cd "$DEMO_DIR"
-    exec env -i "${runtime_env[@]}" java -jar "$JAR" \
+    exec env -i "${runtime_env[@]}" java "-Duser.home=$DEMO_DIR" -jar "$JAR" \
       --spring.config.location=classpath:/application.yml --spring.profiles.active=default
   ) >"$log_file" 2>&1 &
   APP_PID=$!

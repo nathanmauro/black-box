@@ -196,7 +196,7 @@ step "Starting the recorder on the demo database (local AI OFF, embeddings OFF)"
 # and self-contained. stdout/stderr go to the log file for troubleshooting.
 # Spring/JVM overrides, profiles, and working-directory application files must not
 # redirect the demo into an installed database or enable model/provider calls.
-runtime_env=("PATH=$PATH" "HOME=$HOME" "LANG=${LANG:-C}"
+runtime_env=("PATH=$PATH" "HOME=$DEMO_DIR" "LANG=${LANG:-C}"
   "SBA_DATASOURCE_URL=${DATASOURCE_URL}" "SBA_PORT=${PORT}"
   "SBA_BIND_ADDRESS=127.0.0.1" "SBA_LOCAL_AI_ENABLED=false"
   "SBA_MEMORY_EMBEDDING_ENABLED=false"
@@ -205,7 +205,7 @@ runtime_env=("PATH=$PATH" "HOME=$HOME" "LANG=${LANG:-C}"
 [[ -z "${JAVA_HOME:-}" ]] || runtime_env+=("JAVA_HOME=$JAVA_HOME")
 (
   cd "$DEMO_DIR"
-  exec env -i "${runtime_env[@]}" java -jar "${JAR}" \
+  exec env -i "${runtime_env[@]}" java "-Duser.home=$DEMO_DIR" -jar "${JAR}" \
     --spring.config.location=classpath:/application.yml --spring.profiles.active=default
 ) >"${LOG_FILE}" 2>&1 &
 APP_PID=$!

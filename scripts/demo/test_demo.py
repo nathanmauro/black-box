@@ -87,6 +87,8 @@ class DemoIsolationTest(unittest.TestCase):
         self.assertEqual(actual["env"]["SBA_BIND_ADDRESS"], "127.0.0.1")
         self.assertIn("--spring.config.location=classpath:/application.yml", actual["args"])
         directory = Path(actual["cwd"])
+        self.assertEqual(Path(actual["env"]["HOME"]).resolve(), directory)
+        self.assertIn("-Duser.home=" + actual["env"]["HOME"], actual["args"])
         self.assertTrue(directory.name.startswith("black-box-demo."), directory)
         self.assertEqual(directory.parent, self.root)
         self.assertEqual(directory.stat().st_mode & 0o777, 0o700)

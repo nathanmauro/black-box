@@ -167,7 +167,9 @@ class RecorderJarTest(unittest.TestCase):
 
         self.run_launcher("demo.sh")
 
-        self.assertEqual(json.loads(self.java_record.read_text())[:2], ["-jar", str(jar)])
+        arguments = json.loads(self.java_record.read_text())
+        self.assertTrue(arguments[0].startswith("-Duser.home="))
+        self.assertEqual(arguments[1:3], ["-jar", str(jar)])
         self.assertFalse(self.maven_record.exists())
 
     def test_unreadable_project_version_stops_before_any_build(self):

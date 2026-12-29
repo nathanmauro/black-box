@@ -119,7 +119,7 @@ class LiveDemoGuardTest(unittest.TestCase):
         record = json.loads(self.java_record.read_text())
         scratch = record["env"]["HOME"]
         self.assertTrue(scratch.startswith(str(self.root)))
-        self.assertEqual(record["args"][:2], ["-jar", str(jar)])
+        self.assertEqual(record["args"][:3], ["-Duser.home=" + scratch, "-jar", str(jar)])
         self.assertIn("--spring.config.location=classpath:/application.yml", record["args"])
         self.assertEqual(record["env"]["SBA_DATASOURCE_URL"], f"jdbc:sqlite:{scratch}/demo.db")
         self.assertEqual(record["env"]["SBA_PORT"], "18989")
