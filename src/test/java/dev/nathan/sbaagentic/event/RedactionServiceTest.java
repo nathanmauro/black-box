@@ -34,6 +34,13 @@ class RedactionServiceTest {
     }
 
     @Test
+    void theScanBoundaryDoesNotLeaveTheStartOfAProviderToken() {
+        String prefix = "ghp_" + "A7b".repeat(14);
+        String text = " ".repeat(49_985) + prefix;
+        assertThat(redactionService().redact(text)).doesNotContain("A7b").contains("[REDACTED]");
+    }
+
+    @Test
     void redactsPrivateKeyBlocks() {
         RedactionService redactionService = redactionService();
 

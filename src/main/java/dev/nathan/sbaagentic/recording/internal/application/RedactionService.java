@@ -62,6 +62,9 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
     // Clip oversized unredacted input before applying any rules. Anything past this
     // scan budget is dropped rather than stored unscanned; replacements may expand it.
     private static final int MAX_SCAN_CHARS = 50_000;
+    private static final Pattern PARTIAL_PROVIDER = Pattern.compile(
+            "\\b(?:sk-|gh[pousr]_|xox[baprs]-|github_pat_|AKIA|ASIA|A3T[A-Z0-9]|"
+                    + "glpat-|npm_|[rs]k_(?:live|test)_|AIza|xapp-|eyJ|xoxe-|glrt-|whsec_|GOCSPX-|hf_)");
     // The tree walk recurses once per level and the rules at each leaf need stack of their own;
     // anything deeper than any real tool payload is replaced whole rather than walked.
     private static final int MAX_TREE_DEPTH = 256;
@@ -424,7 +427,7 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
         // The marker is not part of the value. An unclosed quoted credential at the scan
         // boundary must consume the retained value without swallowing that marker.
         String scanned = body.length() > MAX_SCAN_CHARS ? body.substring(0, clipLength(body)) : body;
-        String result = applyRules(scanned, rules);
+        String result = applyRules(truncated ? maskClippedProvider(scanned) : scanned, rules);
         // HTML-safe JSON escapes for < and > (u003c and u003e after a backslash) and unicode-escaped
         // quotes can hide a whole credential pair. Scan the first result again with those escapes
         // decoded: spans it replaced stay replaced, so this scan can only add replacements, and its
@@ -438,6 +441,22 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
         }
 
         return result + (truncated ? CLIP_MARKER : "");
+    }
+
+    // A truncated provider token may be too short for the ordinary rules. Only its
+    // final run can cross the scan boundary. Search that run once, as the hook does.
+    private static String maskClippedProvider(String text) {
+        int start = text.length();
+        while (start > 0) {
+            char ch = text.charAt(start - 1);
+            if (!(ch < 128 && Character.isLetterOrDigit(ch)) && "_./+=-".indexOf(ch) < 0) {
+                break;
+            }
+            start--;
+        }
+        Matcher marker = PARTIAL_PROVIDER.matcher(text);
+
+        return marker.find(start) ? text.substring(0, marker.start()) + REDACTED : text;
     }
 
     private static String applyRules(String text, List<RedactionRule> rules) {
