@@ -77,7 +77,8 @@ export default function ActivityPage(props: ActivityPageProps = {}) {
   });
   const availableProjects = createMemo(() => (projects.error ? [] : projects()));
   const requestedProjectKey = createMemo(() => {
-    if (cardsActive()) {
+    // An unscoped session or event link must resolve across projects from the first render.
+    if (cardsActive() || (params.project === undefined && (params.session || params.event))) {
       return undefined;
     }
 

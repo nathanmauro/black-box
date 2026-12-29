@@ -314,6 +314,8 @@ describe("ActivityPage", () => {
 
     expect(await screen.findByRole("button", { name: /All projects/ })).toBeInTheDocument();
     await waitFor(() => expect(apiMocks.getProjects).toHaveBeenCalled());
+    expect(await screen.findByRole("heading", { name: "Catalog cleanup" })).toBeInTheDocument();
+    expect(apiMocks.getProjectSessions).not.toHaveBeenCalled();
     expect(params.project).toBeUndefined();
     expect(params.session).toBe("session-2");
     expect(params.event).toBe("event-old");
