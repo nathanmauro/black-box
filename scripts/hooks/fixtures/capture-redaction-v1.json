@@ -1,6 +1,18 @@
 {
   "provenance": "Synthetic golden cases from src/test/java/dev/nathan/sbaagentic/event/RedactionServiceTest.java and EventIngestServiceTest.java; additional local-outbox cases are explicitly marked.",
+  "maskedIn01848d80": [
+    "%sed for access", "%sable to read", "%s scheme=bearer for staging",
+    "%s \"Authentication\" in docs/authentication.md", "raw;%s", "%s;tail", "Basic %s", "Bearer %s"
+  ],
   "javaCases": [
+    {
+      "input": ["Authorization: cred ", "for access"],
+      "expected": "Authorization: [REDACTED] access"
+    },
+    {
+      "input": ["Proxy-Authorization: raw;", "tail"],
+      "expected": "Proxy-Authorization: [REDACTED]"
+    },
     {
       "input": ["[\"Authorization: ApiKey ", "YW", "J=\", 1, \"field\"]"],
       "expected": "[\"Authorization: [REDACTED]\", 1, \"field\"]"
@@ -75,15 +87,16 @@
     },
     {
       "input": ["Authorization: check ", "\"Authentication\" in docs/authentication.md"],
-      "expected": "Authorization: check \"Authentication\" in docs/authentication.md"
+      "expected": "Authorization: [REDACTED] in docs/authentication.md"
     },
     {
       "input": ["Authorization: use ", "scheme=bearer for staging"],
-      "expected": "Authorization: use scheme=bearer for staging"
+      "expected": "Authorization: [REDACTED] for staging",
+      "outboxExpected": "Authorization: [REDACTED] [REDACTED] staging"
     },
     {
       "input": ["Authorization: unable ", "to validate"],
-      "expected": "Authorization: unable to validate"
+      "expected": "Authorization: [REDACTED] validate"
     },
     {
       "input": ["Authorization: token ", "sample", "123 for staging"],
@@ -143,15 +156,15 @@
     },
     {
       "input": ["Authorization: see ", "\"Authentication\" in docs/authentication.md"],
-      "expected": "Authorization: see \"Authentication\" in docs/authentication.md"
+      "expected": "Authorization: [REDACTED] in docs/authentication.md"
     },
     {
       "input": ["Authorization: use ", "mode=oauth2 for staging"],
-      "expected": "Authorization: use mode=oauth2 for staging"
+      "expected": "Authorization: [REDACTED] for staging"
     },
     {
       "input": ["Authorization: failed ", "to validate"],
-      "expected": "Authorization: failed to validate"
+      "expected": "Authorization: [REDACTED] validate"
     },
     {
       "input": ["Authorization: Token ", "demo", "123; next"],

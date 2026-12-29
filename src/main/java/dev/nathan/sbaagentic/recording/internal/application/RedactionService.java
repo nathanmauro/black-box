@@ -81,13 +81,6 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             + "}+(?:\"|u00(?:22|27))|[\"']|)(" + NAME + ")\\1(\\s*+(?:=>|=\\\\{1," + MAX_ESCAPE_RUN
             + "}+u003e|[=:])\\s*+)");
     private static final Pattern HEADER_SCHEME = Pattern.compile("[A-Za-z0-9!#$%&'*+.^_`|~-]++[ \\t]++");
-    // Only preserve grammatical status reports and documentation references. An
-    // ambiguous pair of words can still be a scheme and credential.
-    private static final Pattern AUTH_PROSE = Pattern.compile(
-            "(?:[a-z]+(?:ed|able)[ \\t]++(?:to|for)[ \\t]++[a-z]"
-                    + "|(?!(?:token|basic|bearer|digest|apikey)\\b)[a-z]++[ \\t]++"
-                    + "(?:[\"'][A-Z][A-Za-z ]++[\"'][ \\t]++in[ \\t]++[a-z]++/"
-                    + "|(?:mode|scheme)=[a-z0-9_-]{1,24}+[ \\t]++for[ \\t]++[a-z]))");
     private static final Pattern AUTH_QUOTED = Pattern.compile(
             "\"(?:[^\"\\\\\\r\\n]|\\\\[^\\r\\n])*+(?:\"|(?=[\\r\\n]|$))"
                     + "|'(?:[^'\\\\\\r\\n]|\\\\[^\\r\\n])*+(?:'|(?=[\\r\\n]|$))");
@@ -1363,10 +1356,6 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             int level = line.starts() ? line.level() : lineBreakRun(text, matcher);
             String normalized = NOT_NAME_LETTER.matcher(name.toLowerCase(Locale.ROOT)).replaceAll("");
             boolean authorization = normalized.equals("authorization") || normalized.equals("proxyauthorization");
-            if (authorization && !arrow && AUTH_PROSE.matcher(text).region(valueStart, text.length()).lookingAt()) {
-                searchFrom = valueStart;
-                continue;
-            }
             int headerStart = authorization ? matcher.start(2) : -1;
             AssignmentValue value =
                     assignmentValue(text, valueStart, level, wholeLine, lastQuote, continues, line.closer(), headerStart);
@@ -1802,7 +1791,9 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
                 afterMarker = true;
                 continue;
             }
-            if (",}]".indexOf(current) >= 0 || authorization && current == ';') {
+            // A semicolon can be part of an opaque value. Only preserve it between words.
+            if (",}]".indexOf(current) >= 0 || authorization && current == ';'
+                    && end + 1 < text.length() && Character.isWhitespace(text.charAt(end + 1))) {
                 break;
             }
             if (current == '"' || current == '\'') {

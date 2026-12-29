@@ -34,6 +34,23 @@ class RedactionServiceTest {
     }
 
     @Test
+    void neverExposeValuesMaskedIn01848d80() throws Exception {
+        var fixture = java.nio.file.Path.of("scripts/hooks/fixtures/capture-redaction-v1.json");
+        var patterns = new ObjectMapper().readTree(fixture.toFile()).required("maskedIn01848d80");
+        var service = redactionService();
+        // Each release output hid the marker. Vary it using only letters so it can resemble prose.
+        for (int i = 0; i < 256; i++) {
+            String marker = "sample" + (char) ('a' + i / 16) + (char) ('a' + i % 16);
+            for (String header : List.of("Authorization: ", "Proxy-Authorization:\t")) {
+                for (var pattern : patterns) {
+                    String input = header + pattern.asText().formatted(marker);
+                    assertThat(service.redact(input)).as(input).contains("[REDACTED]").doesNotContain(marker);
+                }
+            }
+        }
+    }
+
+    @Test
     void theScanBoundaryDoesNotLeaveTheStartOfAProviderToken() {
         String prefix = "ghp_" + "A7b".repeat(14);
         String text = " ".repeat(49_985) + prefix;

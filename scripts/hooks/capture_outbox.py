@@ -46,14 +46,6 @@ PRIVATE_END = re.compile(r"-----END [^\r\n-]{0,80}PRIVATE KEY-----", re.I)
 ASSIGNMENT = re.compile(r'''(?<![A-Za-z0-9_-])(["']?)([A-Za-z0-9_-]+)\1(\s*(?:=(?!>|\\{1,15}u003[eE])|:)\s*)''')
 AUTH_SCHEME = re.compile(r"(basic|bearer)\s+", re.I)
 HEADER_SCHEME = re.compile(r"[A-Za-z0-9!#$%&'*+.^_`|~-]+[ \t]+")
-# Preserve grammatical status reports and documentation references. A pair of
-# ordinary words is ambiguous, so keep masking it as a scheme and credential.
-AUTH_PROSE = re.compile(
-    r"""(?:[a-z]+(?:ed|able)[ \t]+(?:to|for)[ \t]+[a-z]"""
-    r"""|(?!(?:token|basic|bearer|digest|apikey)\b)[a-z]+[ \t]+"""
-    r"""(?:["'][A-Z][A-Za-z ]+["'][ \t]+in[ \t]+[a-z]+/"""
-    r"""|(?:mode|scheme)=[a-z0-9_-]{1,24}[ \t]+for[ \t]+[a-z]))"""
-)
 AUTH_QUOTED = re.compile(
     r""""(?:[^"\\\r\n]|\\[^\r\n])*(?:"|(?=[\r\n]|$))"""
     r"""|'(?:[^'\\\r\n]|\\[^\r\n])*(?:'|(?=[\r\n]|$))"""
@@ -61,9 +53,7 @@ AUTH_QUOTED = re.compile(
 AUTH_PARAM = re.compile(r"""[A-Za-z0-9_.-]+[ \t]*=[ \t]*(?![=\s,;}\]])""")
 AUTH_VALUE = re.compile(r"""(?:\[REDACTED\]|[^\s,;}\]"'])+""")
 AUTH_COMMA = re.compile(r"""[ \t]*,[ \t]*""")
-BEARER = re.compile(
-    r"\b((?:scheme|mode)=bearer)(?=[ \t]+for[ \t]+[a-z])|\bbearer\s+[A-Za-z0-9._~+/=-]+", re.I
-)
+BEARER = re.compile(r"\bbearer\s+[A-Za-z0-9._~+/=-]+", re.I)
 # Keep provider examples shared with RedactionServiceTest in capture-redaction-v1.json.
 GENERATED = r"(?=[a-z_-]{0,64}[A-Z0-9])"
 TOKEN_CHAR = re.compile(r"[A-Za-z0-9_./+=-]")
@@ -169,7 +159,7 @@ def redact_text(value):
             text = text[: partial.start()] + REDACTED
     for pattern in PROVIDERS:
         text = pattern.sub(REDACTED, text)
-    text = BEARER.sub(lambda m: m.group(1) or "Bearer " + REDACTED, text)
+    text = BEARER.sub("Bearer " + REDACTED, text)
 
     # Tokenize keys once, then scan each selected value once. Avoid keyword-dense regex
     # backtracking and Python 3.11-only possessive expressions.
@@ -193,8 +183,6 @@ def redact_text(value):
             replacement = quote + REDACTED + (quote if end <= len(text) and text[end - 1:end] == quote else "")
         else:
             authorization = key_kind(match.group(2)) in ("authorization", "proxyauthorization")
-            if authorization and AUTH_PROSE.match(text, start):
-                continue
             scheme = AUTH_SCHEME.match(text, start)
             if scheme:
                 end = scheme.end()
@@ -216,7 +204,10 @@ def redact_text(value):
             while end < len(text) and not text[end].isspace():
                 if text.startswith(REDACTED, end):
                     end += len(REDACTED)
-                elif text[end] in ",}]" or ((scheme or authorization) and text[end] == ";"):
+                elif text[end] in ",}]" or (
+                    (scheme or authorization) and text[end] == ";"
+                    and end + 1 < len(text) and text[end + 1].isspace()
+                ):
                     break
                 elif scheme and quoted and end == quoted.end() and text[end] == "(":
                     break

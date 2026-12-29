@@ -589,9 +589,8 @@ Known limits:
   headers, including Token, ApiKey and Digest. They also recognize the underscore and camel-case
   proxy header names. Both mask recognized Slack refresh tokens, GitLab runner tokens,
   Stripe webhook secrets, Google OAuth client secrets and Hugging Face tokens.
-  They keep some ordinary instructions and status text, such as
-  `Authorization: failed to validate`. An unfamiliar scheme and its credential can look like
-  two ordinary words, so ambiguous prose can still lose those words.
+  The value is masked even when it reads like prose. For example,
+  `Authorization: failed to validate` becomes `Authorization: [REDACTED] validate`.
 - Other formats keep their credential: Maven `settings.xml` `<password>…</password>`, .NET
   `<add key="DbPassword" value="…" />`, `aws configure set aws_secret_access_key …`,
   `gh secret set NAME --body …`, Makefile `DB_PASSWORD := …` and `API_TOKEN ?= …`, a `.netrc`

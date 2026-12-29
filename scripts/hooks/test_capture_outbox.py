@@ -685,15 +685,27 @@ class OutboxTest(unittest.TestCase):
         for index, fixture in enumerate(fixtures["javaCases"] + fixtures["outboxCases"]):
             with self.subTest(case=index):
                 text = "".join(fixture["input"])
-                self.assertEqual(outbox.redact_text(text), fixture["expected"])
+                self.assertEqual(outbox.redact_text(text), fixture.get("outboxExpected", fixture["expected"]))
+
+    def test_never_expose_values_masked_in_01848d80(self):
+        fixtures = json.loads((HERE / "fixtures" / "capture-redaction-v1.json").read_text())
+        for i in range(256):
+            marker = "sample" + chr(ord("a") + i // 16) + chr(ord("a") + i % 16)
+            for header in ("Authorization: ", "Proxy-Authorization:\t"):
+                for pattern in fixtures["maskedIn01848d80"]:
+                    text = header + pattern % marker
+                    result = outbox.redact_text(text)
+                    self.assertIn("[REDACTED]", result, text)
+                    self.assertNotIn(marker, result, text)
 
     def test_authorization_schemes_preserve_adjacent_punctuation(self):
         for scheme in ("Basic", "Bearer"):
             for gap in ("\t", " \t", " "):
-                for tail in (",next", "}next", "]next", ";next"):
+                for tail in (",next", "}next", "]next", "; next", ";next"):
                     with self.subTest(scheme=scheme, gap=gap, tail=tail):
                         text = f"Authorization: {scheme}{gap}SYNTHETIC_VALUE=={tail}"
-                        expected = f"Authorization: {scheme} [REDACTED]{tail}"
+                        suffix = "" if tail == ";next" else tail
+                        expected = f"Authorization: {scheme} [REDACTED]{suffix}"
                         self.assertEqual(outbox.redact_text(text), expected)
                         self.assertEqual(outbox.redact_text(expected), expected)
 
