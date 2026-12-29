@@ -41,7 +41,7 @@ public final class LaunchdRecorderService implements TrimmedRebuildCutover.Servi
     public boolean holdsFile(Path database) throws IOException {
         // The WAL and shared-memory files count: a holder of either can still write pages back.
         List<String> command = new ArrayList<>(List.of("lsof", "-t"));
-        for (String suffix : List.of("", "-wal", "-shm")) {
+        for (String suffix : List.of("", "-wal", "-shm", "-journal")) {
             Path file = Path.of(database + suffix);
             if (Files.exists(file)) {
                 command.add(file.toString());

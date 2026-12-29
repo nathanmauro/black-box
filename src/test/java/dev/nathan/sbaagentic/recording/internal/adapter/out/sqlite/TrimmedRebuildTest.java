@@ -474,6 +474,18 @@ class TrimmedRebuildTest {
         assertThat(cutover.rebuilt()).isRegularFile();
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void nonemptyJournalIsNeverDiscarded(boolean atLive) throws Exception {
+        var opts = preparedCutover();
+        Path journal = Files.writeString(Path.of((atLive ? live : opts.rebuilt()) + "-journal"), "pending");
+        var service = new FakeService();
+        assertThatThrownBy(() -> TrimmedRebuildCutover.run(opts, service, quiet()))
+                .hasMessageContaining("journal");
+        assertThat(Files.readString(journal)).isEqualTo("pending");
+        assertThat(service.calls).doesNotContain("verify");
+    }
+
     private TrimmedRebuildCutover.Options preparedCutover() throws Exception {
         TrimmedRebuildCutover.installDirtyLog(live);
         Path snapshot = Files.copy(live, dir.resolve("snapshot.db"));

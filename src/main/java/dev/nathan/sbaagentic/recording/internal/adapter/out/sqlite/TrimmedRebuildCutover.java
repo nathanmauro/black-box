@@ -126,6 +126,8 @@ public final class TrimmedRebuildCutover {
     private Map<String, Object> run() throws IOException, SQLException {
         Path live = options.live().toAbsolutePath();
         Path rebuilt = options.rebuilt().toAbsolutePath();
+        requireEmpty(live, "-journal");
+        requireEmpty(rebuilt, "-journal");
         long snapshotMaxRowid = preflight(live, rebuilt);
 
         progress.println("cutover: stopping the service");
@@ -245,6 +247,7 @@ public final class TrimmedRebuildCutover {
     }
 
     private static void checkpointEmpty(Path database) throws SQLException, IOException {
+        requireEmpty(database, "-journal");
         try (Connection connection = SqliteFiles.openWritable(database)) {
             for (int attempt = 0; attempt < 10; attempt++) {
                 long busy;
@@ -435,12 +438,18 @@ public final class TrimmedRebuildCutover {
         }
     }
 
-    private static void deleteSidecars(Path database) throws IOException {
-        Path wal = Path.of(database + "-wal");
-        if (Files.exists(wal) && Files.size(wal) > 0) {
-            throw new IllegalStateException("Non-empty WAL beside " + database + "; refusing to swap");
+    private static void requireEmpty(Path database, String suffix) throws IOException {
+        Path sidecar = Path.of(database + suffix);
+        if (Files.exists(sidecar) && Files.size(sidecar) > 0) {
+            throw new IllegalStateException("Non-empty " + sidecar + ". Refusing to swap.");
         }
-        Files.deleteIfExists(wal);
+    }
+
+    private static void deleteSidecars(Path database) throws IOException {
+        requireEmpty(database, "-journal");
+        requireEmpty(database, "-wal");
+        Files.deleteIfExists(Path.of(database + "-journal"));
+        Files.deleteIfExists(Path.of(database + "-wal"));
         Files.deleteIfExists(Path.of(database + "-shm"));
     }
 }
