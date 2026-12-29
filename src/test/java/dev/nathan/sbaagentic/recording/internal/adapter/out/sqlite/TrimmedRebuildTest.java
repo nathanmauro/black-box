@@ -537,6 +537,26 @@ class TrimmedRebuildTest {
         assertThat(service.calls).doesNotContain("verify");
     }
 
+    @Test
+    void rejectedSwapCanRetryWithTheSameRebuildAndMoreEvents() throws Exception {
+        var opts = preparedCutover();
+        var kept = Files.writeString(live.resolveSibling("recorder.db.pre-trim-20261213T120000Z"), "older");
+        try (Connection db = SqliteFiles.openWritable(live)) {
+            insert(db, "late", "Decision", "first", null, null, "{}", NOW.toString());
+        }
+        assertThatThrownBy(() -> TrimmedRebuildCutover.run(opts, new FakeService(), quiet()))
+                .isInstanceOf(java.nio.file.FileAlreadyExistsException.class);
+        Files.delete(kept);
+        try (Connection db = SqliteFiles.openWritable(live)) {
+            insert(db, "later", "Decision", "second", null, null, "{}", NOW.toString());
+        }
+        assertThat(TrimmedRebuildCutover.run(opts, new FakeService(), quiet())).containsEntry("ok", true);
+        try (Connection db = SqliteFiles.openImmutable(live)) {
+            assertThat(SqliteFiles.strings(db, "SELECT id FROM agent_events ORDER BY rowid"))
+                    .containsExactly("e1", "e2", "e3", "e4", "late", "later");
+        }
+    }
+
     private TrimmedRebuildCutover.Options preparedCutover() throws Exception {
         TrimmedRebuildCutover.installDirtyLog(live);
         Path snapshot = Files.copy(live, dir.resolve("snapshot.db"));

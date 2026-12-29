@@ -281,6 +281,13 @@ public final class TrimmedRebuildCutover {
                 String columns = String.join(", ", eventColumns);
                 boolean liveTrims = SqliteFiles.tableExists(target, "live", "event_payload_trims");
 
+                // A previous attempt can have committed the merge but failed before replacement.
+                // Rebuild the tail from its original boundary, including any rowids reused since.
+                update(target, """
+                    DELETE FROM main.event_payload_trims WHERE event_id IN
+                      (SELECT id FROM main.agent_events WHERE rowid > ?)
+                    """, snapshotMaxRowid);
+                update(target, "DELETE FROM main.agent_events WHERE rowid > ?", snapshotMaxRowid);
                 long added = update(target, """
                     INSERT INTO main.agent_events (rowid, %1$s)
                     SELECT rowid, %1$s FROM live.agent_events WHERE rowid > ? ORDER BY rowid
