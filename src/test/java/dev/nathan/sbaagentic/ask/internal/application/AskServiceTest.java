@@ -3,6 +3,7 @@ package dev.nathan.sbaagentic.ask.internal.application;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nathan.sbaagentic.ask.AskCitation;
+import dev.nathan.sbaagentic.ask.AskPromptRedactor;
 import dev.nathan.sbaagentic.ask.AskProperties;
 import dev.nathan.sbaagentic.ask.AskRequest;
 import dev.nathan.sbaagentic.ask.AskResponse;
@@ -13,16 +14,31 @@ import dev.nathan.sbaagentic.memory.MemoryHit;
 import dev.nathan.sbaagentic.memory.MemoryRetrievalOperations;
 import dev.nathan.sbaagentic.memory.MemoryRetrievalStatus;
 import dev.nathan.sbaagentic.memory.MemoryRetrievalUnavailable;
+import dev.nathan.sbaagentic.recording.IngestionProperties;
+import dev.nathan.sbaagentic.recording.internal.application.RedactionService;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class AskServiceTest {
 
+    private final AskPromptRedactor redact = new RedactionService(new IngestionProperties())::redactForSummary;
+
+    @Test
+    void fallbackMasksTheWholeValueBeforeClampingIt() {
+        var memory = new FakeMemoryRetriever();
+        String text = "x".repeat(480) + " ghp_" + "A7b".repeat(14);
+        memory.lexicalHits.add(new MemoryHit("a", 1, "", "", "", "", "", "", text, ""));
+        var service = new AskService(memory, AnswerSynthesizer.unavailable("disabled"), properties(), redact);
+
+        assertThat(service.retrieve("question", 1).results().getFirst().snippet())
+                .contains("[REDACTED]").doesNotContain("A7b");
+    }
+
     @Test
     void returnsDeterministicNoHitAnswerInsteadOfGuessing() {
         FakeMemoryRetriever memory = new FakeMemoryRetriever();
-        AskService service = new AskService(memory, AnswerSynthesizer.unavailable("disabled"), properties());
+        AskService service = new AskService(memory, AnswerSynthesizer.unavailable("disabled"), properties(), redact);
 
         AskResponse response = service.ask(new AskRequest("Where is the deployment decision?", 6));
 
@@ -37,7 +53,7 @@ class AskServiceTest {
         memory.lexicalHits.add(hit("lexical", "Lexical Memory"));
         memory.semanticFailure = new MemoryRetrievalUnavailable("Embedding provider request failed");
 
-        AskService service = new AskService(memory, AnswerSynthesizer.unavailable("disabled"), properties());
+        AskService service = new AskService(memory, AnswerSynthesizer.unavailable("disabled"), properties(), redact);
 
         AskRetrieveResponse response = service.retrieve("agent memory", 10);
 
@@ -56,7 +72,7 @@ class AskServiceTest {
         AskProperties properties = properties();
         properties.setEmbeddingEnabled(false);
 
-        AskService service = new AskService(memory, AnswerSynthesizer.unavailable("disabled"), properties);
+        AskService service = new AskService(memory, AnswerSynthesizer.unavailable("disabled"), properties, redact);
 
         AskRetrieveResponse response = service.retrieve("agent memory", 10);
         AskStatus status = service.status();
@@ -77,7 +93,7 @@ class AskServiceTest {
         memory.vectorHits.add(hit("vector-only", "Vector Only"));
         memory.vectorHits.add(hit("shared", "Shared"));
 
-        AskService service = new AskService(memory, AnswerSynthesizer.unavailable("disabled"), properties());
+        AskService service = new AskService(memory, AnswerSynthesizer.unavailable("disabled"), properties(), redact);
 
         AskRetrieveResponse response = service.retrieve("agent memory", 3);
         AskStatus status = service.status();
@@ -101,7 +117,7 @@ class AskServiceTest {
         memory.vectorHits.add(hit("vector", "Vector Memory"));
         AnswerSynthesizer synthesizer = (question, citations) -> "From the vector leg [1]";
 
-        AskService service = new AskService(memory, synthesizer, properties());
+        AskService service = new AskService(memory, synthesizer, properties(), redact);
 
         AskRetrieveResponse retrieved = service.retrieve("agent memory", 10);
         AskResponse answered = service.ask(new AskRequest("agent memory", 6));
@@ -123,7 +139,7 @@ class AskServiceTest {
         AskProperties properties = properties();
         properties.setEmbeddingEnabled(false);
 
-        AskService service = new AskService(memory, AnswerSynthesizer.unavailable("disabled"), properties);
+        AskService service = new AskService(memory, AnswerSynthesizer.unavailable("disabled"), properties, redact);
 
         AskRetrieveResponse response = service.retrieve("agent memory", 10);
         AskResponse answered = service.ask(new AskRequest("agent memory", 6));
@@ -143,7 +159,7 @@ class AskServiceTest {
         memory.lexicalFailure = new IllegalStateException("SQLITE_ERROR near private/path");
         memory.semanticFailure = new MemoryRetrievalUnavailable("Embedding provider request failed");
 
-        AskService service = new AskService(memory, AnswerSynthesizer.unavailable("disabled"), properties());
+        AskService service = new AskService(memory, AnswerSynthesizer.unavailable("disabled"), properties(), redact);
 
         AskRetrieveResponse response = service.retrieve("agent memory", 10);
 
@@ -159,7 +175,7 @@ class AskServiceTest {
         memory.lexicalHits.add(hit("first", "First Memory"));
         AnswerSynthesizer offlineChat = AnswerSynthesizer.unavailable("lm studio offline");
 
-        AskService service = new AskService(memory, offlineChat, properties());
+        AskService service = new AskService(memory, offlineChat, properties(), redact);
 
         AskResponse response = service.ask(new AskRequest("What happened?", 6));
 
@@ -177,7 +193,7 @@ class AskServiceTest {
         memory.lexicalHits.add(hit("two", "Two"));
         AnswerSynthesizer synthesizer = (question, citations) -> "Answer [1] [2]";
 
-        AskService service = new AskService(memory, synthesizer, properties());
+        AskService service = new AskService(memory, synthesizer, properties(), redact);
 
         AskResponse response = service.ask(new AskRequest("What should I remember?", 6));
 

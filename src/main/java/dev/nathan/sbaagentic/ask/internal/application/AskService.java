@@ -3,6 +3,7 @@ package dev.nathan.sbaagentic.ask.internal.application;
 import dev.nathan.sbaagentic.ask.AskCitation;
 import dev.nathan.sbaagentic.ask.AskComponentStatus;
 import dev.nathan.sbaagentic.ask.AskOperations;
+import dev.nathan.sbaagentic.ask.AskPromptRedactor;
 import dev.nathan.sbaagentic.ask.AskProperties;
 import dev.nathan.sbaagentic.ask.AskRequest;
 import dev.nathan.sbaagentic.ask.AskResponse;
@@ -25,12 +26,17 @@ public class AskService implements AskOperations {
     private final MemoryRetrievalOperations memoryRetriever;
     private final AnswerSynthesizer answerSynthesizer;
     private final AskProperties properties;
+    private final AskPromptRedactor redactor;
 
     public AskService(
-            MemoryRetrievalOperations memoryRetriever, AnswerSynthesizer answerSynthesizer, AskProperties properties) {
+            MemoryRetrievalOperations memoryRetriever,
+            AnswerSynthesizer answerSynthesizer,
+            AskProperties properties,
+            AskPromptRedactor redactor) {
         this.memoryRetriever = memoryRetriever;
         this.answerSynthesizer = answerSynthesizer;
         this.properties = properties;
+        this.redactor = redactor;
     }
 
     @Override
@@ -149,7 +155,12 @@ public class AskService implements AskOperations {
         return hits.stream().map(hit -> citation(hit, number.getAndIncrement())).toList();
     }
 
-    private static AskCitation citation(MemoryHit hit, int number) {
+    private AskCitation citation(MemoryHit hit, int number) {
+        String snippet = hit.snippet();
+        if (snippet == null || snippet.isBlank()) {
+            snippet = clamp(redactor.redact(nullToEmpty(hit.text())), 500);
+        }
+
         return new AskCitation(
                 number,
                 nullToEmpty(hit.id()),
@@ -159,7 +170,7 @@ public class AskService implements AskOperations {
                 nullToEmpty(hit.sessionId()),
                 nullToEmpty(hit.clientSessionId()),
                 nullToEmpty(hit.timestamp()),
-                fallback(hit.snippet(), clamp(hit.text(), 500)),
+                snippet,
                 hit.score());
     }
 

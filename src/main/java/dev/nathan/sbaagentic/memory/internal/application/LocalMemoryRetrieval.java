@@ -12,6 +12,7 @@ import dev.nathan.sbaagentic.memory.internal.application.port.MemoryVectorStore;
 import dev.nathan.sbaagentic.memory.internal.application.port.MemoryVectorStore.ScoredKey;
 import dev.nathan.sbaagentic.memory.internal.application.port.TextEmbedder;
 import dev.nathan.sbaagentic.memory.internal.domain.EmbeddingVector;
+import dev.nathan.sbaagentic.recording.ExportRedactor;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -52,18 +53,21 @@ public class LocalMemoryRetrieval implements MemoryRetrievalOperations {
     private final MemoryVectorStore vectorStore;
     private final MemoryEmbeddingProperties embeddingProperties;
     private final MemoryRecallProperties recallProperties;
+    private final ExportRedactor redactor;
 
     public LocalMemoryRetrieval(
             EventRelevanceReader events,
             TextEmbedder embedder,
             MemoryVectorStore vectorStore,
             MemoryEmbeddingProperties embeddingProperties,
-            MemoryRecallProperties recallProperties) {
+            MemoryRecallProperties recallProperties,
+            ExportRedactor redactor) {
         this.events = events;
         this.embedder = embedder;
         this.vectorStore = vectorStore;
         this.embeddingProperties = embeddingProperties;
         this.recallProperties = recallProperties;
+        this.redactor = redactor;
     }
 
     @Override
@@ -114,7 +118,7 @@ public class LocalMemoryRetrieval implements MemoryRetrievalOperations {
         }
 
         return events.rank(terms, limit).stream()
-                .map(match -> hit(match, snippet(match.text(), terms)))
+                .map(match -> hit(match, terms))
                 .toList();
     }
 
@@ -150,7 +154,7 @@ public class LocalMemoryRetrieval implements MemoryRetrievalOperations {
 
         return events.events(new ArrayList<>(scores.keySet())).stream()
                 .limit(limit)
-                .map(match -> hit(withScore(match, scores.get(match.id())), snippet(match.text(), noTerms)))
+                .map(match -> hit(withScore(match, scores.get(match.id())), noTerms))
                 .toList();
     }
 
@@ -215,7 +219,10 @@ public class LocalMemoryRetrieval implements MemoryRetrievalOperations {
         return (start > 0 ? "…" : "") + window + (end < flat.length() ? "…" : "");
     }
 
-    private static MemoryHit hit(EventMatch match, String snippet) {
+    private MemoryHit hit(EventMatch match, List<String> terms) {
+        // A historical credential can straddle either end of a citation window.
+        String snippet = snippet(redactor.redactForSummary(match.text()), terms);
+
         return new MemoryHit(
                 match.id(),
                 match.score(),

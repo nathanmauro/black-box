@@ -11,6 +11,8 @@ import dev.nathan.sbaagentic.memory.internal.application.port.EventRelevanceRead
 import dev.nathan.sbaagentic.memory.internal.application.port.MemoryVectorStore;
 import dev.nathan.sbaagentic.memory.internal.application.port.TextEmbedder;
 import dev.nathan.sbaagentic.memory.internal.domain.EmbeddingVector;
+import dev.nathan.sbaagentic.recording.IngestionProperties;
+import dev.nathan.sbaagentic.recording.internal.application.RedactionService;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -25,8 +27,8 @@ class LocalMemoryRetrievalTest {
     private final FakeVectors vectors = new FakeVectors();
     private final MemoryEmbeddingProperties embedding = new MemoryEmbeddingProperties();
     private final MemoryRecallProperties recall = new MemoryRecallProperties();
-    private final LocalMemoryRetrieval retrieval =
-            new LocalMemoryRetrieval(events, embedder, vectors, embedding, recall);
+    private final LocalMemoryRetrieval retrieval = new LocalMemoryRetrieval(
+            events, embedder, vectors, embedding, recall, new RedactionService(new IngestionProperties()));
 
     @Test
     void questionsDropQuestionWordsButKeepDomainTerms() {
@@ -78,6 +80,23 @@ class LocalMemoryRetrievalTest {
         assertThat(hit.timestamp()).isEqualTo("2026-12-01T10:00:00Z");
         assertThat(hit.snippet()).startsWith("…").endsWith("…").contains("quokka cache decision");
         assertThat(hit.snippet().length()).isLessThanOrEqualTo(482);
+    }
+
+    @Test
+    void masksHistoricalCredentialsBeforeEitherEdgeOfTheSnippetCutsThroughThem() {
+        String body = "A7b".repeat(14);
+        String credential = "ghp_" + body;
+        String left = "x".repeat(200) + " " + credential + " " + "y".repeat(95) + " quokka " + "z".repeat(600);
+        events.ranked.add(match("a", 1, left, null, ""));
+
+        assertThat(retrieval.lexical("quokka", 1).getFirst().snippet())
+                .contains("quokka", "[REDACTED]").doesNotContain("A7b");
+
+        embedding.setEnabled(true);
+        vectors.ranked = List.of(new MemoryVectorStore.ScoredKey("event:b", 0.9));
+        events.byId.put("b", match("b", 0, "x".repeat(460) + " " + credential + " after", null, ""));
+        assertThat(retrieval.semantic("question", 1).getFirst().snippet())
+                .contains("[REDACTED]").doesNotContain("A7b");
     }
 
     @Test
