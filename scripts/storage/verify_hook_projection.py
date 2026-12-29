@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Verify a closed, bounded scratch projection of historical hook metadata."""
 
+from __future__ import annotations
+
 import argparse
 import hashlib
 import json
@@ -23,7 +25,7 @@ from audit_hook_payloads import (
     parse,
     signature,
 )
-from verify_ledger_copy import open_snapshot
+from verify_ledger_copy import open_snapshot, require_sqlite_limits
 
 SCHEMA = """
 CREATE TABLE hook_origin(id INTEGER PRIMARY KEY CHECK(id=1), generation TEXT NOT NULL);
@@ -267,6 +269,7 @@ def main():
     parser.add_argument("--after-position", type=int, default=0)
     parser.add_argument("--limit", type=int, required=True)
     args = parser.parse_args()
+    require_sqlite_limits(parser)
     try:
         if args.rehearse:
             result = rehearse(args.source, args.after_position, args.limit)

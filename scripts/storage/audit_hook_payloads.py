@@ -18,8 +18,10 @@ LIFT_KEYS = ("result", "error", "duration_ms", "prompt_id")
 MISSING = object()
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class Number:
+    __slots__ = ("token",)
+
     # Treat numeric spellings conservatively, including precision beyond IEEE doubles.
     token: str
 

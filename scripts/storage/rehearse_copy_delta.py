@@ -8,7 +8,13 @@ import tempfile
 from contextlib import ExitStack, closing
 from pathlib import Path
 
-from verify_ledger_copy import EVENT_COLUMNS, compare_rows, open_snapshot, verify
+from verify_ledger_copy import (
+    EVENT_COLUMNS,
+    compare_rows,
+    open_snapshot,
+    require_sqlite_limits,
+    verify,
+)
 
 SCHEMA = """
 CREATE TABLE agent_sessions(id TEXT PRIMARY KEY,title TEXT,cwd TEXT,spawned_by TEXT,summary TEXT,event_count INTEGER);
@@ -252,7 +258,9 @@ def rehearse():
 
 
 def main():
-    argparse.ArgumentParser(description=__doc__).parse_args()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.parse_args()
+    require_sqlite_limits(parser)
     try:
         result = rehearse()
     except (OSError, RuntimeError, ValueError, sqlite3.Error):

@@ -155,11 +155,17 @@ def verify(source, candidate):
     }
 
 
+def require_sqlite_limits(parser):
+    if not hasattr(sqlite3.Connection, "setlimit"):
+        parser.error("Use Python 3.11 or newer for bounded SQLite copy checks.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--candidate", type=Path, required=True)
     args = parser.parse_args()
+    require_sqlite_limits(parser)
     try:
         result = verify(args.source, args.candidate)
     except (OSError, ValueError, sqlite3.Error):
