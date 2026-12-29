@@ -681,9 +681,27 @@ class OutboxTest(unittest.TestCase):
 
     def test_golden_java_and_stronger_outbox_redaction_cases(self):
         fixtures = json.loads((HERE / "fixtures" / "capture-redaction-v1.json").read_text())
-        for fixture in fixtures["javaCases"] + fixtures["outboxCases"]:
-            with self.subTest(input=fixture["input"]):
-                self.assertEqual(outbox.redact_text(fixture["input"]), fixture["expected"])
+        # Assemble synthetic credentials only in memory, as in RedactionServiceTest.
+        for index, fixture in enumerate(fixtures["javaCases"] + fixtures["outboxCases"]):
+            with self.subTest(case=index):
+                text = "".join(fixture["input"])
+                self.assertEqual(outbox.redact_text(text), fixture["expected"])
+
+    def test_authorization_schemes_preserve_adjacent_punctuation(self):
+        for scheme in ("Basic", "Bearer"):
+            for gap in ("\t", " \t", " "):
+                for tail in (",next", "}next", "]next", ";next"):
+                    with self.subTest(scheme=scheme, gap=gap, tail=tail):
+                        text = f"Authorization: {scheme}{gap}SYNTHETIC_VALUE=={tail}"
+                        expected = f"Authorization: {scheme} [REDACTED]{tail}"
+                        self.assertEqual(outbox.redact_text(text), expected)
+                        self.assertEqual(outbox.redact_text(expected), expected)
+
+    def test_drop_partial_token_at_the_scan_boundary(self):
+        for marker in ("glpat-", "npm_", "rk_live_", "sk_test_", "AIza", "xapp-", "eyJ"):
+            sample = marker + "A7b"
+            prefix = " " * (outbox.MAX_SCAN_CHARS - len(sample))
+            self.assertNotIn(sample, outbox.redact_text(prefix + sample + "z" * 50))
 
     def test_arrow_pairs_reach_the_server_whole(self):
         # launchctl print and plutil -p pairs are the server's to redact: splitting "=>" into "=" and a

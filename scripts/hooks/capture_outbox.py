@@ -44,13 +44,24 @@ PRIVATE_END = re.compile(r"-----END [^\r\n-]{0,80}PRIVATE KEY-----", re.I)
 # server whole, where its displayed-configuration rules replace the value. Splitting "=" from ">" hid
 # the pair from them.
 ASSIGNMENT = re.compile(r'''(?<![A-Za-z0-9_-])(["']?)([A-Za-z0-9_-]+)\1(\s*(?:=(?!>|\\{1,15}u003[eE])|:)\s*)''')
+AUTH_SCHEME = re.compile(r"(basic|bearer)[ \t]+", re.I)
 BEARER = re.compile(r"\bbearer\s+[A-Za-z0-9._~+/=-]+", re.I)
+# Keep provider examples shared with RedactionServiceTest in capture-redaction-v1.json.
+GENERATED = r"(?=[a-z_-]{0,64}[A-Z0-9])"
 PROVIDERS = (
     re.compile(r"\b(?:AKIA|ASIA|A3T[A-Z0-9])[A-Z0-9]{16}\b"),
     re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}\b"),
     re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b"),
     re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b"),
     re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"),
+    re.compile(r"\bxapp-" + GENERATED + r"[A-Za-z0-9-]{10,}"),
+    re.compile(r"\bglpat-" + GENERATED + r"[A-Za-z0-9_-]{20,}"),
+    re.compile(r"\bnpm_" + GENERATED + r"[A-Za-z0-9]{36}\b"),
+    re.compile(r"\b[rs]k_(?:live|test)_" + GENERATED + r"[A-Za-z0-9]{16,}"),
+    re.compile(r"\bAIza[A-Za-z0-9_-]{35}"),
+    re.compile(
+        r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{16,}"
+    ),
 )
 
 
@@ -89,7 +100,12 @@ def redact_text(value):
     if clipped:
         # A provider token cut at the scan boundary can be shorter than its normal recognition
         # threshold. Drop that partial token rather than retain a credential fragment.
-        text = re.sub(r"\b(?:sk-|gh[pousr]_|xox[baprs]-|github_pat_|AKIA|ASIA|A3T[A-Z0-9])[A-Za-z0-9_./+=-]*$", REDACTED, text)
+        text = re.sub(
+            r"\b(?:sk-|gh[pousr]_|xox[baprs]-|github_pat_|AKIA|ASIA|A3T[A-Z0-9]|"
+            r"glpat-|npm_|[rs]k_(?:live|test)_|AIza|xapp-|eyJ)[A-Za-z0-9_./+=-]*$",
+            REDACTED,
+            text,
+        )
     for pattern in PROVIDERS:
         text = pattern.sub(REDACTED, text)
     text = BEARER.sub("Bearer " + REDACTED, text)
@@ -114,22 +130,20 @@ def redact_text(value):
                     break
                 escaped = char == "\\" and not escaped
             replacement = quote + REDACTED + (quote if end <= len(text) and text[end - 1:end] == quote else "")
-        elif text[start:start + 7].lower() == "bearer ":
-            end = start + 7
-            while end < len(text) and not text[end].isspace():
-                end += 1
-            replacement = "Bearer " + REDACTED
         else:
+            scheme = AUTH_SCHEME.match(text, start)
+            if scheme:
+                end = scheme.end()
             # Every marker is an atomic span, including ones introduced by provider
             # redaction inside this value. Its bracket must not expose an attached suffix.
             while end < len(text) and not text[end].isspace():
                 if text.startswith(REDACTED, end):
                     end += len(REDACTED)
-                elif text[end] in ',}]':
+                elif text[end] in ',}]' or (scheme and text[end] == ';'):
                     break
                 else:
                     end += 1
-            replacement = REDACTED
+            replacement = (scheme.group(1).title() + " " if scheme else "") + REDACTED
         if end > start:
             pieces.append(text[cursor:start])
             pieces.append(replacement)

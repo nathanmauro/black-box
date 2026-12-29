@@ -3,6 +3,7 @@ package dev.nathan.sbaagentic.recording;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.nathan.sbaagentic.recording.internal.application.RedactionService;
 import java.time.Duration;
 import java.util.List;
@@ -14,6 +15,20 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class RedactionServiceTest {
+
+    @Test
+    void durableAndServerSanitizersShareCredentialExamples() throws Exception {
+        var fixture = java.nio.file.Path.of("scripts/hooks/fixtures/capture-redaction-v1.json");
+        var mapper = new ObjectMapper();
+        var cases = mapper.readTree(fixture.toFile()).required("javaCases");
+        assertThat(cases.isArray()).isTrue();
+        RedactionService service = redactionService();
+        for (var example : cases) {
+            var parts = mapper.treeToValue(example.required("input"), String[].class);
+            String input = String.join("", parts);
+            assertThat(service.redact(input)).isEqualTo(example.required("expected").asText());
+        }
+    }
 
     @Test
     void redactsPrivateKeyBlocks() {
