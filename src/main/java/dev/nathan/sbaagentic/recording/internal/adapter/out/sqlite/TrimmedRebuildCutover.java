@@ -283,6 +283,17 @@ public final class TrimmedRebuildCutover {
                 report.put("dirtyRowsReplayed", replayDirty(target, eventColumns, liveTrims));
                 report.put("tablesCopied", copyOtherTables(target));
                 report.put("schemaObjectsAdded", addMissingSchema(target));
+                // Counts alone miss a different event at a reused rowid. The full-text index
+                // also depends on each event retaining its rowid.
+                if (SqliteFiles.longValue(target, """
+                        SELECT EXISTS (
+                          SELECT 1 FROM live.agent_events l
+                          LEFT JOIN main.agent_events m ON m.rowid = l.rowid
+                          WHERE m.id IS NOT l.id)
+                        """) != 0 || SqliteFiles.longValue(target, "SELECT count(*) FROM live.agent_events")
+                                != SqliteFiles.longValue(target, "SELECT count(*) FROM main.agent_events")) {
+                    throw new IllegalStateException("Merged database does not match live events. Refusing to swap.");
+                }
                 SqliteFiles.execute(target, "COMMIT");
             } catch (SQLException | RuntimeException failure) {
                 SqliteFiles.execute(target, "ROLLBACK");

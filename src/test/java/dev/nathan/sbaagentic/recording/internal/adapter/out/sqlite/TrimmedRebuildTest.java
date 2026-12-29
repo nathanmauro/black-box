@@ -438,6 +438,23 @@ class TrimmedRebuildTest {
         }
     }
 
+    @Test
+    void equalEventCountsCannotHideAMissingLiveEvent() throws Exception {
+        var cutover = preparedCutover();
+        try (Connection db = SqliteFiles.openWritable(cutover.rebuilt())) {
+            SqliteFiles.execute(db, "UPDATE agent_events SET id = 'different' WHERE id = 'e3'");
+        }
+        var service = new FakeService();
+        assertThatThrownBy(() -> TrimmedRebuildCutover.run(cutover, service, quiet()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("live events");
+        assertThat(service.calls).endsWith("start");
+        try (Connection db = SqliteFiles.openImmutable(live)) {
+            assertThat(SqliteFiles.strings(db, "SELECT id FROM agent_events ORDER BY rowid"))
+                    .containsExactly("e1", "e2", "e3", "e4");
+        }
+    }
+
     private TrimmedRebuildCutover.Options preparedCutover() throws Exception {
         TrimmedRebuildCutover.installDirtyLog(live);
         Path snapshot = Files.copy(live, dir.resolve("snapshot.db"));
