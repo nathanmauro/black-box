@@ -10,6 +10,7 @@ import dev.nathan.sbaagentic.recording.internal.domain.ToolOutputTrimmer;
 import dev.nathan.sbaagentic.recording.internal.domain.TranscriptEvidence;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -36,6 +37,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.stream.Stream;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
@@ -52,7 +54,6 @@ public final class TrimmedRebuild {
     private static final int WRITE_BATCH = 2_000;
 
     private static final int READ_CHUNK = 400;
-    private static final String DEFAULT_LIVE = ".local/share/sba-agentic/sba-agentic.db";
 
     public record Options(
             Path snapshot,
@@ -184,14 +185,65 @@ public final class TrimmedRebuild {
         return report;
     }
 
+    // This command runs without Spring. Only explicit SQLite locations and known service files
+    // identify a live recorder. A verified backup may keep its original basename.
+    private static List<Path> recorderFiles() {
+        Path home = Path.of(System.getProperty("user.home", ""));
+        List<Path> paths = new ArrayList<>();
+        paths.add(home.resolve(".local/share/sba-agentic/sba-agentic.db"));
+        paths.add(home.resolve(".local/share/black-box/black-box.db"));
+        String url = Stream.of(
+                        System.getProperty("spring.datasource.url"),
+                        System.getenv("SPRING_DATASOURCE_URL"),
+                        System.getenv("SBA_DATASOURCE_URL"))
+                .filter(value -> value != null && !value.isBlank())
+                .findFirst()
+                .orElse(null);
+        if (url != null && !url.startsWith("jdbc:postgresql:")
+                && !url.equals("jdbc:sqlite:") && !url.equals("jdbc:sqlite::memory:")) {
+            paths.add(configuredFile(url));
+        }
+
+        return paths;
+    }
+
+    private static Path configuredFile(String url) {
+        try {
+            if (!url.startsWith("jdbc:sqlite:")) {
+                throw new IllegalArgumentException();
+            }
+            String file = url.substring("jdbc:sqlite:".length()).split("[?]", 2)[0];
+            if (file.startsWith("file:")) {
+                URI uri = URI.create(file.replace(" ", "%20"));
+                String authority = uri.getRawAuthority();
+                if (uri.getFragment() != null
+                        || (authority != null && !"localhost".equalsIgnoreCase(authority))) {
+                    throw new IllegalArgumentException();
+                }
+                file = uri.isOpaque() ? uri.getSchemeSpecificPart() : uri.getPath();
+            }
+            if (file == null || file.isBlank()) {
+                throw new IllegalArgumentException();
+            }
+
+            return Path.of(file);
+        } catch (IllegalArgumentException invalid) {
+            // Do not print the address or its query parameters in maintenance logs.
+            throw new IllegalArgumentException(
+                    "Cannot parse the configured SQLite database address. Check the datasource URL.");
+        }
+    }
+
     private void preflight() throws IOException {
         Path snapshot = options.snapshot();
         if (!Files.isRegularFile(snapshot)) {
             throw new IllegalArgumentException("Snapshot not found: " + snapshot);
         }
-        Path live = Path.of(System.getProperty("user.home", ""), DEFAULT_LIVE);
-        if (Files.exists(live) && Files.isSameFile(snapshot, live)) {
-            throw new IllegalArgumentException("Refusing the live recorder database; pass a verified snapshot copy");
+        for (Path live : recorderFiles()) {
+            if (Files.exists(live) && Files.isSameFile(snapshot, live)) {
+                throw new IllegalArgumentException(
+                        "Refusing the live recorder database; pass a verified snapshot copy");
+            }
         }
         Path wal = Path.of(snapshot + "-wal");
         if (Files.exists(wal) && Files.size(wal) > 0) {

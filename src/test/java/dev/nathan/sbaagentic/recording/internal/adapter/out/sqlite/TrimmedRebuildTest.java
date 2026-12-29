@@ -6,11 +6,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.nathan.sbaagentic.recording.ToolOutputMaintenance;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -19,11 +21,16 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
@@ -98,6 +105,123 @@ class TrimmedRebuildTest {
                     "2026-12-12T10:00:00Z");
             SqliteFiles.execute(connection, "PRAGMA wal_checkpoint(TRUNCATE)");
         }
+    }
+
+    @Test
+    @ResourceLock(Resources.SYSTEM_PROPERTIES)
+    void refusesDefaultRecorderFilesEvenThroughLinks() throws Exception {
+        Path home = Files.createDirectories(dir.resolve("home"));
+        String oldHome = System.setProperty("user.home", home.toString());
+        try {
+            for (String name :
+                    List.of(".local/share/black-box/black-box.db", ".local/share/sba-agentic/sba-agentic.db")) {
+                Path recorder = home.resolve(name);
+                Files.createDirectories(recorder.getParent());
+                Files.copy(live, recorder);
+                Path snapshot = Files.createSymbolicLink(dir.resolve(recorder.getFileName()), recorder);
+                assertThatThrownBy(() -> TrimmedRebuild.run(options(snapshot, null, false), quiet()))
+                        .isInstanceOf(IllegalArgumentException.class)
+                        .hasMessageContaining("Refusing the live recorder");
+            }
+        } finally {
+            System.setProperty("user.home", oldHome);
+        }
+    }
+
+    @Test
+    @ResourceLock(Resources.SYSTEM_PROPERTIES)
+    void refusesTheConfiguredRecorderThroughAnAlias() throws Exception {
+        Path database = Files.copy(live, dir.resolve("live database.db"));
+        Path alias = Files.createSymbolicLink(dir.resolve("alias.db"), database);
+        String key = "spring.datasource.url";
+        String before = System.getProperty(key);
+        try {
+            for (String url : List.of(
+                    "jdbc:sqlite:" + database,
+                    "jdbc:sqlite:" + database.toUri() + "?mode=ro",
+                    "jdbc:sqlite:file:" + database,
+                    "jdbc:sqlite:file://localhost" + database.toUri().getRawPath(),
+                    "jdbc:sqlite:file://localhost" + database + "?mode=ro")) {
+                System.setProperty(key, url);
+                assertThatThrownBy(() -> TrimmedRebuild.run(options(alias, null, false), quiet()))
+                        .isInstanceOf(IllegalArgumentException.class)
+                        .hasMessageContaining("Refusing the live recorder");
+            }
+            assertThat(TrimmedRebuild.run(options(live, null, false), quiet()))
+                    .containsEntry("ok", true);
+
+            for (String url : List.of(
+                    "jdbc:sqlite:file:/bad%zz",
+                    "jdbc:sqlite:file://localhost",
+                    "jdbc:sqlite:file://elsewhere.invalid/db",
+                    "jdbc:sqlite:file:/bad#fragment",
+                    "invalid-address")) {
+                System.setProperty(key, url);
+                assertThatThrownBy(() -> TrimmedRebuild.run(options(alias, null, false), quiet()))
+                        .isInstanceOf(IllegalArgumentException.class)
+                        .hasMessageContaining("Cannot parse the configured SQLite database address")
+                        .hasMessageNotContaining(url);
+            }
+        } finally {
+            if (before == null) {
+                System.clearProperty(key);
+            } else {
+                System.setProperty(key, before);
+            }
+        }
+    }
+
+    @Test
+    void blankOverridesDoNotHideTheConfiguredRecorder() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                Files.getFileStore(dir).supportsFileAttributeView("posix"));
+        Path log = dir.resolve("refusal.log");
+        for (List<String> flags : List.of(List.<String>of(), List.of("-Dspring.datasource.url= "))) {
+            var args = new ArrayList<>(flags);
+            args.addAll(List.of(
+                    "dev.nathan.sbaagentic.SbaAgenticApplication",
+                    "rebuild-trimmed",
+                    "--snapshot=" + live,
+                    "--threads=2",
+                    "--transcript-root=" + dir.resolve("claude-projects")));
+
+            int exit = runChild(log, args.toArray(String[]::new));
+            assertThat(exit).as(Files.readString(log)).isEqualTo(64);
+            assertThat(Files.readString(log)).contains("Refusing the live recorder");
+        }
+    }
+
+    private int runChild(Path log, String... args) throws Exception {
+        String classpath = Arrays.stream(System.getProperty("java.class.path").split(File.pathSeparator))
+                .map(path -> Path.of(path).toAbsolutePath().toString())
+                .collect(Collectors.joining(File.pathSeparator));
+        // Set the child's umask explicitly. A restrictive developer umask can hide a missing mode.
+        var builder = new ProcessBuilder(
+                "/bin/sh", "-c", "umask 022; : > probe; exec \"$@\"", "fixture",
+                Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-XX:ActiveProcessorCount=2", "-Duser.home=" + dir, "-Djava.io.tmpdir=" + dir,
+                "-cp", classpath);
+        builder.command().addAll(List.of(args));
+        builder.environment().clear();
+        builder.environment().put("HOME", dir.toString());
+        builder.environment().put("PATH", "/usr/bin:/bin");
+        builder.environment().put("SPRING_DATASOURCE_URL", "");
+        builder.environment().put("SBA_DATASOURCE_URL", "jdbc:sqlite:" + live);
+        Process child = builder.directory(dir.toFile())
+                .redirectErrorStream(true)
+                .redirectOutput(log.toFile())
+                .start();
+        try {
+            assertThat(child.waitFor(60, TimeUnit.SECONDS)).isTrue();
+        } finally {
+            if (child.isAlive()) {
+                child.destroyForcibly().waitFor();
+            }
+        }
+        assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(dir.resolve("probe"))))
+                .isEqualTo("rw-r--r--");
+
+        return child.exitValue();
     }
 
     @Test
