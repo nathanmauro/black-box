@@ -50,11 +50,28 @@ class RedactionServiceTest {
     }
 
     @Test
-    void neverExposeValuesMaskedIn01848d80() throws Exception {
-        var fixture = java.nio.file.Path.of("scripts/hooks/fixtures/capture-redaction-v1.json");
-        var patterns = new ObjectMapper().readTree(fixture.toFile()).required("maskedIn01848d80");
+    void masksSuccessiveAssignmentsAcrossSchemeBoundaries() {
         var service = redactionService();
-        // Each release output hid the marker. Vary it using only letters so it can resemble prose.
+        var random = new java.util.Random(42);
+        for (String first : List.of("token_type: Basic", "Authorization: Bearer", "API_KEY=Token")) {
+            for (String gap : List.of("\n", "\r\n", "\\n", "\\t", " ")) {
+                for (String separator : List.of(": ", " = ", " => ")) {
+                    for (String quote : List.of("", "\"", "\\\"", "\\\\\\\"")) {
+                        String value = "sample" + Integer.toHexString(random.nextInt());
+                        String text = first + gap + "client_secret" + separator + quote + value + quote;
+                        assertThat(service.redact(text)).as(text).doesNotContain(value);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void alwaysMasksAuthorizationValues() throws Exception {
+        var fixture = java.nio.file.Path.of("scripts/hooks/fixtures/capture-redaction-v1.json");
+        var patterns = new ObjectMapper().readTree(fixture.toFile()).required("alwaysMasked");
+        var service = redactionService();
+        // Use letters only so each masked value resembles prose.
         for (int i = 0; i < 256; i++) {
             String marker = "sample" + (char) ('a' + i / 16) + (char) ('a' + i % 16);
             for (String header : List.of("Authorization: ", "Proxy-Authorization:\t")) {
@@ -206,6 +223,8 @@ class RedactionServiceTest {
                 "-----BEGIN PRIVATE KEY-----\na-b-c-d: e-f\n",
                 "-----BEGIN PRIVATE KEY-----\n1-2-3-4-",
                 "glpat-",
+                "token=",
+                "token=\"a\"",
                 "Authorization: Scheme password: sample ",
                 "Authorization: Digest name=sample;other, nonce=code ",
                 "Basic "

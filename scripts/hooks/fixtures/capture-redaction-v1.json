@@ -1,10 +1,127 @@
 {
   "provenance": "Synthetic golden cases from src/test/java/dev/nathan/sbaagentic/event/RedactionServiceTest.java and EventIngestServiceTest.java; additional local-outbox cases are explicitly marked.",
-  "maskedIn01848d80": [
-    "%sed for access", "%sable to read", "%s scheme=bearer for staging",
-    "%s \"Authentication\" in docs/authentication.md", "raw;%s", "%s;tail", "Basic %s", "Bearer %s"
+  "alwaysMasked": [
+    "%sed for access",
+    "%sable to read",
+    "%s scheme=bearer for staging",
+    "%s \"Authentication\" in docs/authentication.md",
+    "raw;%s",
+    "%s;tail",
+    "Basic %s",
+    "Bearer %s"
   ],
   "javaCases": [
+    {
+      "input": ["Authorization: Basic abc==\\n", "X-Api-Key: ", "Mark", "9Ab1"],
+      "expected": "Authorization: Basic [REDACTED]\\nX-Api-Key: [REDACTED]"
+    },
+    {
+      "input": ["password: Basic ", "password: ", "Mark", "9Ab2"],
+      "expected": "password: [REDACTED] password: [REDACTED]"
+    },
+    {
+      "input": ["API_KEY: Basic ", "token = ", "Mark", "9Ab3"],
+      "expected": "API_KEY: [REDACTED] token = [REDACTED]"
+    },
+    {
+      "input": ["token_type: Basic\n", "password: ", "Mark", "9Ab4"],
+      "expected": "token_type: [REDACTED]\npassword: [REDACTED]"
+    },
+    {
+      "input": ["Authorization: Basic\n", "password: ", "Mark", "9Ab5"],
+      "expected": "Authorization: [REDACTED]\npassword: [REDACTED]"
+    },
+    {
+      "input": ["TOKEN_TYPE=Basic\n", "API_KEY = ", "Mark", "9Ab6"],
+      "expected": "TOKEN_TYPE=[REDACTED]\nAPI_KEY = [REDACTED]"
+    },
+    {
+      "input": ["authorization: basic\r\n", "x-api-key: ", "Mark", "9Ab7"],
+      "expected": "authorization: [REDACTED]\r\nx-api-key: [REDACTED]"
+    },
+    {
+      "input": ["{\\\"Authorization\\\":\\\"Token ", "token=\\\\\\\"", "Mark", "9Ab8\\\\\\\"\\\"}"],
+      "expected": "{\\\"Authorization\\\":\\\"[REDACTED]\\\"}"
+    },
+    {
+      "input": ["token_type: Bearer\n", "client_secret: ", "Mark", "9Ab9"],
+      "expected": "token_type: [REDACTED]\nclient_secret: [REDACTED]"
+    },
+    {
+      "input": ["Authorization: Bearer\n", "X-Api-Key: ", "Mark", "9Ac1"],
+      "expected": "Authorization: [REDACTED]\nX-Api-Key: [REDACTED]"
+    },
+    {
+      "input": ["password: ", "token=Basic ", "Mark", "9Ac2"],
+      "expected": "password: [REDACTED]"
+    },
+    {
+      "input": ["Authorization: Digest ", "realm=sample, ", "token=Basic ", "Mark", "9Ac3"],
+      "expected": "Authorization: [REDACTED]"
+    },
+    {
+      "input": [
+        "Authorization: Digest ",
+        "user=test, ",
+        "password=Basic \"",
+        "Mark",
+        "9Ac4 more\""
+      ],
+      "expected": "Authorization: [REDACTED]"
+    },
+    {
+      "input": ["Authorization: Token ", "Mark", "9Ac5&password: ", "Mark", "9Ac6"],
+      "expected": "Authorization: [REDACTED]"
+    },
+    {
+      "input": ["MY_SERVICE_KEY=Basic\n", "client_secret => ", "Mark", "9Ac7"],
+      "expected": "MY_SERVICE_KEY=[REDACTED]\nclient_secret => [REDACTED]"
+    },
+    {
+      "input": ["Authorization: Basic\n", "api_key\\u003d", "Mark", "9Ac8"],
+      "expected": "Authorization: [REDACTED]\napi_key\\u003d[REDACTED]"
+    },
+    {
+      "input": ["Authorization: Bearer ", "id=password: ", "Mark", "9Ac9"],
+      "expected": "Authorization: [REDACTED]"
+    },
+    {
+      "input": ["Authorization: Bearer ", "sample", "1=,token=>", "Mark", "9Ad1"],
+      "expected": "Authorization: Bearer [REDACTED],token=>[REDACTED]"
+    },
+    {
+      "input": ["Authorization: Token ", "id=\\u003epassword: ", "Mark", "9Ad2"],
+      "expected": "Authorization: [REDACTED]"
+    },
+    {
+      "input": ["Authorization: Token ", "word.x-api-key:example, ", "response=", "Mark", "9Ad3"],
+      "expected": "Authorization: [REDACTED]"
+    },
+    {
+      "input": ["Authorization: Token ", "--password Basic ", "Mark", "9Ad4"],
+      "expected": "Authorization: [REDACTED]"
+    },
+    {
+      "input": ["--password Basic ", "Credential=", "Mark", "9Ad5"],
+      "expected": "--password [REDACTED] Credential=[REDACTED]",
+      "outboxExpected": "--password Basic Credential=[REDACTED]"
+    },
+    {
+      "input": ["Authorization: Basic\n", "' x-api-key\": \"", "Mark", "9Ad6\""],
+      "expected": "Authorization: [REDACTED]\n' x-api-key\": \"[REDACTED]\""
+    },
+    {
+      "input": ["Authorization: Basic ", "\\\"Mark", "9Ad7\npassword: ", "Mark", "9Ad8"],
+      "expected": "Authorization: Basic [REDACTED]\npassword: [REDACTED]"
+    },
+    {
+      "input": ["\"Authorization\": Basic ", "authorization=\",", "Mark", "9Ae1\""],
+      "expected": "\"Authorization\": Basic [REDACTED]"
+    },
+    {
+      "input": ["Authorization: Basic\n", "field, PRIVATE_KEY => ", "Mark", "9Ae2"],
+      "expected": "Authorization: [REDACTED]\nfield, PRIVATE_KEY => [REDACTED]"
+    },
     {
       "input": ["Authorization: failed ", "password: ", "hunter", "2Zq9"],
       "expected": "Authorization: [REDACTED] password: [REDACTED]"
@@ -171,7 +288,7 @@
     },
     {
       "input": ["Authorization: Basic\n", "\"sample", " code\""],
-      "expected": "Authorization: Basic [REDACTED]"
+      "expected": "Authorization: [REDACTED]\n\"sample code\""
     },
     {
       "input": ["{\"header\": \"Authorization: ApiKey ", "YW", "J=\", \"url\": \"https://example.com\"}"],
@@ -203,7 +320,7 @@
     },
     {
       "input": ["Authorization: Bearer\n", "\"sample", " code\""],
-      "expected": "Authorization: Bearer [REDACTED]"
+      "expected": "Authorization: [REDACTED]\n\"sample code\""
     },
     {
       "input": ["Authorization: Basic ", "\"sample\"", "'foo"],
@@ -404,6 +521,10 @@
     }
   ],
   "outboxCases": [
+    {
+      "input": ["Bearer ", "Mark", "9Ae3password=", "Mark", "9Ae4"],
+      "expected": "Bearer [REDACTED]"
+    },
     {
       "input": ["before -----", "BEGIN PRIVATE KEY-----\nunterminated private material and tail"],
       "expected": "before [REDACTED]"

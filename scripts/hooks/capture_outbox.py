@@ -4,6 +4,7 @@ import argparse
 import datetime
 import fcntl
 import hashlib
+import heapq
 import http.client
 import ipaddress
 import json
@@ -40,24 +41,20 @@ IDENTITY_KEYS = frozenset(("source", "clientsessionid", "sessionid", "parentclie
                            "filename", "repo", "repository", "worktree"))
 PRIVATE_BEGIN = re.compile(r"-----BEGIN [^\r\n-]{0,80}PRIVATE KEY-----", re.I)
 PRIVATE_END = re.compile(r"-----END [^\r\n-]{0,80}PRIVATE KEY-----", re.I)
-# Only take an arrow inside an authorization header. Pass displayed configuration
-# pairs to the server whole, including the =\u003e spelling.
+# Mask arrows within a sequence of credential assignments.
 ASSIGNMENT = re.compile(
-    r'''(?:(?<![A-Za-z0-9_-])|(?<=\\t))(\\"|["']?)'''
-    r'''([A-Za-z0-9_-]+)\1(\s*(?:(=>)|=(?!>|\\{1,15}u003[eE])|:)\s*)'''
+    r"""(?:(?<![A-Za-z0-9_-])|(?<=\\[nrt])|(?<=\\u003[dDeE]))(\\{1,15}"|["']?)"""
+    r"""([A-Za-z0-9_-]+)\1(\s*(?:(=>|=\\{1,15}u003[eE])|=|:|\\{0,15}"\s*:|\\{1,15}u003[dD])\s*)"""
 )
-AUTH_SCHEME = re.compile(r"(basic|bearer)\s+", re.I)
+FLAG = re.compile(r"(?<![A-Za-z0-9_-])(--[A-Za-z0-9_.-]{1,128})[ \t]+(?![ \t=:])")
+AUTH_SCHEME = re.compile(r"(basic|bearer)[ \t]+", re.I)
+BETWEEN = re.compile(r"""(?:[\s,;&"'}\]]|\\[nrt"'])*\\?""")
 HEADER_SCHEME = re.compile(r"(?:\\t)*([A-Za-z0-9!#$%&'*+.^_`|~-]+)(?:[ \t]|\\t)+")
-HEADER_WORD = re.compile(r"[^\s,}\]]*")
-AUTH_QUOTED = re.compile(
-    r"""\\"[^\r\n]*?(?:\\"|(?=[\r\n]|$))|"""
-    r""""(?:[^"\\\r\n]|\\[^\r\n])*(?:"|(?=[\r\n]|$))"""
-    r"""|'(?:[^'\\\r\n]|\\[^\r\n])*(?:'|(?=[\r\n]|$))"""
-)
+QUOTES = re.compile(r"""\\+["']?|["'\r\n]""")
 AUTH_PARAM = re.compile(r"""[A-Za-z0-9_.-]+[ \t]*=>?[ \t]*(?![=>\s,}\]])""")
 AUTH_VALUE = re.compile(r"""(?:\[REDACTED\]|[^\s,;}\]"'])+""")
 AUTH_COMMA = re.compile(r"""[ \t]*,[ \t]*""")
-BEARER = re.compile(r"\bbearer\s+([A-Za-z0-9._~+/=-]+)", re.I)
+BEARER = re.compile(r"\bbearer[ \t]+([A-Za-z0-9._~+/=-]+)", re.I)
 # Keep provider examples shared with RedactionServiceTest in capture-redaction-v1.json.
 GENERATED = r"(?=[a-z_-]{0,64}[A-Z0-9])"
 TOKEN_CHAR = re.compile(r"[A-Za-z0-9_./+=-]")
@@ -103,45 +100,39 @@ def header_secret(name):
             or re.fullmatch(r"(?:[A-Z0-9]+_)+KEY", name) is not None)
 
 
-def header_assignment(text, start):
-    # An unquoted key just after a JSON tab starts at the t of its escape.
-    offset = start - 1 if text.endswith("\\t", 0, start) else start
-    pair = ASSIGNMENT.search(text, offset)
-    if not pair or pair.start() >= HEADER_WORD.match(text, start).end():
+def quoted_span(text, start, in_scheme=False):
+    opening = QUOTES.match(text, start)
+    if not opening or opening.group()[-1] not in "\"'":
         return None
-    at = pair.end()
-    name = pair.group(2)[1:] if pair.start() < start else pair.group(2)
-    if at == len(text) or not header_secret(name):
-        return None
-    # Do not expose a padded token as a key, even if it contains a credential word.
-    if text[at - 1] == "=" and (
-        text[at] in "=,}]"
-        or (text[at] == ";" and at + 1 < len(text) and text[at + 1].isspace())
-        or (text[at] in "\"'" and (
-            at + 1 == len(text) or text[at + 1].isspace() or text[at + 1] in ",}]);:"
-        ))
-    ):
-        return None
-    return pair
-
-
-def redact_bearer(match):
-    # A replacement here would erase the key before the assignment pass.
-    pair = ASSIGNMENT.match(match.string, match.start(1))
-    if pair and header_secret(pair.group(2)):
-        return match.group()
-    return "Bearer " + REDACTED
+    quote = opening.group()
+    if len(quote) > 16:
+        return len(text), REDACTED
+    # Match quotes at the opening JSON depth. A deeper pair belongs to this value.
+    for mark in QUOTES.finditer(text, opening.end()):
+        if in_scheme and mark.group() in ("\r", "\n"):
+            return mark.start(), REDACTED
+        if mark.group() == quote or (
+            len(quote) == 1 and mark.group()[-1] == quote and len(mark.group()) % 2
+        ):
+            return mark.end(), quote + REDACTED + quote
+    return len(text), quote + REDACTED
 
 
 def bare_value_end(text, end, header):
     # Every marker is an atomic span, including ones introduced by provider
     # redaction inside this value. Its bracket must not expose an attached suffix.
+    first = end
     while end < len(text) and not text[end].isspace():
         if text.startswith(REDACTED, end):
             end += len(REDACTED)
+        elif end > first and (
+            text.startswith(("\\n", "\\r"), end)
+            or text.startswith("\\t", end)
+            and text.endswith(REDACTED, 0, end)
+        ):
+            break
         elif text[end] in ",}]" or (
-            header and text[end] == ";"
-            and end + 1 < len(text) and text[end + 1].isspace()
+            header and text[end] == ";" and end + 1 < len(text) and text[end + 1].isspace()
         ):
             break
         elif text[end] in "\"'" and (header or text.endswith(REDACTED, 0, end)):
@@ -158,42 +149,54 @@ def bare_value_end(text, end, header):
     return end
 
 
-def auth_params_end(text, start, header_start, assignment):
-    # Consume each Digest name/value once. An outer shell quote or a padded
-    # token followed by a delimiter is not the start of another parameter.
-    quoted = None if assignment else AUTH_QUOTED.match(text, start)
-    if quoted:
-        return bare_value_end(text, quoted.end(), True)
-    end = start
-    outer = text[header_start - 1] if header_start else ""
+def complete_label(name):
+    return key_kind(name) in SECRET_WORDS or name.isupper()
+
+
+def closes_string(text, after):
+    return after == len(text) or text[after].isspace() or text[after] in ",}]);:"
+
+
+def scheme_value(text, header, known, outer):
+    start = header.end()
+    pair = ASSIGNMENT.match(text, start)
+    if pair and not header_secret(pair.group(2)):
+        pair = None
     while True:
-        param = assignment or AUTH_PARAM.match(text, start)
-        if not param:
-            return end
-        at = param.end()
-        quoted = AUTH_QUOTED.match(text, at)
-        # A padded token may end at the enclosing quote. A complete, nonempty
-        # quoted parameter can itself start with punctuation.
-        if quoted and start == end and (
-            at + 1 == len(text) or text[at + 1].isspace() or text[at + 1] in ",}]);:"
+        param = pair or AUTH_PARAM.match(text, start)
+        at = param.end() if param else start
+        if at == len(text) or text[at] in "=,}]":
+            at = start
+        quoted = quoted_span(text, at, in_scheme=True)
+        if (
+            quoted
+            and at != start
+            and start == header.end()
+            and closes_string(text, at + 1)
+            and (
+                outer == text[at]
+                or text[quoted[0] - 1] != text[at]
+                or not AUTH_VALUE.search(text, at + 1, quoted[0])
+            )
         ):
-            if outer == text[at] or text[quoted.end() - 1] != text[at]:
-                return end
-            if not AUTH_VALUE.search(text, at + 1, quoted.end()):
-                return end
-        next_end = bare_value_end(text, quoted.end() if quoted else at, True)
-        if next_end == at:
-            return end
-        end = next_end
+            # Keep the enclosing quote around a padded token.
+            at, quoted = start, None
+        end = quoted[0] if quoted else at
+        if not (known and quoted and at == start and text.startswith("(", end)):
+            end = bare_value_end(text, end, True)
         comma = AUTH_COMMA.match(text, end)
-        # Keep a comma-separated authentication parameter list together, even if
-        # its first field is itself a credential name.
-        if assignment and not (comma and AUTH_PARAM.match(text, comma.end())):
-            return start
-        assignment = None
-        if not comma:
-            return end
-        start = comma.end()
+        padded = at == start and end > at and text[end - 1] == "="
+        if padded or not comma or not AUTH_PARAM.match(text, comma.end()):
+            # A single assignment gets its own mask. A parameter list shares one.
+            if (
+                pair
+                and at != start
+                and complete_label(pair.group(2))
+            ):
+                return header.end(1), REDACTED
+            prefix = known.group(1).title() + " " if known and at == header.end() else ""
+            return end, prefix + REDACTED
+        start, pair = comma.end(), None
 
 
 def redact_text(value):
@@ -207,7 +210,7 @@ def redact_text(value):
         if begin is None:
             pieces.append(text[cursor:])
             break
-        pieces.append(text[cursor:begin.start()])
+        pieces.append(text[cursor : begin.start()])
         pieces.append(REDACTED)
         end = PRIVATE_END.search(text, begin.end())
         if end is None:
@@ -228,74 +231,78 @@ def redact_text(value):
             text = text[: partial.start()] + REDACTED
     for pattern in PROVIDERS:
         text = pattern.sub(REDACTED, text)
-    text = BEARER.sub(redact_bearer, text)
 
-    # Tokenize keys once, then scan each selected value once. Avoid keyword-dense regex
-    # backtracking and Python 3.11-only possessive expressions.
+    # Visit every key once, including keys inside another mask. Overlapping
+    # values extend the existing mask through the end of the complete value.
     pieces = []
-    cursor = 0
-    header_pair = -1
-    for match in ASSIGNMENT.finditer(text):
-        if match.start() < cursor or (match.group(4) and match.start() != header_pair):
+    cursor = bare_end = previous = 0
+    pairs = ASSIGNMENT.finditer(text)
+    tokens = BEARER.finditer(text)
+    flags = FLAG.finditer(text)
+    # At the same offset, mask the whole bearer value before extending any nested assignment.
+    for match in heapq.merge(tokens, pairs, flags, key=lambda m: m.start(1)):
+        inside = match.start(1) < cursor
+        if match.re is BEARER:
+            start, end = match.span(1)
+            if match.start() < cursor <= start:
+                pair = ASSIGNMENT.match(text, start)
+                if pair and complete_label(pair.group(2)):
+                    continue
+            replacement = REDACTED
+        elif match.re is FLAG and not inside:
             continue
-        if match.start() != header_pair and not secret_key(match.group(2)):
-            continue
-        start = match.end()
-        end = start
-        quote = text[start:start + 1]
-        if text.startswith('\\"', start):
-            end = AUTH_QUOTED.match(text, start).end()
-            replacement = '\\"' + REDACTED + ('\\"' if text.endswith('\\"', start + 2, end) else "")
-            if match.start() == header_pair:
-                end = bare_value_end(text, end, True)
-        elif quote in ("'", '"'):
-            end += 1
-            escaped = False
-            while end < len(text):
-                char = text[end]
-                end += 1
-                if char == quote and not escaped:
-                    break
-                escaped = char == "\\" and not escaped
-            replacement = quote + REDACTED + (quote if end <= len(text) and text[end - 1:end] == quote else "")
-            if match.start() == header_pair:
-                end = bare_value_end(text, end, True)
         else:
-            authorization = key_kind(match.group(2)) in ("authorization", "proxyauthorization")
-            in_header = authorization or match.start() == header_pair
-            scheme = AUTH_SCHEME.match(text, start)
-            header = HEADER_SCHEME.match(text, start) if authorization else None
-            if header:
-                nested = header_assignment(text, header.end())
-                if nested or not scheme:
-                    end = header.end()
-                    params = auth_params_end(text, end, match.start(2), nested)
-                    if nested and params == end:
-                        # Mask the scheme alone. The next iteration owns the complete pair.
-                        pieces.append(text[cursor:start])
-                        pieces.append(REDACTED)
-                        cursor = header.end(1)
-                        header_pair = nested.start()
-                        continue
-                    if params > end:
-                        pieces.append(text[cursor:start])
-                        pieces.append(REDACTED)
-                        cursor = params
-                        continue
-            if scheme:
-                end = scheme.end()
-                quoted = AUTH_QUOTED.match(text, end)
-                if quoted:
-                    end = quoted.end()
-            if not (scheme and quoted and text.startswith("(", end)):
-                end = bare_value_end(text, end, scheme or in_header)
-            replacement = (scheme.group(1).title() + " " if scheme else "") + REDACTED
+            start = match.end()
+            linked = inside or (
+                cursor and previous <= cursor and BETWEEN.fullmatch(text, cursor, match.start())
+            )
+            if match.re is FLAG:
+                name = match.group(1)
+            else:
+                previous = start
+                name = match.group(2)
+                if match.start(2) and text[match.start(2) - 1] == "\\" and name[0] in "nrt":
+                    name = name[1:]
+                if match.group(4) and not cursor:
+                    continue
+                if (
+                    not linked
+                    and match.group(3) != "="
+                    and (name.endswith("_KEY") and not secret_key(name))
+                ):
+                    continue
+            if not header_secret(name):
+                continue
+            # Mask a padded token up to its enclosing quote.
+            if inside and start == cursor and text[start - 1] == "=" and not complete_label(name):
+                if text[start : start + 1] in ('"', "'") and closes_string(text, start + 1):
+                    continue
+            quoted = quoted_span(text, start)
+            if quoted:
+                end, replacement = quoted
+                if end < cursor:
+                    continue
+                if linked or text[start] == "\\" or (end < len(text) and text[end].isalnum()):
+                    end = bare_value_end(text, end, True)
+            else:
+                auth = key_kind(name) in ("authorization", "proxyauthorization")
+                known = AUTH_SCHEME.match(text, start)
+                header = HEADER_SCHEME.match(text, start) if auth or known else None
+                if header:
+                    key_start = match.start(2) if match.re is ASSIGNMENT else match.start()
+                    outer = text[key_start - 1] if key_start else ""
+                    end, replacement = scheme_value(text, header, known, outer)
+                elif start < bare_end:
+                    continue
+                else:
+                    bare_end = end = bare_value_end(text, start, linked or auth)
+                    replacement = REDACTED
         if end > start:
-            pieces.append(text[cursor:start])
-            pieces.append(replacement)
-            cursor = end
+            if not inside:
+                pieces.extend((text[cursor:start], replacement))
+            cursor = max(cursor, end)
     pieces.append(text[cursor:])
-    return BEARER.sub("Bearer " + REDACTED, "".join(pieces)) + (CLIPPED if clipped else "")
+    return "".join(pieces) + (CLIPPED if clipped else "")
 
 
 def bounded_key(value):

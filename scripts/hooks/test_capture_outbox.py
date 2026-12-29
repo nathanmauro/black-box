@@ -685,7 +685,9 @@ class OutboxTest(unittest.TestCase):
         for index, fixture in enumerate(fixtures["javaCases"] + fixtures["outboxCases"]):
             with self.subTest(case=index):
                 text = "".join(fixture["input"])
-                self.assertEqual(outbox.redact_text(text), fixture.get("outboxExpected", fixture["expected"]))
+                self.assertEqual(
+                    outbox.redact_text(text), fixture.get("outboxExpected", fixture["expected"])
+                )
 
     def test_authorization_scheme_cannot_expose_an_already_masked_value(self):
         fixtures = json.loads((HERE / "fixtures" / "capture-redaction-v1.json").read_text())
@@ -699,12 +701,24 @@ class OutboxTest(unittest.TestCase):
                     ("Authorization: [REDACTED] " + masked, outbox.redact_text(header + masked)),
                 )
 
-    def test_never_expose_values_masked_in_01848d80(self):
+    def test_masks_successive_assignments_across_scheme_boundaries(self):
+        import random
+
+        rng = random.Random(42)
+        for first in ("token_type: Basic", "Authorization: Bearer", "API_KEY=Token"):
+            for gap in ("\n", "\r\n", "\\n", "\\t", " "):
+                for separator in (": ", " = ", " => "):
+                    for quote in ("", '"', '\\"', '\\\\\\"'):
+                        value = f"sample{rng.getrandbits(32):08x}"
+                        text = first + gap + "client_secret" + separator + quote + value + quote
+                        self.assertNotIn(value, outbox.redact_text(text), text)
+
+    def test_always_masks_authorization_values(self):
         fixtures = json.loads((HERE / "fixtures" / "capture-redaction-v1.json").read_text())
         for i in range(256):
             marker = "sample" + chr(ord("a") + i // 16) + chr(ord("a") + i % 16)
             for header in ("Authorization: ", "Proxy-Authorization:\t"):
-                for pattern in fixtures["maskedIn01848d80"]:
+                for pattern in fixtures["alwaysMasked"]:
                     text = header + pattern % marker
                     result = outbox.redact_text(text)
                     self.assertIn("[REDACTED]", result, text)
@@ -852,12 +866,21 @@ class OutboxTest(unittest.TestCase):
         self.assertLess(len(saved["text"]), 51000)
 
     def test_repeated_authorization_fields_are_bounded(self):
-        for field in ("Authorization: Scheme password: sample ", "Authorization: Digest name=sample;other, nonce=code "):
+        for field in (
+            "Authorization: Scheme password: sample ",
+            "Authorization: Digest name=sample;other, nonce=code ",
+        ):
             text = field * (outbox.MAX_SCAN_CHARS // len(field))
             start = time.monotonic()
             result = outbox.redact_text(text)
             self.assertLess(time.monotonic() - start, 1)
             self.assertNotIn("sample", result)
+
+    def test_masks_dense_assignments_in_one_pass(self):
+        for text in ("token=" * 8000, 'token="a"' * 5000, "token=x" + " " * 22000 + "a=b " * 6400):
+            start = time.monotonic()
+            self.assertIn("[REDACTED]", outbox.redact_text(text))
+            self.assertLess(time.monotonic() - start, 1)
 
     def test_hostile_keyword_dense_input_is_bounded(self):
         start = time.monotonic()
