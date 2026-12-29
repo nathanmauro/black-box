@@ -3,11 +3,13 @@
   Black Box launchd template.
 
   For a new installation use local.black-box for @LABEL@. Keep an existing label on update.
-  Copy to ~/Library/LaunchAgents/@LABEL@.plist, replace placeholders, then:
-    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/@LABEL@.plist
+  Create the data and log directories. Replace placeholders before saving the file to
+  ~/Library/LaunchAgents/@LABEL@.plist. Load it with
+    launchctl bootstrap gui/$(id -u) "$HOME/Library/LaunchAgents/@LABEL@.plist"
 
-  To remove:
-    launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/@LABEL@.plist
+  To uninstall, stop the job and remove its file after bootout succeeds.
+    launchctl bootout gui/$(id -u) "$HOME/Library/LaunchAgents/@LABEL@.plist"
+    rm "$HOME/Library/LaunchAgents/@LABEL@.plist"
 -->
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
