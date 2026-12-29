@@ -64,6 +64,21 @@ All notable changes to this project will be documented in this file.
   to a recorder on this machine. Before, an HTTP proxy could see prompts, paths and recalled text.
   `NO_PROXY=*` still switches every proxy off.
   Keep the new `recorder-curl.sh` beside both hooks when copying scripts.
+- Ask leaves replaced decisions out of its sources and removes recognized credentials from the
+  question and source text before sending them to the model.
+- When a local summary fails, Black Box saves no summary for that attempt, pauses retries for
+  30 seconds and returns HTTP 503 for an explicit request.
+- On POSIX systems, `rebuild-trimmed` keeps its working copy, new database and report private and
+  refuses known live databases, snapshots with a nonempty write-ahead log and occupied output paths.
+- `export-adr --apply` masks recognized credentials, refreshes its own files, lists old names it
+  leaves behind and stops before writing if a target is a link, directory or unrecognized file.
+- Stream, Search and recall treat `%` and `_` in project names literally.
+- Filtering ideas and evidence by lane now finds them in their home lane and any additional lanes.
+- A project braid export now includes only sessions and braids from the selected project.
+- New nightly backup folders are accessible only to their owner.
+- During shutdown the server waits up to half a second for active stream messages to finish.
+- The capture hook now masks GitLab, npm, Stripe, Google API and Slack app credentials, JSON web
+  tokens and Basic authorization values before adding events to its local queue.
 - `init` leaves a Claude Code or Codex settings file untouched when it can't merge it safely, replaces
   files in one step, and refuses a server URL with credentials in it. Hook commands it writes now name
   the recorder's address, so Codex may ask you to trust them again (`/hooks`).

@@ -495,6 +495,10 @@ but stays on record under its id, where a later handoff can close it or bring it
   other session's current handoff that `takesOver` lists. A checkpoint, a handoff whose
   summary opening matches `SBA_HANDOFF_CHECKPOINT_PATTERN`, never replaces an authored handoff; it
   replaces only an earlier checkpoint of a session that wrote no handoff itself.
+- **Shared session ids.** If two programs use the same `clientSessionId`, either can replace the
+  other's handoff and close or set aside its loops, even across projects or source names. Give
+  independent sessions distinct ids. A hook and an MCP client reporting the same session should
+  share its id.
 - **Taking another session's work over.** Pass `takesOver`, a list of handoff ids, whole or at least
   their first eight characters: `"takesOver": ["0a1b2c3d"]`. Each must be that session's current
   handoff. An id written in `contextSummary`, even as `Successor of handoff 0a1b2c3d`, replaces
