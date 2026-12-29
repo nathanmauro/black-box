@@ -44,22 +44,26 @@ PRIVATE_END = re.compile(r"-----END [^\r\n-]{0,80}PRIVATE KEY-----", re.I)
 # server whole, where its displayed-configuration rules replace the value. Splitting "=" from ">" hid
 # the pair from them.
 ASSIGNMENT = re.compile(r'''(?<![A-Za-z0-9_-])(["']?)([A-Za-z0-9_-]+)\1(\s*(?:=(?!>|\\{1,15}u003[eE])|:)\s*)''')
-AUTH_SCHEME = re.compile(r"(basic|bearer)[ \t]+", re.I)
+AUTH_SCHEME = re.compile(r"(basic|bearer)\s+", re.I)
 HEADER_SCHEME = re.compile(r"[A-Za-z0-9!#$%&'*+.^_`|~-]+[ \t]+")
-# Keep these prose exceptions and header delimiters in step with RedactionService.
+# Preserve grammatical status reports and documentation references. A pair of
+# ordinary words is ambiguous, so keep masking it as a scheme and credential.
 AUTH_PROSE = re.compile(
-    r"""(?i)(?:see[ \t]+["'][^"'\r\n]+["'][ \t]+in[ \t]+"""
-    r"""|use[ \t]+mode=[a-z0-9_-]{1,24}[ \t]+for[ \t]+"""
-    r"""|failed[ \t]+to[ \t]+[a-z])"""
+    r"""(?:[a-z]+(?:ed|able)[ \t]+(?:to|for)[ \t]+[a-z]"""
+    r"""|(?!(?:token|basic|bearer|digest|apikey)\b)[a-z]+[ \t]+"""
+    r"""(?:["'][A-Z][A-Za-z ]+["'][ \t]+in[ \t]+[a-z]+/"""
+    r"""|(?:mode|scheme)=[a-z0-9_-]{1,24}[ \t]+for[ \t]+[a-z]))"""
 )
 AUTH_QUOTED = re.compile(
     r""""(?:[^"\\\r\n]|\\[^\r\n])*(?:"|(?=[\r\n]|$))"""
     r"""|'(?:[^'\\\r\n]|\\[^\r\n])*(?:'|(?=[\r\n]|$))"""
 )
-AUTH_PARAM = re.compile(r"""[A-Za-z0-9_.-]+[ \t]*=[ \t]*(?![=\s,;}\]]|["'](?:\s|$))""")
+AUTH_PARAM = re.compile(r"""[A-Za-z0-9_.-]+[ \t]*=[ \t]*(?![=\s,;}\]])""")
 AUTH_VALUE = re.compile(r"""(?:\[REDACTED\]|[^\s,;}\]"'])+""")
 AUTH_COMMA = re.compile(r"""[ \t]*,[ \t]*""")
-BEARER = re.compile(r"\bbearer\s+[A-Za-z0-9._~+/=-]+", re.I)
+BEARER = re.compile(
+    r"\b((?:scheme|mode)=bearer)(?=[ \t]+for[ \t]+[a-z])|\bbearer\s+[A-Za-z0-9._~+/=-]+", re.I
+)
 # Keep provider examples shared with RedactionServiceTest in capture-redaction-v1.json.
 GENERATED = r"(?=[a-z_-]{0,64}[A-Z0-9])"
 TOKEN_CHAR = re.compile(r"[A-Za-z0-9_./+=-]")
@@ -100,18 +104,30 @@ def secret_key(value):
     return any(word in normalized for word in SECRET_WORDS)
 
 
-def auth_params_end(text, start):
+def auth_params_end(text, start, header_start):
     # Consume each Digest name/value once. An outer shell quote or a padded
     # token followed by a delimiter is not the start of another parameter.
     quoted = AUTH_QUOTED.match(text, start)
     if quoted:
         return quoted.end()
     end = start
+    outer = text[header_start - 1] if header_start else ""
     while True:
         param = AUTH_PARAM.match(text, start)
         if not param:
             return end
-        value = AUTH_QUOTED.match(text, param.end()) or AUTH_VALUE.match(text, param.end())
+        at = param.end()
+        quoted = AUTH_QUOTED.match(text, at)
+        # A padded token may end at the enclosing quote. A complete, nonempty
+        # quoted parameter can itself start with punctuation.
+        if quoted and start == end and (
+            at + 1 == len(text) or text[at + 1].isspace() or text[at + 1] in ",}]);:"
+        ):
+            if outer == text[at] or text[quoted.end() - 1] != text[at]:
+                return end
+            if not AUTH_VALUE.search(text, at + 1, quoted.end()):
+                return end
+        value = quoted or AUTH_VALUE.match(text, at)
         if not value:
             return end
         end = value.end()
@@ -153,7 +169,7 @@ def redact_text(value):
             text = text[: partial.start()] + REDACTED
     for pattern in PROVIDERS:
         text = pattern.sub(REDACTED, text)
-    text = BEARER.sub("Bearer " + REDACTED, text)
+    text = BEARER.sub(lambda m: m.group(1) or "Bearer " + REDACTED, text)
 
     # Tokenize keys once, then scan each selected value once. Avoid keyword-dense regex
     # backtracking and Python 3.11-only possessive expressions.
@@ -189,7 +205,7 @@ def redact_text(value):
                 other = HEADER_SCHEME.match(text, start)
                 if other:
                     end = other.end()
-                    params = auth_params_end(text, end)
+                    params = auth_params_end(text, end, match.start(2))
                     if params > end:
                         pieces.append(text[cursor:start])
                         pieces.append(REDACTED)
@@ -201,6 +217,8 @@ def redact_text(value):
                 if text.startswith(REDACTED, end):
                     end += len(REDACTED)
                 elif text[end] in ",}]" or ((scheme or authorization) and text[end] == ";"):
+                    break
+                elif scheme and quoted and end == quoted.end() and text[end] == "(":
                     break
                 elif (scheme or authorization) and text[end] in "\"'":
                     after = end + 1

@@ -2,6 +2,94 @@
   "provenance": "Synthetic golden cases from src/test/java/dev/nathan/sbaagentic/event/RedactionServiceTest.java and EventIngestServiceTest.java; additional local-outbox cases are explicitly marked.",
   "javaCases": [
     {
+      "input": ["[\"Authorization: ApiKey ", "YW", "J=\", 1, \"field\"]"],
+      "expected": "[\"Authorization: [REDACTED]\", 1, \"field\"]"
+    },
+    {
+      "input": ["Authorization: Scheme ", "key=\",example\", nonce=\"", "demo\""],
+      "expected": "Authorization: [REDACTED]"
+    },
+    {
+      "input": ["[\"Authorization: ApiKey ", "YW", "J=\", \" next\"]"],
+      "expected": "[\"Authorization: [REDACTED]\", \" next\"]"
+    },
+    {
+      "input": ["Authorization: Digest ", "username=\",example\", nonce=\"", "demo\""],
+      "expected": "Authorization: [REDACTED]"
+    },
+    {
+      "input": ["Authorization: Digest ", "username=\"example\", nonce=\"", ":demo\""],
+      "expected": "Authorization: [REDACTED]"
+    },
+    {
+      "input": ["Authorization: Basic\n", "\"sample", " code\""],
+      "expected": "Authorization: Basic [REDACTED]"
+    },
+    {
+      "input": ["{\"header\": \"Authorization: ApiKey ", "YW", "J=\", \"url\": \"https://example.com\"}"],
+      "expected": "{\"header\": \"Authorization: [REDACTED]\", \"url\": \"https://example.com\"}"
+    },
+    {
+      "input": ["{\"header\": \"Authorization: ApiKey ", "YW", "J=\"}"],
+      "expected": "{\"header\": \"Authorization: [REDACTED]\"}"
+    },
+    {
+      "input": ["[\"Authorization: ApiKey ", "YW", "J=\"]"],
+      "expected": "[\"Authorization: [REDACTED]\"]"
+    },
+    {
+      "input": ["send(\"Authorization: ApiKey ", "YW", "J=\")"],
+      "expected": "send(\"Authorization: [REDACTED]\")"
+    },
+    {
+      "input": ["['Authorization: ApiKey ", "YW", "J=']"],
+      "expected": "['Authorization: [REDACTED]']"
+    },
+    {
+      "input": ["call(\"Authorization: ApiKey ", "YW", "J=\"; tail"],
+      "expected": "call(\"Authorization: [REDACTED]\"; tail"
+    },
+    {
+      "input": ["Authorization: Digest ", "username=\"example\", nonce=\"", "sample\" next"],
+      "expected": "Authorization: [REDACTED] next"
+    },
+    {
+      "input": ["Authorization: Bearer\n", "\"sample", " code\""],
+      "expected": "Authorization: Bearer [REDACTED]"
+    },
+    {
+      "input": ["Authorization: Basic ", "\"sample\"", "'foo"],
+      "expected": "Authorization: Basic [REDACTED]"
+    },
+    {
+      "input": ["Authorization: Basic ", "\"sample\"", "(next)"],
+      "expected": "Authorization: Basic [REDACTED](next)"
+    },
+    {
+      "input": ["token: Basic ", "sample", "123; next"],
+      "expected": "token: Basic [REDACTED]; next"
+    },
+    {
+      "input": ["Authorization: Basic ", "\"sample\"", "x; next"],
+      "expected": "Authorization: Basic [REDACTED]; next"
+    },
+    {
+      "input": ["Authorization: check ", "\"Authentication\" in docs/authentication.md"],
+      "expected": "Authorization: check \"Authentication\" in docs/authentication.md"
+    },
+    {
+      "input": ["Authorization: use ", "scheme=bearer for staging"],
+      "expected": "Authorization: use scheme=bearer for staging"
+    },
+    {
+      "input": ["Authorization: unable ", "to validate"],
+      "expected": "Authorization: unable to validate"
+    },
+    {
+      "input": ["Authorization: token ", "sample", "123 for staging"],
+      "expected": "Authorization: [REDACTED] for staging"
+    },
+    {
       "input": ["Authorization: Basic ", "\"sample ", "code\" tail"],
       "expected": "Authorization: Basic [REDACTED] tail"
     },

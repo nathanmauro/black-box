@@ -78,17 +78,18 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             + "}+(?:\"|u00(?:22|27))|[\"']|)(" + NAME + ")\\1(\\s*+(?:=>|=\\\\{1," + MAX_ESCAPE_RUN
             + "}+u003e|[=:])\\s*+)");
     private static final Pattern HEADER_SCHEME = Pattern.compile("[A-Za-z0-9!#$%&'*+.^_`|~-]++[ \\t]++");
-    // Documentation references, mode instructions and failed checks are not header values.
-    // Keep these exceptions narrow because a credential can look like an ordinary word.
+    // Only preserve grammatical status reports and documentation references. An
+    // ambiguous pair of words can still be a scheme and credential.
     private static final Pattern AUTH_PROSE = Pattern.compile(
-            "(?i)(?:see[ \\t]+[\"'][^\"'\\r\\n]+[\"'][ \\t]+in[ \\t]+"
-                    + "|use[ \\t]+mode=[a-z0-9_-]{1,24}[ \\t]+for[ \\t]+"
-                    + "|failed[ \\t]+to[ \\t]+[a-z])");
+            "(?:[a-z]+(?:ed|able)[ \\t]++(?:to|for)[ \\t]++[a-z]"
+                    + "|(?!(?:token|basic|bearer|digest|apikey)\\b)[a-z]++[ \\t]++"
+                    + "(?:[\"'][A-Z][A-Za-z ]++[\"'][ \\t]++in[ \\t]++[a-z]++/"
+                    + "|(?:mode|scheme)=[a-z0-9_-]{1,24}+[ \\t]++for[ \\t]++[a-z]))");
     private static final Pattern AUTH_QUOTED = Pattern.compile(
             "\"(?:[^\"\\\\\\r\\n]|\\\\[^\\r\\n])*+(?:\"|(?=[\\r\\n]|$))"
                     + "|'(?:[^'\\\\\\r\\n]|\\\\[^\\r\\n])*+(?:'|(?=[\\r\\n]|$))");
     private static final Pattern AUTH_PARAM = Pattern.compile(
-            "[A-Za-z0-9_.-]+[ \\t]*=[ \\t]*(?![=\\s,;}\\]]|[\"'](?:\\s|$))");
+            "[A-Za-z0-9_.-]+[ \\t]*=[ \\t]*(?![=\\s,;}\\]])");
     private static final Pattern AUTH_VALUE = Pattern.compile("(?:\\[REDACTED\\]|[^\\s,;}\\]\"'])++");
     private static final Pattern AUTH_COMMA = Pattern.compile("[ \\t]*,[ \\t]*");
     // Export's whole-leaf fallback starts at a quoted name, raw or JSON-escaped, and its colon.
@@ -1347,8 +1348,9 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
                 searchFrom = valueStart;
                 continue;
             }
+            int headerStart = authorization ? matcher.start(2) : -1;
             AssignmentValue value =
-                    assignmentValue(text, valueStart, level, wholeLine, lastQuote, continues, line.closer(), authorization);
+                    assignmentValue(text, valueStart, level, wholeLine, lastQuote, continues, line.closer(), headerStart);
             searchFrom = value.end();
             if (searchFrom == valueStart) {
                 continue;
@@ -1606,7 +1608,7 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
 
     private static AssignmentValue assignmentValue(
             String text, int start, int level, boolean wholeLine, boolean lastQuote, boolean continues, String closer,
-            boolean authorization) {
+            int headerStart) {
         char quote = text.charAt(start);
         int escapedQuote = escapedQuoteLength(text, start);
         if (lastQuote && (quote == '"' || escapedQuote > 0)) {
@@ -1681,11 +1683,7 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             return new AssignmentValue(continues ? continuationEnd(text, end, level) : end, REDACTED);
         }
         String prefix = "";
-        // "Basic" is an ordinary word too, so its credential has to follow on the same line.
-        String scheme = text.regionMatches(true, start, "Basic ", 0, 6)
-                        || text.regionMatches(true, start, "Basic\t", 0, 6)
-                ? "Basic"
-                : "Bearer";
+        String scheme = text.regionMatches(true, start, "Basic", 0, 5) ? "Basic" : "Bearer";
         int schemeEnd = start + scheme.length();
         if (text.regionMatches(true, start, scheme, 0, scheme.length())
                 && schemeEnd < text.length()
@@ -1699,28 +1697,34 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
                 start = tokenStart;
                 Matcher quoted = AUTH_QUOTED.matcher(text).region(start, text.length());
                 if (quoted.lookingAt()) {
-                    return new AssignmentValue(attachedSuffixEnd(text, quoted.end()), prefix + REDACTED);
+                    int end = quoted.end();
+                    if (!text.startsWith("(", end)) {
+                        end = bareValueEnd(text, end, true);
+                    }
+
+                    return new AssignmentValue(end, prefix + REDACTED);
                 }
             }
         }
 
-        if (authorization && prefix.isEmpty()) {
+        if (headerStart >= 0 && prefix.isEmpty()) {
             // An unknown scheme might itself be a bare credential. Mask both words.
             Matcher header = HEADER_SCHEME.matcher(text).region(start, text.length());
             if (header.lookingAt()) {
                 start = header.end();
-                int params = authParamsEnd(text, start);
+                int params = authParamsEnd(text, start, headerStart);
                 if (params > start) {
                     return new AssignmentValue(params, REDACTED);
                 }
             }
         }
 
-        return new AssignmentValue(bareValueEnd(text, start, authorization), prefix + REDACTED);
+        return new AssignmentValue(bareValueEnd(text, start, headerStart >= 0 || !prefix.isEmpty()), prefix + REDACTED);
     }
 
     // Stop at the last complete parameter, preserving an enclosing quote or trailing prose.
-    private static int authParamsEnd(String text, int start) {
+    private static int authParamsEnd(String text, int start, int headerStart) {
+        char outer = headerStart > 0 ? text.charAt(headerStart - 1) : 0;
         Matcher quoted = AUTH_QUOTED.matcher(text);
         if (quoted.region(start, text.length()).lookingAt()) {
             return quoted.end();
@@ -1731,6 +1735,15 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
         int end = start;
         while (param.region(start, text.length()).lookingAt()) {
             if (quoted.region(param.end(), text.length()).lookingAt()) {
+                // A padded token may end at the enclosing quote. A complete, nonempty
+                // quoted parameter can itself start with punctuation.
+                int at = param.end();
+                if (start == end && closesString(text, at + 1)
+                        && (outer == text.charAt(at)
+                                || text.charAt(quoted.end() - 1) != text.charAt(at)
+                                || !value.region(at + 1, quoted.end()).find())) {
+                    break;
+                }
                 end = quoted.end();
             } else if (value.region(param.end(), text.length()).lookingAt()) {
                 end = value.end();
@@ -2817,7 +2830,7 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
 
     // A shell word at this index: a quoted string (plain or JSON-escaped) or a bare word.
     private static Span shellWord(String text, int at) {
-        AssignmentValue value = assignmentValue(text, at, 0, false, false, false, null, false);
+        AssignmentValue value = assignmentValue(text, at, 0, false, false, false, null, -1);
 
         return value.end() > at ? new Span(at, value.end(), value.replacement()) : null;
     }
