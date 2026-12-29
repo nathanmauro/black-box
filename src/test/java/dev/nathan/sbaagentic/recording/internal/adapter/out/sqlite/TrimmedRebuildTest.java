@@ -557,6 +557,22 @@ class TrimmedRebuildTest {
         }
     }
 
+    @Test
+    void unsupportedLinksAreExplainedBeforeStop() throws Exception {
+        var opts = preparedCutover();
+        var service = new FakeService();
+        try (var files = mockStatic(Files.class, call -> {
+            if (call.getMethod().getName().equals("createLink")) {
+                throw new UnsupportedOperationException("volume");
+            }
+            return call.callRealMethod();
+        })) {
+            assertThatThrownBy(() -> TrimmedRebuildCutover.run(opts, service, quiet()))
+                    .hasMessageContaining("hard links").hasMessageContaining("volume");
+        }
+        assertThat(service.calls).isEmpty();
+    }
+
     private TrimmedRebuildCutover.Options preparedCutover() throws Exception {
         TrimmedRebuildCutover.installDirtyLog(live);
         Path snapshot = Files.copy(live, dir.resolve("snapshot.db"));

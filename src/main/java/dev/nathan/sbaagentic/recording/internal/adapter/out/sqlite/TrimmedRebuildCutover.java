@@ -130,6 +130,7 @@ public final class TrimmedRebuildCutover {
         requireEmpty(rebuilt, "-journal");
         long snapshotMaxRowid = preflight(live, rebuilt);
 
+        checkHardLinks(live.getParent());
         progress.println("cutover: stopping the service");
         service.stop();
         boolean restart = true;
@@ -194,6 +195,18 @@ public final class TrimmedRebuildCutover {
         report.put("ok", true);
 
         return report;
+    }
+
+    private static void checkHardLinks(Path directory) throws IOException {
+        Path probe = Files.createTempFile(directory, ".cutover-", ".tmp");
+        try (java.io.Closeable cleanup = () -> Files.delete(probe)) {
+            Path link = probe.resolveSibling(probe.getFileName() + ".link");
+            Files.createLink(link, probe);
+            Files.delete(link);
+        } catch (IOException | UnsupportedOperationException failure) {
+            throw new IOException("Cutover requires hard links. Use a local volume that supports them"
+                    + " or plan an offline migration. Recorder was not stopped. " + failure, failure);
+        }
     }
 
     private long preflight(Path live, Path rebuilt) throws IOException, SQLException {
