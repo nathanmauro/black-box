@@ -1361,16 +1361,18 @@ Swapping a rebuild in for the live database requires the owner's approval at the
 3. `rebuild-trimmed --cutover --live=<db> --rebuilt=<new.db> --confirm=<build id from the report>
 --swap-live-database --launchd-label=<label> --launchd-plist=<plist> --url=http://127.0.0.1:8766`
    refuses to run without every one of those flags, a passing verification and a snapshot that
-   had the dirty-row log. It boots the launchd job out, waits until `lsof` shows no holder,
-   checkpoints both databases to an empty WAL, copies events newer than the snapshot, replays the
-   logged updates and deletes, re-copies every other table listed in `sqlite_master` (including
-   `sqlite_sequence`), and adds indexes and triggers a newer service created. It checks that the
-   event IDs and rowids match the live database, checks integrity, checks again for open files,
-   prints the backup path, creates a hard link at `<db>.pre-trim-<timestamp>` and atomically
-   replaces the live file. It then bootstraps the job and verifies `/api/status` and one capture.
+   had the dirty-row log. The command stops the job and waits for the database and its
+   sidecars to close. It checkpoints both databases, merges events added since the snapshot,
+   replays logged updates and deletes, copies the other application tables and adds missing
+   schema objects. It runs integrity and foreign key checks, drains the rebuilt WAL, checks
+   for file holders again and prints the backup path.
+4. The command takes an exclusive SQLite lock on the original, compares it with the merged
+   database and holds the lock through creation of the hard link at
+   `<db>.pre-trim-<timestamp>` and atomic replacement of the live path. A nonempty rollback
+   journal or a WAL that cannot be drained stops the swap. Leave other clients closed until
+   the command restarts the job and verifies `/api/status` and one capture.
 
-If the backup name is taken or the volume cannot create hard links, the original stays in place.
-If replacement fails, the command checks or restores the original before restarting. If recovery
-fails, it leaves the recorder stopped and names the kept database. After an interruption, check
-the live file and the printed backup path before starting the recorder. Never open both names for
-writing if they still refer to the same file.
+After an interruption, check the live and printed backup paths **before** starting the job.
+If they still refer to the same file, writes through either name change both. Keep the job off
+and remove the extra link only after confirming both names identify the same original. A job
+configured to start on login may start again on reboot.

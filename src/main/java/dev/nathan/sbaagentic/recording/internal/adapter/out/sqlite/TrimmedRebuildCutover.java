@@ -137,12 +137,12 @@ public final class TrimmedRebuildCutover {
             awaitReleased(live);
             checkpointEmpty(live);
             checkpointEmpty(rebuilt);
-            merge(live, rebuilt, snapshotMaxRowid);
+            long lastChange = merge(live, rebuilt, snapshotMaxRowid);
+            checkpointEmpty(rebuilt);
+            deleteSidecars(rebuilt);
             if (service.holdsFile(live)) {
                 throw new IllegalStateException("A process holds " + live + " after merging. Refusing to swap.");
             }
-            deleteSidecars(live);
-            deleteSidecars(rebuilt);
 
             String stamp = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'")
                     .withZone(ZoneOffset.UTC)
@@ -154,27 +154,32 @@ public final class TrimmedRebuildCutover {
             }
             // A kill between two renames would leave no live database. Link first without
             // overwriting an earlier backup. The only rename replaces the live file atomically.
-            Files.createLink(kept, live);
-            restart = false;
-            try {
-                Files.move(rebuilt, live, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } catch (IOException failed) {
+            requireEmpty(live, "-journal");
+            try (Connection guard = SqliteFiles.openWritable(live)) {
+                lockAndCompare(guard, rebuilt, lastChange);
+                deleteSidecars(live);
+                Files.createLink(kept, live);
+                restart = false;
                 try {
-                    if (Files.exists(live, LinkOption.NOFOLLOW_LINKS) && Files.isSameFile(live, kept)) {
-                        Files.delete(kept);
-                    } else {
-                        // Never replace a file another process put at the vacated path.
-                        Files.move(kept, live);
+                    Files.move(rebuilt, live, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                } catch (IOException failed) {
+                    try {
+                        if (Files.exists(live, LinkOption.NOFOLLOW_LINKS) && Files.isSameFile(live, kept)) {
+                            Files.delete(kept);
+                        } else {
+                            // Never replace a file another process put at the vacated path.
+                            Files.move(kept, live);
+                        }
+                    } catch (IOException restore) {
+                        failed.addSuppressed(restore);
+                        throw new IOException("Recorder left stopped. Original database kept at " + kept, failed);
                     }
-                } catch (IOException restore) {
-                    failed.addSuppressed(restore);
-                    throw new IOException("Recorder left stopped. Original database kept at " + kept, failed);
+                    restart = true;
+                    throw failed;
                 }
                 restart = true;
-                throw failed;
+                report.put("previousDatabase", kept.toString());
             }
-            restart = true;
-            report.put("previousDatabase", kept.toString());
 
             progress.println("cutover: starting the service");
             service.start();
@@ -264,11 +269,12 @@ public final class TrimmedRebuildCutover {
         throw new IllegalStateException("Could not checkpoint " + database + " to an empty WAL");
     }
 
-    private void merge(Path live, Path rebuilt, long snapshotMaxRowid) throws SQLException {
+    private long merge(Path live, Path rebuilt, long snapshotMaxRowid) throws SQLException {
         try (Connection target = SqliteFiles.openWritable(rebuilt)) {
             SqliteFiles.execute(target, "PRAGMA foreign_keys = OFF");
             SqliteFiles.execute(target, "ATTACH DATABASE '" + live.toString().replace("'", "''") + "' AS live");
             SqliteFiles.execute(target, "BEGIN IMMEDIATE");
+            long lastChange;
             long liveVersion = SqliteFiles.longValue(target, "PRAGMA live.data_version");
             try {
                 List<String> eventColumns = sameColumns(target, "agent_events");
@@ -301,6 +307,7 @@ public final class TrimmedRebuildCutover {
                                 != SqliteFiles.longValue(target, "SELECT count(*) FROM main.agent_events")) {
                     throw new IllegalStateException("Merged database does not match live events. Refusing to swap.");
                 }
+                lastChange = SqliteFiles.longValue(target, "SELECT coalesce(max(seq), 0) FROM live.rebuild_dirty_rows");
                 SqliteFiles.execute(target, "COMMIT");
             } catch (SQLException | RuntimeException failure) {
                 SqliteFiles.execute(target, "ROLLBACK");
@@ -321,7 +328,30 @@ public final class TrimmedRebuildCutover {
                 throw new IllegalStateException("Live database changed during verification. Refusing to swap.");
             }
             SqliteFiles.execute(target, "DETACH DATABASE live");
-            SqliteFiles.execute(target, "PRAGMA wal_checkpoint(TRUNCATE)");
+
+            return lastChange;
+        }
+    }
+
+    private static void lockAndCompare(Connection guard, Path rebuilt, long lastChange) throws SQLException {
+        // Set this before the first read. In WAL mode BEGIN EXCLUSIVE alone still uses shared
+        // memory. Only the closed, checked rebuild is immutable. Never write to the old inode.
+        SqliteFiles.execute(guard, "PRAGMA locking_mode = EXCLUSIVE");
+        SqliteFiles.execute(guard, "BEGIN EXCLUSIVE");
+        try (PreparedStatement attach = guard.prepareStatement("ATTACH DATABASE ? AS merged")) {
+            attach.setString(1, rebuilt.toUri().toASCIIString() + "?mode=ro&immutable=1");
+            attach.execute();
+        }
+        if (lastChange != SqliteFiles.longValue(guard, "SELECT coalesce(max(seq), 0) FROM main.rebuild_dirty_rows")
+                || SqliteFiles.longValue(guard, "SELECT count(*) FROM main.agent_events")
+                        != SqliteFiles.longValue(guard, "SELECT count(*) FROM merged.agent_events")
+                || SqliteFiles.longValue(guard, """
+                    SELECT EXISTS (
+                      SELECT 1 FROM main.agent_events l
+                      LEFT JOIN merged.agent_events m ON m.rowid = l.rowid
+                      WHERE m.id IS NOT l.id)
+                    """) != 0) {
+            throw new IllegalStateException("Merged database does not match live events. Refusing to swap.");
         }
     }
 

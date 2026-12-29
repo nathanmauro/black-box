@@ -474,6 +474,57 @@ class TrimmedRebuildTest {
         assertThat(cutover.rebuilt()).isRegularFile();
     }
 
+    @Test
+    void shortLivedWriterAfterTheMergeCannotLoseAnEvent() throws Exception {
+        var opts = preparedCutover();
+        var service = new FakeService() {
+            @Override
+            public boolean holdsFile(Path path) {
+                if (calls.contains("holds")) {
+                    try (Connection db = SqliteFiles.openWritable(live)) {
+                        insert(db, "late", "Decision", "after merge", null, null, "{}", NOW.toString());
+                    } catch (SQLException ex) {
+                        throw new AssertionError(ex);
+                    }
+                }
+
+                return super.holdsFile(path);
+            }
+        };
+        assertThatThrownBy(() -> TrimmedRebuildCutover.run(opts, service, quiet()))
+                .hasMessageContaining("live");
+        try (Connection db = SqliteFiles.openWritable(live)) {
+            assertThat(SqliteFiles.longValue(db, "SELECT count(*) FROM agent_events WHERE id = 'late'"))
+                    .isEqualTo(1);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"createLink", "move"})
+    void sqliteExcludesWritersThroughReplacement(String operation) throws Exception {
+        var opts = preparedCutover();
+        var blocked = new ArrayList<String>();
+        try (var files = mockStatic(Files.class, call -> {
+            if (call.getMethod().getName().equals(operation) && live.equals(call.getArgument(1))) {
+                try (Connection writer = SqliteFiles.openWritable(live)) {
+                    SqliteFiles.execute(writer, "PRAGMA busy_timeout = 0");
+                    insert(writer, "late", "Decision", "in the gap", null, null, "{}", NOW.toString());
+                } catch (SQLException busy) {
+                    assertThat(busy.getMessage()).contains("SQLITE_BUSY");
+                    blocked.add(operation);
+                }
+            }
+            return call.callRealMethod();
+        })) {
+            var result = TrimmedRebuildCutover.run(opts, new FakeService(), quiet());
+            assertThat(result).containsEntry("ok", true);
+        }
+        assertThat(blocked).containsExactly(operation);
+        for (String suffix : List.of("-wal", "-shm", "-journal")) {
+            assertThat(Path.of(live + suffix)).doesNotExist();
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void nonemptyJournalIsNeverDiscarded(boolean atLive) throws Exception {
