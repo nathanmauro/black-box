@@ -50,6 +50,31 @@ class EvidenceApiTest {
     EventRecorder recorder;
 
     @Test
+    void projectFiltersMatchHomeAndSecondaryLanesWithoutBroadeningRepoFilters() throws Exception {
+        String home = "home-" + UUID.randomUUID();
+        String lane = "lane-" + UUID.randomUUID();
+        String fields = """
+                "source":"manual","clientSessionId":"cross-listed","repo":"/fixture/repo",
+                "project":"%s","alsoIn":[{"project":"%s","score":0.6}]
+                """.formatted(home, lane);
+        captureJson("/api/ideas", "{" + fields + """
+                ,"title":"Cross-listed","origin":"joint","oneLiner":"Visible in two lanes"}
+                """);
+        captureJson("/api/evidence", "{" + fields + """
+                ,"claim":"Cross-listed","sourceRef":"local fixture"}
+                """);
+        for (String path : List.of("/api/ideas", "/api/evidence")) {
+            for (String project : List.of(home, lane)) {
+                mvc.perform(get(path).param("project", project))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.items[0].project").value(home));
+                mvc.perform(get(path).param("repo", project))
+                        .andExpect(jsonPath("$.items").isEmpty());
+            }
+        }
+    }
+
+    @Test
     void captureListFilterAndRecallAcrossIdeaRevisions() throws Exception {
         String repo = "/tmp/evidence-" + UUID.randomUUID();
         String key = "idea-" + UUID.randomUUID();

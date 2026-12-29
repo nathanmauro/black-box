@@ -67,6 +67,7 @@ public class IdeaService {
         Set<String> statuses = normalizedStatuses(q.statuses());
         String origin = normalizedOrigin(q.origin());
         Set<String> scopes = resolveScopes(q.project(), q.repo());
+        Set<String> lanes = resolveScopes(q.project(), null);
         List<String> terms = terms(q.q());
         int limit = clampLimit(q.limit());
 
@@ -78,7 +79,7 @@ public class IdeaService {
             if (origin != null && !origin.equals(idea.origin())) {
                 continue;
             }
-            if (scopes != null && !inScope(idea, scopes)) {
+            if (scopes != null && !inScope(idea, scopes, lanes)) {
                 continue;
             }
             if (!terms.isEmpty() && !matchesTerms(idea, terms)) {
@@ -379,9 +380,20 @@ public class IdeaService {
         return scopes;
     }
 
-    private static boolean inScope(IdeaView idea, Set<String> scopes) {
+    private static boolean inScope(IdeaView idea, Set<String> scopes, Set<String> lanes) {
+        return (notBlank(idea.repo()) && scopes.contains(canonicalProject(idea.repo())))
+                || matchesLane(lanes, idea.project(), idea.alsoIn());
+    }
 
-        return (notBlank(idea.repo()) && scopes.contains(canonicalProject(idea.repo())));
+    static boolean matchesLane(Set<String> lanes, String home, List<LaneListing> alsoIn) {
+        if (lanes == null) {
+            return false;
+        }
+        if (notBlank(home) && lanes.contains(canonicalProject(home))) {
+            return true;
+        }
+
+        return alsoIn != null && alsoIn.stream().anyMatch(lane -> lanes.contains(canonicalProject(lane.project())));
     }
 
     private static boolean matchesTerms(IdeaView idea, List<String> terms) {

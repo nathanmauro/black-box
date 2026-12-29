@@ -35,6 +35,7 @@ public class EvidenceService {
         String target =
                 q.target() == null || q.target().isBlank() ? null : EvidenceRefs.normalize(q.target(), "target");
         Set<String> projects = resolve(q.project(), q.repo());
+        Set<String> lanes = resolve(q.project(), null);
         List<String> terms = terms(q.q());
         int limit = IdeaService.clampLimit(q.limit());
         List<EvidenceView> result = new ArrayList<>();
@@ -45,7 +46,8 @@ public class EvidenceService {
             }
             if (projects != null
                     && (view.repo() == null
-                            || !projects.contains(ProjectKey.of(view.repo()).value()))) {
+                            || !projects.contains(ProjectKey.of(view.repo()).value()))
+                    && !IdeaService.matchesLane(lanes, view.project(), view.alsoIn())) {
                 continue;
             }
             if (!terms.isEmpty() && !matches(row, terms)) {
@@ -78,12 +80,14 @@ public class EvidenceService {
             return List.of();
         }
         Set<String> projects = resolve(project, null);
+        Set<String> lanes = projects;
         List<EvidenceView> result = new ArrayList<>();
         for (EvidenceRow row : all()) {
             EvidenceView view = row.view();
             if (projects != null
                     && (view.repo() == null
-                            || !projects.contains(ProjectKey.of(view.repo()).value()))) {
+                            || !projects.contains(ProjectKey.of(view.repo()).value()))
+                    && !IdeaService.matchesLane(lanes, view.project(), view.alsoIn())) {
                 continue;
             }
             if (!linksAny(view.supports(), targets) && !linksAny(view.refutes(), targets)) {
