@@ -18,6 +18,7 @@ import dev.nathan.sbaagentic.memory.internal.application.port.RankedRecallReader
 import dev.nathan.sbaagentic.memory.internal.application.port.TextEmbedder;
 import dev.nathan.sbaagentic.memory.internal.domain.BroadcastDigest;
 import dev.nathan.sbaagentic.memory.internal.domain.EmbeddingVector;
+import dev.nathan.sbaagentic.query.SqlLike;
 import dev.nathan.sbaagentic.recording.AgentEvent;
 import dev.nathan.sbaagentic.recording.EvidenceKind;
 import dev.nathan.sbaagentic.recording.Ideas;
@@ -250,11 +251,7 @@ public class ContextService implements MemoryRecallOperations {
         String trimmedScope = scope == null ? null : scope.strip();
         String scopeLike = (trimmedScope == null || trimmedScope.isEmpty())
                 ? null
-                : "%"
-                        + (explicit
-                                ? escapeLike(trimmedScope.toLowerCase(Locale.ROOT))
-                                : trimmedScope.toLowerCase(Locale.ROOT))
-                        + "%";
+                : SqlLike.containsLiteral(trimmedScope.toLowerCase(Locale.ROOT));
 
         RankedRecallReader ranked = explicit && repository instanceof RankedRecallReader reader ? reader : null;
         if (filter.includeSubfolders() && ranked == null) {
@@ -614,7 +611,10 @@ public class ContextService implements MemoryRecallOperations {
         }
         String stripped = scope.strip();
 
-        return stripped.contains("/") || stripped.matches("[0-9a-fA-F-]{32,}");
+        // A literal wildcard-only lookup must not fall through to unrelated semantic hits.
+        return stripped.contains("/")
+                || stripped.chars().allMatch(ch -> ch == '%' || ch == '_')
+                || stripped.matches("[0-9a-fA-F-]{32,}");
     }
 
     private static boolean literalScopeMatches(RecallCandidate candidate, String scopeNeedle) {
@@ -823,10 +823,6 @@ public class ContextService implements MemoryRecallOperations {
 
     private static boolean notBlank(String value) {
         return value != null && !value.isBlank();
-    }
-
-    private static String escapeLike(String value) {
-        return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
     private static String str(Object value) {

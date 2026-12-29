@@ -109,6 +109,52 @@ class ProjectContinuityTest {
     }
 
     @Test
+    void blankProjectStillMeansOmitted() throws Exception {
+        decision("/fixture/private", "A local decision", null);
+        for (String blank : List.of("", "   ")) {
+            http.perform(get("/api/recall").param("project", blank))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.items[0].headline").value("A local decision"));
+            assertThat(query(blank, "decision", false).items()).hasSize(1);
+        }
+        assertThat(query(null, "", false).items()).hasSize(1);
+    }
+
+    @Test
+    void legacyScopeAndProjectFiltersTreatPercentAndUnderscoreLiterally() throws Exception {
+        String plain = decision("/fixture/axb", "Plain", null).eventId();
+        String underscore = decision("/fixture/a_b", "Underscore", null).eventId();
+        assertThat(ids(recall.recall("%", 24, List.of("decision"), 10))).isEmpty();
+        String percent = decision("/fixture/a%b", "Percent", null).eventId();
+        assertThat(ids(recall.recall("_", 24, List.of("decision"), 10))).containsExactly(underscore);
+        assertThat(ids(recall.recall("/fixture/a%b", 24, List.of("decision"), 10))).containsExactly(percent);
+
+        for (String view : List.of("/api/events", "/api/search")) {
+            for (var entry : Map.of("a_b", underscore, "a%b", percent).entrySet()) {
+                String q = "project:" + entry.getKey();
+                String included = http.perform(get(view).param("q", q))
+                        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+                assertThat(included).as(view + " " + q).contains(entry.getValue()).doesNotContain(plain);
+                String excluded = http.perform(get(view).param("q", "-" + q))
+                        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+                assertThat(excluded).as(view + " -" + q).contains(plain).doesNotContain(entry.getValue());
+            }
+        }
+    }
+
+    @Test
+    void aCaptureCanBeFoundByItsRecordedProjectAndByTheCurrentSessionFolder() {
+        var original = captures.captureDecision(request("moving", "/fixture/child", "Recorded here", null));
+        var bare = captures.captureDecision(request("moving", "app", "Bare name", null));
+        var next = captures.captureDecision(request("moving", "/elsewhere", "Moved", null));
+
+        assertThat(ids(query("/fixture/child", "", false))).containsExactly(original.eventId());
+        assertThat(ids(query("app", "", false))).containsExactly(bare.eventId());
+        assertThat(ids(recall.recall("/elsewhere", 24, List.of("decision"), 10)))
+                .containsExactlyInAnyOrder(original.eventId(), bare.eventId(), next.eventId());
+    }
+
+    @Test
     void metadataRepoPreventsOldEventsMovingWhenSessionCwdChanges() {
         var old = captures.captureDecision(request("shared-session", "/fixture/first", "First", null));
         captures.captureDecision(request("shared-session", "/fixture/second", "Second", null));

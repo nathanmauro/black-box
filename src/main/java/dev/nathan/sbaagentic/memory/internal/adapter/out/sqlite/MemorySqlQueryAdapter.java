@@ -13,6 +13,7 @@ import dev.nathan.sbaagentic.query.EventQuery;
 import dev.nathan.sbaagentic.query.EventQuery.Field;
 import dev.nathan.sbaagentic.query.ProjectEventScan;
 import dev.nathan.sbaagentic.query.SqlInstant;
+import dev.nathan.sbaagentic.query.SqlLike;
 import dev.nathan.sbaagentic.recording.AgentEvent;
 import dev.nathan.sbaagentic.recording.EventTextIndex;
 import dev.nathan.sbaagentic.recording.SqliteReadInterrupt;
@@ -349,10 +350,10 @@ public class MemorySqlQueryAdapter
         if (!cwds.isEmpty()) {
             sql.append("   AND (")
                     .append(String.join(
-                            " OR ", Collections.nCopies(cwds.size(), "lower(coalesce(s.cwd, '')) LIKE lower(?)")))
+                            " OR ", Collections.nCopies(cwds.size(), "lower(coalesce(s.cwd, '')) LIKE lower(?) ESCAPE '\\'")))
                     .append(")\n");
             for (String cwd : cwds) {
-                args.add("%" + cwd + "%");
+                args.add(SqlLike.containsLiteral(cwd));
             }
         }
         List<String> exactCwds = facets.values(Field.PROJECT_EXACT);
@@ -373,8 +374,8 @@ public class MemorySqlQueryAdapter
         }
         appendProjectGroup(sql, args, facets.projectGroups(), projectScopes, limit);
         for (String cwd : facets.excluded(Field.PROJECT)) {
-            sql.append("   AND lower(coalesce(s.cwd, '')) NOT LIKE lower(?)\n");
-            args.add("%" + cwd + "%");
+            sql.append("   AND lower(coalesce(s.cwd, '')) NOT LIKE lower(?) ESCAPE '\\'\n");
+            args.add(SqlLike.containsLiteral(cwd));
         }
         facets.sessionRef().ifPresent(ref -> {
             sql.append(
@@ -574,7 +575,7 @@ public class MemorySqlQueryAdapter
         boolean unicode = !postgres && scopeLike != null && scopeLike.chars().anyMatch(c -> c > 127);
         if (scopeLike != null) {
             String lower = unicode ? "bb_lower" : "lower";
-            String like = topicOnly ? " LIKE ? ESCAPE '\\'" : " LIKE ?";
+            String like = " LIKE ? ESCAPE '\\'";
             sql.append(" AND (lower(e.id)").append(like);
             args.add(scopeLike);
             if (!topicOnly) {

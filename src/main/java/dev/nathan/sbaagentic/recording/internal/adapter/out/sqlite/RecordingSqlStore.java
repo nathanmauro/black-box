@@ -9,6 +9,7 @@ import dev.nathan.sbaagentic.query.EventQuery;
 import dev.nathan.sbaagentic.query.EventQuery.Field;
 import dev.nathan.sbaagentic.query.ProjectEventScan;
 import dev.nathan.sbaagentic.query.SqlInstant;
+import dev.nathan.sbaagentic.query.SqlLike;
 import dev.nathan.sbaagentic.recording.AgentEvent;
 import dev.nathan.sbaagentic.recording.AgentSession;
 import dev.nathan.sbaagentic.recording.BranchHandoffs;
@@ -1697,18 +1698,18 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
         }
         if (negated) {
             for (String value : values) {
-                sql.append("   AND lower(coalesce(s.cwd, '')) NOT LIKE lower(?)\n");
-                args.add("%" + value + "%");
+                sql.append("   AND lower(coalesce(s.cwd, '')) NOT LIKE lower(?) ESCAPE '\\'\n");
+                args.add(SqlLike.containsLiteral(value));
             }
 
             return;
         }
         sql.append("   AND (")
                 .append(String.join(
-                        " OR ", Collections.nCopies(values.size(), "lower(coalesce(s.cwd, '')) LIKE lower(?)")))
+                        " OR ", Collections.nCopies(values.size(), "lower(coalesce(s.cwd, '')) LIKE lower(?) ESCAPE '\\'")))
                 .append(")\n");
         for (String value : values) {
-            args.add("%" + value + "%");
+            args.add(SqlLike.containsLiteral(value));
         }
     }
 
