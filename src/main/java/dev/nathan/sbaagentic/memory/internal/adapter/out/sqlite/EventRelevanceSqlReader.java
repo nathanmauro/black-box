@@ -6,13 +6,14 @@ import dev.nathan.sbaagentic.query.SqlInstant;
 import dev.nathan.sbaagentic.recording.EventTextIndex;
 import dev.nathan.sbaagentic.recording.SqliteReadInterrupt;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -158,22 +159,33 @@ public class EventRelevanceSqlReader implements EventRelevanceReader {
 
     @Override
     @Transactional(readOnly = true)
-    public List<EventMatch> events(List<String> eventIds) {
-        if (eventIds == null || eventIds.isEmpty()) {
+    public List<EventMatch> events(List<String> eventIds, int limit) {
+        if (eventIds == null || eventIds.isEmpty() || limit <= 0) {
             return List.of();
         }
-        String sql = "SELECT " + COLUMNS + """
-              FROM agent_events e
-              LEFT JOIN agent_sessions s ON s.id = e.session_id
-             WHERE e.id IN (%s)
-               AND NOT EXISTS (SELECT 1 FROM decision_replacements r WHERE r.superseded_event_id = e.id)
-            """.formatted(String.join(", ", Collections.nCopies(eventIds.size(), "?")));
-        Map<String, EventMatch> byId = new LinkedHashMap<>();
-        for (EventMatch match : jdbcTemplate.query(sql, mapper(0.0), eventIds.toArray())) {
-            byId.put(match.id(), match);
-        }
+        // Filter missing and superseded IDs before limiting the vector neighbours. Only
+        // the surviving citations need the wider scan window, in their original order.
+        String values = IntStream.range(0, eventIds.size())
+                .mapToObj(index -> "(?, " + index + ")")
+                .collect(Collectors.joining(", "));
+        String sql = """
+                WITH wanted(id, position) AS (VALUES %s),
+                selected AS (
+                    SELECT w.id, w.position FROM wanted w
+                    JOIN agent_events e ON e.id = w.id
+                    WHERE NOT EXISTS (SELECT 1 FROM decision_replacements r WHERE r.superseded_event_id = w.id)
+                    ORDER BY w.position LIMIT ?
+                )
+                SELECT %s
+                  FROM selected
+                  JOIN agent_events e ON e.id = selected.id
+                  LEFT JOIN agent_sessions s ON s.id = e.session_id
+                 ORDER BY selected.position
+                """.formatted(values, COLUMNS);
+        List<Object> args = new ArrayList<>(eventIds);
+        args.add(limit);
 
-        return eventIds.stream().map(byId::get).filter(match -> match != null).toList();
+        return jdbcTemplate.query(sql, mapper(0.0), args.toArray());
     }
 
     private boolean ftsReady() {
@@ -244,31 +256,34 @@ public class EventRelevanceSqlReader implements EventRelevanceReader {
             args.add(recentRowFloor(recentLikeRows));
         }
         args.add(Math.min(MAX_LIKE_CANDIDATES, limit * LIKE_CANDIDATES_PER_RESULT));
-        String sql = "SELECT " + COLUMNS
-                + """
+        String sql = """
+                SELECT e.id, substr(e.text, 1, 4000) AS text, e.tool_name
                   FROM agent_events e
-                  LEFT JOIN agent_sessions s ON s.id = e.session_id
                  WHERE (%s)
                    AND NOT EXISTS (SELECT 1 FROM decision_replacements r WHERE r.superseded_event_id = e.id)
                    %s
                  ORDER BY %s
                  LIMIT ?
                 """.formatted(String.join("\n    OR ", predicates), recent, observedTime.descending("e.id"));
-        List<EventMatch> candidates = jdbcTemplate.query(sql, mapper(0.0), args.toArray());
+        record Candidate(String id, double score) {}
+        List<Candidate> candidates = jdbcTemplate.query(sql, (rs, row) -> new Candidate(
+                rs.getString("id"), termsPresent(rs.getString("text"), rs.getString("tool_name"), terms)), args.toArray());
 
-        // Candidates arrive newest first; the stable sort keeps recency as the tiebreak.
-        return candidates.stream()
-                .map(match -> withScore(match, termsPresent(match, terms)))
-                .sorted(Comparator.comparingDouble(EventMatch::score).reversed())
+        // Candidates arrive newest first. A stable sort keeps recency as the tiebreak.
+        Map<String, Double> scores = new LinkedHashMap<>();
+        candidates.stream()
+                .sorted(Comparator.comparingDouble(Candidate::score).reversed())
                 .limit(limit)
+                .forEach(match -> scores.put(match.id(), match.score()));
+
+        return events(new ArrayList<>(scores.keySet()), limit).stream()
+                .map(match -> withScore(match, scores.get(match.id())))
                 .toList();
     }
 
     /** Distinct terms in the cited text or tool name; a metadata-only match still counts a little. */
-    private static double termsPresent(EventMatch match, List<String> terms) {
-        String haystack = ((match.text() == null ? "" : EventRelevanceReader.window(match.text())) + " "
-                        + (match.toolName() == null ? "" : match.toolName()))
-                .toLowerCase(Locale.ROOT);
+    private static double termsPresent(String text, String tool, List<String> terms) {
+        String haystack = ((text == null ? "" : text) + " " + (tool == null ? "" : tool)).toLowerCase(Locale.ROOT);
         long present = terms.stream().filter(haystack::contains).count();
 
         return present == 0 ? 0.5 : present;

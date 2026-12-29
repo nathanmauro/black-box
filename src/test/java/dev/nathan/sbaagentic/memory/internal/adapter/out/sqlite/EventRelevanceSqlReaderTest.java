@@ -77,7 +77,7 @@ class EventRelevanceSqlReaderTest {
             var fallback = new EventRelevanceSqlReader(jdbcTemplate, "sqlite", new NotReadyIndex());
             for (var leg : List.of(reader, fallback)) {
                 assertThat(leg.rank(List.of(term), 1)).extracting(EventMatch::id).containsExactly(current);
-                assertThat(leg.events(List.of(old, current)))
+                assertThat(leg.events(List.of(old, current), 1))
                         .extracting(EventMatch::id)
                         .containsExactly(current);
             }
@@ -132,6 +132,36 @@ class EventRelevanceSqlReaderTest {
     }
 
     @Test
+    void likeOnlyLoadsWideTextForTheFinalRows() {
+        String term = uniqueTerm();
+        String late = uniqueTerm();
+        for (int i = 0; i < 10; i++) {
+            capture("Observation", term + "x".repeat(4_000) + late);
+        }
+        String best = capture("Decision", term + " " + late + "y".repeat(5_000));
+        var measured = new JdbcTemplate(jdbcTemplate.getDataSource()) {
+            int wideRows;
+
+            @Override
+            public <T> List<T> query(String sql, RowMapper<T> mapper, Object... args) {
+                return super.query(sql, (rs, n) -> {
+                    if (rs.getString("text").length() > 4_000) {
+                        wideRows++;
+                    }
+
+                    return mapper.mapRow(rs, n);
+                }, args);
+            }
+        };
+        var fallback = new EventRelevanceSqlReader(measured, "sqlite", new NotReadyIndex());
+        var hits = fallback.rank(List.of(term, late), 2);
+        assertThat(hits).extracting(EventMatch::score).containsExactly(2.0, 1.0);
+        assertThat(hits.getFirst().id()).isEqualTo(best);
+        assertThat(hits.getFirst().text()).hasSizeGreaterThan(4_000);
+        assertThat(measured.wideRows).isEqualTo(2);
+    }
+
+    @Test
     void sqliteLikeFallbackReadsOnlyTheNewestEvents() {
         String term = uniqueTerm();
         capture("Observation", "Older mention of " + term + ".");
@@ -180,10 +210,11 @@ class EventRelevanceSqlReaderTest {
         String a = capture("Decision", "First " + uniqueTerm());
         String b = capture("Handoff", "Second " + uniqueTerm());
 
-        assertThat(reader.events(List.of(b, "missing-id", a)))
+        assertThat(reader.events(List.of(b, "missing-id", a), 3))
                 .extracting(EventMatch::id)
                 .containsExactly(b, a);
-        assertThat(reader.events(List.of())).isEmpty();
+        assertThat(reader.events(List.of("missing-id", b, a), 1)).extracting(EventMatch::id).containsExactly(b);
+        assertThat(reader.events(List.of(), 3)).isEmpty();
         assertThat(reader.rank(List.of(), 5)).isEmpty();
     }
 

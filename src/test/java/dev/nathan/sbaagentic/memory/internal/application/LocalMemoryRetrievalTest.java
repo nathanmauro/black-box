@@ -225,10 +225,11 @@ class LocalMemoryRetrievalTest {
         }
 
         @Override
-        public List<EventMatch> events(List<String> eventIds) {
+        public List<EventMatch> events(List<String> eventIds, int limit) {
             return eventIds.stream()
                     .map(byId::get)
                     .filter(match -> match != null)
+                    .limit(limit)
                     .toList();
         }
     }

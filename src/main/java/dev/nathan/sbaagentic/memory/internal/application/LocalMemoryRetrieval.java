@@ -152,8 +152,7 @@ public class LocalMemoryRetrieval implements MemoryRetrievalOperations {
         }
         List<String> noTerms = List.of();
 
-        return events.events(new ArrayList<>(scores.keySet())).stream()
-                .limit(limit)
+        return events.events(new ArrayList<>(scores.keySet()), limit).stream()
                 .map(match -> hit(withScore(match, scores.get(match.id())), noTerms))
                 .toList();
     }

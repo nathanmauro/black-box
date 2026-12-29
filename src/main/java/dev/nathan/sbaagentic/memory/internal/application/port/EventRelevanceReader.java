@@ -14,8 +14,8 @@ public interface EventRelevanceReader {
      */
     List<EventMatch> rank(List<String> terms, int limit);
 
-    /** Events by ID in the order given; unknown IDs are skipped. */
-    List<EventMatch> events(List<String> eventIds);
+    /** Return at most limit events in the order given, skipping unknown or superseded IDs. */
+    List<EventMatch> events(List<String> eventIds, int limit);
 
     /** Keep the original citation and LIKE scoring window. Only clip the citation after masking. */
     static String window(String text) {
@@ -23,7 +23,7 @@ public interface EventRelevanceReader {
             return text;
         }
 
-        int keep = Math.min(4_000, text.codePointCount(0, text.length()));
+        int keep = Math.min(4_000, text.codePointCount(0, Math.min(8_000, text.length())));
 
         return text.substring(0, text.offsetByCodePoints(0, keep));
     }
