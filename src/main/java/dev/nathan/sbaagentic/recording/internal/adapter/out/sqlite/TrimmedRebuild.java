@@ -12,7 +12,9 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.net.URI;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -135,30 +137,35 @@ public final class TrimmedRebuild {
             return report;
         }
 
-        Path work = options.workDir().resolve("work.db");
-        boolean ownWorkDir = !Files.exists(options.workDir());
-        phase = System.nanoTime();
-        SqliteFiles.cloneFile(options.snapshot(), work);
-        timings.put("cloneSeconds", seconds(phase));
-        try (Connection working = SqliteFiles.openWritable(work)) {
-            prepareWorkingCopy(working);
+        Path directory = workingDirectory(options.workDir());
+        Path work = directory.resolve("work.db");
+        try {
             phase = System.nanoTime();
-            trimAll(groups, working);
-            timings.put("trimSeconds", seconds(phase));
-            putTally();
+            SqliteFiles.cloneFile(options.snapshot(), work);
+            timings.put("cloneSeconds", seconds(phase));
+            try (Connection working = SqliteFiles.openWritable(work)) {
+                prepareWorkingCopy(working);
+                phase = System.nanoTime();
+                trimAll(groups, working);
+                timings.put("trimSeconds", seconds(phase));
+                putTally();
 
-            phase = System.nanoTime();
-            rebuildFullText(working);
-            timings.put("ftsSeconds", seconds(phase));
+                phase = System.nanoTime();
+                rebuildFullText(working);
+                timings.put("ftsSeconds", seconds(phase));
 
-            phase = System.nanoTime();
-            SqliteFiles.execute(
-                    working, "VACUUM INTO '" + options.output().toString().replace("'", "''") + "'");
-            timings.put("vacuumSeconds", seconds(phase));
-        }
-        Files.deleteIfExists(work);
-        if (ownWorkDir) {
-            Files.deleteIfExists(options.workDir());
+                phase = System.nanoTime();
+                // VACUUM INTO accepts an empty file. Reserve it before it can contain any data.
+                createPrivateFile(options.output());
+                SqliteFiles.execute(
+                        working, "VACUUM INTO '" + options.output().toString().replace("'", "''") + "'");
+                timings.put("vacuumSeconds", seconds(phase));
+            }
+        } finally {
+            for (String suffix : List.of("-journal", "-shm", "-wal", "")) {
+                Files.deleteIfExists(directory.resolve("work.db" + suffix));
+            }
+            Files.deleteIfExists(directory);
         }
 
         String buildId = UUID.randomUUID().toString();
@@ -183,6 +190,32 @@ public final class TrimmedRebuild {
         timings.put("totalSeconds", seconds(started));
 
         return report;
+    }
+
+    // Always own the directory we clean up. Never chmod or remove a caller's existing directory.
+    private static Path workingDirectory(Path requested) throws IOException {
+        if (Files.isDirectory(requested)) {
+            return Files.createTempDirectory(requested, "trim-");
+        }
+        Files.createDirectories(requested.toAbsolutePath().getParent());
+        try {
+            return Files.createDirectory(requested,
+                    PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+        } catch (UnsupportedOperationException noPosixPermissions) {
+            return Files.createDirectory(requested);
+        }
+    }
+
+    /** Atomically reserve new database and report paths without following existing links. */
+    public static void createPrivateFile(Path file) throws IOException {
+        try {
+            Files.createFile(
+                    file,
+                    PosixFilePermissions.asFileAttribute(
+                            PosixFilePermissions.fromString("rw-------")));
+        } catch (UnsupportedOperationException noPosixPermissions) {
+            Files.createFile(file);
+        }
     }
 
     // This command runs without Spring. Only explicit SQLite locations and known service files
@@ -253,10 +286,13 @@ public final class TrimmedRebuild {
         if (!options.apply()) {
             return;
         }
-        if (options.output() == null || Files.exists(options.output())) {
+        if (options.output() == null || Files.exists(options.output(), LinkOption.NOFOLLOW_LINKS)) {
             throw new IllegalArgumentException("--output must name a database file that does not exist yet");
         }
-        if (Files.exists(options.workDir().resolve("work.db"))) {
+        if (Files.exists(Path.of(options.output() + ".report.json"), LinkOption.NOFOLLOW_LINKS)) {
+            throw new IllegalArgumentException("The rebuild report path already exists");
+        }
+        if (Files.exists(options.workDir().resolve("work.db"), LinkOption.NOFOLLOW_LINKS)) {
             throw new IllegalArgumentException(
                     "Working copy already exists: " + options.workDir().resolve("work.db"));
         }

@@ -71,7 +71,10 @@ public final class ToolOutputMaintenance {
                     .writeValueAsString(report);
             out.println(json);
             if (report.get("output") instanceof String output) {
-                Files.writeString(Path.of(output + ".report.json"), json);
+                Path path = Path.of(output + ".report.json");
+                TrimmedRebuild.createPrivateFile(path);
+                Files.writeString(
+                        path, json, java.nio.file.StandardOpenOption.WRITE, java.nio.file.LinkOption.NOFOLLOW_LINKS);
             }
 
             return Boolean.TRUE.equals(report.get("ok")) ? 0 : 2;

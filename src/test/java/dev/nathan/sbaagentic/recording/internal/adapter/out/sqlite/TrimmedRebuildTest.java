@@ -25,6 +25,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -129,6 +130,23 @@ class TrimmedRebuildTest {
     }
 
     @Test
+    void cutoverRefusesReadableRebuildsBeforeItStopsTheService() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(Files.getFileStore(dir).supportsFileAttributeView("posix"));
+        TrimmedRebuildCutover.installDirtyLog(live);
+        Path snapshot = Files.copy(live, dir.resolve("input.db"));
+        Path rebuilt = live.resolveSibling("recorder.rebuilt.db");
+        Map<String, Object> report = TrimmedRebuild.run(options(snapshot, rebuilt, true), quiet());
+        Files.setPosixFilePermissions(rebuilt, java.nio.file.attribute.PosixFilePermissions.fromString("rw-r--r--"));
+        var service = new FakeService();
+        var cutover = new TrimmedRebuildCutover.Options(
+                live, rebuilt, (String) report.get("buildId"), Clock.fixed(NOW, ZoneOffset.UTC));
+
+        assertThatThrownBy(() -> TrimmedRebuildCutover.run(cutover, service, quiet()))
+                .hasMessageContaining("owner-only");
+        assertThat(service.calls).isEmpty();
+    }
+
+    @Test
     @ResourceLock(Resources.SYSTEM_PROPERTIES)
     void refusesTheConfiguredRecorderThroughAnAlias() throws Exception {
         Path database = Files.copy(live, dir.resolve("live database.db"));
@@ -172,6 +190,17 @@ class TrimmedRebuildTest {
     }
 
     @Test
+    void refusesDanglingOutputBeforeReadingTheSnapshot() throws Exception {
+        Path unreadable = Files.writeString(dir.resolve("invalid.db"), "invalid database");
+        Path output = Files.createSymbolicLink(dir.resolve("output.db"), dir.resolve("missing.db"));
+        assertThatThrownBy(() -> TrimmedRebuild.run(options(unreadable, output, true), quiet()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("--output");
+        assertThat(Files.isSymbolicLink(output)).isTrue();
+        assertThat(dir.resolve("work")).doesNotExist();
+    }
+
+    @Test
     void blankOverridesDoNotHideTheConfiguredRecorder() throws Exception {
         org.junit.jupiter.api.Assumptions.assumeTrue(
                 Files.getFileStore(dir).supportsFileAttributeView("posix"));
@@ -188,6 +217,57 @@ class TrimmedRebuildTest {
             int exit = runChild(log, args.toArray(String[]::new));
             assertThat(exit).as(Files.readString(log)).isEqualTo(64);
             assertThat(Files.readString(log)).contains("Refusing the live recorder");
+        }
+    }
+
+    @Test
+    void workingCopyIsPrivateDuringTrimmingAndRemovedWhenOutputCreationFails() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(Files.getFileStore(dir).supportsFileAttributeView("posix"));
+        Path snapshot = Files.copy(live, dir.resolve("snapshot.db"));
+        Files.setPosixFilePermissions(snapshot, PosixFilePermissions.fromString("rw-r--r--"));
+        Path output = dir.resolve("missing/output.db");
+        Path work = dir.resolve("work");
+        var modes = new AtomicReference<String>();
+        var progress = new PrintStream(java.io.OutputStream.nullOutputStream()) {
+            @Override
+            public PrintStream printf(String format, Object... args) {
+                if (format.startsWith("trim:")) {
+                    try {
+                        modes.set(PosixFilePermissions.toString(Files.getPosixFilePermissions(work))
+                                + " " + PosixFilePermissions.toString(Files.getPosixFilePermissions(work.resolve("work.db"))));
+                    } catch (IOException ex) {
+                        throw new java.io.UncheckedIOException(ex);
+                    }
+                }
+                return this;
+            }
+        };
+
+        assertThatThrownBy(() -> TrimmedRebuild.run(options(snapshot, output, true), progress))
+                .isInstanceOf(java.nio.file.NoSuchFileException.class);
+        assertThat(modes.get()).isEqualTo("rwx------ rw-------");
+        assertThat(work).doesNotExist();
+        assertThat(snapshot).exists();
+    }
+
+    @Test
+    void cloneIsPrivateEvenWithAPermissiveUmask() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                Files.getFileStore(dir).supportsFileAttributeView("posix"));
+        Path snapshot = Files.copy(live, dir.resolve("snapshot.db"));
+        Files.setPosixFilePermissions(snapshot, PosixFilePermissions.fromString("rw-r--r--"));
+        Path target = dir.resolve("work.db");
+        Path log = dir.resolve("clone.log");
+
+        int exit = runChild(log, CloneFixture.class.getName(), snapshot.toString(), target.toString());
+        assertThat(exit).as(Files.readString(log)).isZero();
+        assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(target)))
+                .isEqualTo("rw-------");
+    }
+
+    public static class CloneFixture {
+        public static void main(String[] args) throws IOException {
+            SqliteFiles.cloneFile(Path.of(args[0]), Path.of(args[1]));
         }
     }
 
@@ -222,6 +302,30 @@ class TrimmedRebuildTest {
                 .isEqualTo("rw-r--r--");
 
         return child.exitValue();
+    }
+
+    @Test
+    void rebuiltDatabaseAndReportStayPrivate() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(Files.getFileStore(dir).supportsFileAttributeView("posix"));
+        Path snapshot = Files.copy(live, dir.resolve("sba-agentic.db"));
+        Path rebuilt = dir.resolve("output.db");
+        Path log = dir.resolve("maintenance.log");
+        int exit = runChild(log, "dev.nathan.sbaagentic.SbaAgenticApplication",
+                "rebuild-trimmed", "--snapshot=" + snapshot.getFileName(),
+                "--output=" + rebuilt, "--apply", "--threads=2",
+                "--transcript-root=" + dir.resolve("claude-projects"));
+        assertThat(exit).as(Files.readString(log)).isZero();
+        assertThat(dir.resolve("output.db.work")).doesNotExist();
+
+        try (Connection connection = SqliteFiles.openWritable(rebuilt)) {
+            SqliteFiles.execute(connection, "BEGIN IMMEDIATE");
+            for (String suffix : List.of("", ".report.json", "-wal", "-shm")) {
+                Path file = Path.of(rebuilt + suffix);
+                assertThat(java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(file)))
+                        .as(file.getFileName().toString())
+                        .isEqualTo("rw-------");
+            }
+        }
     }
 
     @Test

@@ -166,6 +166,13 @@ public final class TrimmedRebuildCutover {
         if (!Files.isRegularFile(live) || !Files.isRegularFile(rebuilt)) {
             throw new IllegalArgumentException("Both --live and --rebuilt must be existing database files");
         }
+        // An older build can leave a verified but world-readable file. A move would
+        // keep its permissions, and WAL sidecars then inherit them too.
+        if (Files.getFileStore(rebuilt).supportsFileAttributeView("posix")
+                && !java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")
+                        .containsAll(Files.getPosixFilePermissions(rebuilt))) {
+            throw new IllegalArgumentException("--rebuilt must have owner-only permissions (chmod 600)");
+        }
         if (!Files.getFileStore(live).equals(Files.getFileStore(rebuilt.getParent()))
                 || !live.getParent().equals(rebuilt.getParent())) {
             throw new IllegalArgumentException("--rebuilt must sit in the live database's own directory");

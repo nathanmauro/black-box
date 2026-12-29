@@ -34,19 +34,30 @@ final class SqliteFiles {
 
     /** An APFS clone when the volume supports it ({@code cp -c}), else a byte copy. */
     static void cloneFile(Path source, Path target) throws IOException {
-        Files.createDirectories(target.toAbsolutePath().getParent());
+        // The private directory protects a clone even if cp initially preserves a wider mode.
+        copy(source, target);
+        if (Files.getFileStore(target).supportsFileAttributeView("posix")) {
+            Files.setPosixFilePermissions(target, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+        }
+    }
+
+    private static void copy(Path source, Path target) throws IOException {
+        Process clone = null;
         try {
-            Process clone = new ProcessBuilder("cp", "-c", source.toString(), target.toString())
+            clone = new ProcessBuilder("cp", "-c", source.toAbsolutePath().toString(), target.toAbsolutePath().toString())
                     .redirectErrorStream(true)
                     .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                     .start();
             if (clone.waitFor(10, TimeUnit.MINUTES) && clone.exitValue() == 0 && Files.exists(target)) {
                 return;
             }
-            clone.destroy();
+            clone.destroyForcibly().waitFor();
         } catch (IOException noCp) {
             // Fall through to a plain copy.
         } catch (InterruptedException interrupted) {
+            if (clone != null) {
+                clone.destroyForcibly().onExit().join();
+            }
             Thread.currentThread().interrupt();
             throw new IOException("Interrupted while cloning " + source, interrupted);
         }
