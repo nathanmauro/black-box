@@ -62,6 +62,11 @@ AUTH_COMMA = re.compile(r"""[ \t]*,[ \t]*""")
 BEARER = re.compile(r"\bbearer\s+[A-Za-z0-9._~+/=-]+", re.I)
 # Keep provider examples shared with RedactionServiceTest in capture-redaction-v1.json.
 GENERATED = r"(?=[a-z_-]{0,64}[A-Z0-9])"
+TOKEN_CHAR = re.compile(r"[A-Za-z0-9_./+=-]")
+PARTIAL_PROVIDER = re.compile(
+    r"\b(?:sk-|gh[pousr]_|xox[baprs]-|github_pat_|AKIA|ASIA|A3T[A-Z0-9]|"
+    r"glpat-|npm_|[rs]k_(?:live|test)_|AIza|xapp-|eyJ|xoxe-|glrt-|whsec_|GOCSPX-|hf_)"
+)
 PROVIDERS = (
     re.compile(r"\b(?:AKIA|ASIA|A3T[A-Z0-9])[A-Z0-9]{16}\b"),
     re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}\b"),
@@ -138,12 +143,14 @@ def redact_text(value):
     if clipped:
         # A provider token cut at the scan boundary can be shorter than its normal recognition
         # threshold. Drop that partial token rather than retain a credential fragment.
-        text = re.sub(
-            r"\b(?:sk-|gh[pousr]_|xox[baprs]-|github_pat_|AKIA|ASIA|A3T[A-Z0-9]|"
-            r"glpat-|npm_|[rs]k_(?:live|test)_|AIza|xapp-|eyJ|xoxe-|glrt-|whsec_|GOCSPX-|hf_)[A-Za-z0-9_./+=-]*$",
-            REDACTED,
-            text,
-        )
+        # Search only the final run. Testing a greedy suffix after every hyphenated
+        # prefix would rescan the same run on each miss.
+        start = len(text)
+        while start and TOKEN_CHAR.fullmatch(text[start - 1]):
+            start -= 1
+        partial = PARTIAL_PROVIDER.search(text, start)
+        if partial:
+            text = text[: partial.start()] + REDACTED
     for pattern in PROVIDERS:
         text = pattern.sub(REDACTED, text)
     text = BEARER.sub("Bearer " + REDACTED, text)

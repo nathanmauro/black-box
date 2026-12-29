@@ -697,6 +697,15 @@ class OutboxTest(unittest.TestCase):
                         self.assertEqual(outbox.redact_text(text), expected)
                         self.assertEqual(outbox.redact_text(expected), expected)
 
+    def test_clipped_provider_prefixes_scan_once_even_when_the_suffix_cannot_match(self):
+        # Put the non-token character inside the scanned window, not just past the cut.
+        for prefix in ("xoxe-", "glrt-", "GOCSPX-", "sk-"):
+            body = (prefix * outbox.MAX_SCAN_CHARS)[: outbox.MAX_SCAN_CHARS - 1] + "!"
+            start = time.monotonic()
+            result = outbox.redact_text(body + "tail")
+            self.assertLess(time.monotonic() - start, 1)
+            self.assertTrue(result.endswith("!" + outbox.CLIPPED))
+
     def test_drop_partial_token_at_the_scan_boundary(self):
         for marker in (
             "glpat-",
