@@ -134,6 +134,7 @@ public final class TrimmedRebuildCutover {
         progress.println("cutover: stopping the service");
         service.stop();
         boolean restart = true;
+        Path linked = null;
         try {
             awaitReleased(live);
             checkpointEmpty(live);
@@ -160,20 +161,20 @@ public final class TrimmedRebuildCutover {
                 lockAndCompare(guard, rebuilt, lastChange);
                 deleteSidecars(live);
                 Files.createLink(kept, live);
+                linked = kept;
                 restart = false;
                 try {
                     Files.move(rebuilt, live, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                } catch (IOException failed) {
+                } catch (IOException | RuntimeException failed) {
                     try {
-                        if (Files.exists(live, LinkOption.NOFOLLOW_LINKS) && Files.isSameFile(live, kept)) {
-                            Files.delete(kept);
-                        } else {
-                            // Never replace a file another process put at the vacated path.
-                            Files.move(kept, live);
+                        if (!Files.isRegularFile(live, LinkOption.NOFOLLOW_LINKS) || !Files.isSameFile(live, kept)) {
+                            // An exclusive link cannot replace a file that took the vacated name.
+                            Files.createLink(live, kept);
                         }
-                    } catch (IOException restore) {
+                        Files.delete(kept);
+                    } catch (IOException | RuntimeException restore) {
                         failed.addSuppressed(restore);
-                        throw new IOException("Recorder left stopped. Original database kept at " + kept, failed);
+                        throw failed;
                     }
                     restart = true;
                     throw failed;
@@ -182,15 +183,36 @@ public final class TrimmedRebuildCutover {
                 report.put("previousDatabase", kept.toString());
             }
 
-            progress.println("cutover: starting the service");
+            progress.println("cutover: starting the service. Original database kept at " + kept);
             service.start();
             restart = false;
             service.verify();
             report.put("serviceVerified", true);
-        } finally {
+        } catch (IOException | SQLException | RuntimeException failure) {
             if (restart && Files.isRegularFile(live)) {
-                service.start();
+                try {
+                    service.start();
+                } catch (IOException | RuntimeException start) {
+                    failure.addSuppressed(start);
+                }
             }
+            if (linked == null && failure.getSuppressed().length == 0) {
+                throw failure;
+            }
+            String state = "";
+            if (linked != null) {
+                if (report.containsKey("previousDatabase")) {
+                    state = ". Original database kept at " + linked;
+                } else if (restart) {
+                    state = ". Original in place. Removed backup link " + linked;
+                } else {
+                    state = ". Recorder left stopped. Original database kept at " + linked;
+                }
+            }
+            for (Throwable secondary : failure.getSuppressed()) {
+                state += ". Also failed: " + secondary;
+            }
+            throw new IOException(failure + state, failure);
         }
         report.put("ok", true);
 
@@ -330,7 +352,11 @@ public final class TrimmedRebuildCutover {
                 lastChange = SqliteFiles.longValue(target, "SELECT coalesce(max(seq), 0) FROM live.rebuild_dirty_rows");
                 SqliteFiles.execute(target, "COMMIT");
             } catch (SQLException | RuntimeException failure) {
-                SqliteFiles.execute(target, "ROLLBACK");
+                try {
+                    SqliteFiles.execute(target, "ROLLBACK");
+                } catch (SQLException rollback) {
+                    failure.addSuppressed(rollback);
+                }
                 throw failure;
             }
             List<String> integrity = SqliteFiles.strings(target, "PRAGMA integrity_check");

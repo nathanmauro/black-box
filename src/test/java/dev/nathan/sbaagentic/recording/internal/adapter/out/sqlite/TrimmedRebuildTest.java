@@ -573,6 +573,23 @@ class TrimmedRebuildTest {
         assertThat(service.calls).isEmpty();
     }
 
+    @Test
+    void startFailureCannotHideTheFirstErrorOrBackupPath() throws Exception {
+        var opts = preparedCutover();
+        var service = new FakeService() {
+            private int attempts;
+
+            @Override
+            public void start() {
+                throw new IllegalStateException("start attempt " + ++attempts);
+            }
+        };
+        assertThatThrownBy(() -> TrimmedRebuildCutover.run(opts, service, quiet()))
+                .hasMessageContaining("start attempt 1")
+                .hasMessageContaining("start attempt 2")
+                .hasMessageContaining("recorder.db.pre-trim-20261213T120000Z");
+    }
+
     private TrimmedRebuildCutover.Options preparedCutover() throws Exception {
         TrimmedRebuildCutover.installDirtyLog(live);
         Path snapshot = Files.copy(live, dir.resolve("snapshot.db"));
@@ -597,8 +614,8 @@ class TrimmedRebuildTest {
                 }
                 throw new IOException("No space left on device");
             }
-            if (fault.equals("denied") && call.getMethod().getName().equals("move")
-                    && kept.equals(call.getArgument(0))) {
+            if (fault.equals("denied") && call.getMethod().getName().equals("createLink")
+                    && live.equals(call.getArgument(0)) && kept.equals(call.getArgument(1))) {
                 throw new java.nio.file.AccessDeniedException(live.toString());
             }
             return call.callRealMethod();

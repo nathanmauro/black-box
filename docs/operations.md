@@ -1361,7 +1361,9 @@ Swapping a rebuild in for the live database requires the owner's approval at the
 3. `rebuild-trimmed --cutover --live=<db> --rebuilt=<new.db> --confirm=<build id from the report>
 --swap-live-database --launchd-label=<label> --launchd-plist=<plist> --url=http://127.0.0.1:8766`
    refuses to run without every one of those flags, a passing verification and a snapshot that
-   had the dirty-row log. The command stops the job and waits for the database and its
+   had the dirty-row log. It tests hard-link support in the same directory before stopping
+   the job. If the volume cannot create hard links, plan an offline migration that preserves
+   intervening writes. The command stops the job and waits for the database and its
    sidecars to close. It checkpoints both databases, merges events added since the snapshot,
    replays logged updates and deletes, copies the other application tables and adds missing
    schema objects. It runs integrity and foreign key checks, drains the rebuilt WAL, checks
@@ -1371,6 +1373,13 @@ Swapping a rebuild in for the live database requires the owner's approval at the
    `<db>.pre-trim-<timestamp>` and atomic replacement of the live path. A nonempty rollback
    journal or a WAL that cannot be drained stops the swap. Leave other clients closed until
    the command restarts the job and verifies `/api/status` and one capture.
+
+If replacement fails, the command checks or restores the original before restarting. If
+recovery fails, the recorder stays off and the error names the kept file. Do not overwrite a
+different file that has appeared at the live path. After resolving a failure before replacement,
+retry with the same `--rebuilt` and build ID. The merge rebuilds the tail from the original
+snapshot boundary each time. Once replacement succeeds, `--rebuilt` has become the live
+file. Resolve a startup or health check failure there without rerunning the swap.
 
 After an interruption, check the live and printed backup paths **before** starting the job.
 If they still refer to the same file, writes through either name change both. Keep the job off
