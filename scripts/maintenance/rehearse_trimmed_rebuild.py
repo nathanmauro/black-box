@@ -17,6 +17,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 INTENT_TYPES = {"decision", "handoff", "observation", "idea", "evidence", "projection"}
 TOOL_TYPES = {"posttooluse", "post_tool_use", "posttoolusefailure"}
@@ -44,7 +45,9 @@ def pointer(source, meta):
     return {"path": path, "toolUseId": tool_id, "stepIdx": step, "source": source}
 
 
-ID_PATTERN = re.compile(rb'toolu_[A-Za-z0-9]+|exec-[0-9a-f-]{36}|call_[A-Za-z0-9_]+|"step_index": ?"?([0-9]+)')
+ID_PATTERN = re.compile(
+    rb'toolu_[A-Za-z0-9]+|exec-[0-9a-f-]{36}|call_[A-Za-z0-9_]+|"step_index": ?"?([0-9]+)'
+)
 
 
 class TranscriptIndex:
@@ -68,7 +71,9 @@ class TranscriptIndex:
                 continue
             found = set()
             if candidate.endswith(".zst"):
-                blob = subprocess.run(["zstd", "-dcq", candidate], capture_output=True, check=False).stdout
+                blob = subprocess.run(
+                    ["zstd", "-dcq", candidate], capture_output=True, check=False
+                ).stdout
             else:
                 with open(candidate, "rb") as handle:
                     blob = handle.read()
@@ -135,9 +140,8 @@ def create_schema(source, target, with_indexes):
 
 
 def build(source_path, out_path, first, last, trim, report, dedup=False):
-    if os.path.exists(out_path):
-        os.remove(out_path)
-    source = sqlite3.connect(f"file:{source_path}?mode=ro", uri=True)
+    source = sqlite3.connect(Path(source_path).resolve().as_uri() + "?mode=ro", uri=True)
+    os.close(os.open(out_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
     target = sqlite3.connect(out_path)
     target.execute("PRAGMA journal_mode=OFF")
     target.execute("PRAGMA synchronous=OFF")
@@ -250,6 +254,10 @@ def build(source_path, out_path, first, last, trim, report, dedup=False):
 def main():
     source_path, out_dir, first, last = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
     os.makedirs(out_dir, exist_ok=True)
+    for name in ("full.db", "trim.db", "dedup.db"):
+        path = os.path.join(out_dir, name)
+        if os.path.lexists(path):
+            raise SystemExit(f"Output already exists: {path}. Choose a fresh output directory.")
     report = {"slice": [first, last]}
     build(source_path, os.path.join(out_dir, "full.db"), first, last, False, report)
     build(source_path, os.path.join(out_dir, "trim.db"), first, last, True, report)
