@@ -80,7 +80,7 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
     private static final Pattern ASSIGNMENT = Pattern.compile("(?i)(\\\\{1," + MAX_ESCAPE_RUN
             + "}+(?:\"|u00(?:22|27))|[\"']|)(" + NAME + ")\\1(\\s*+(?:=>|=\\\\{1," + MAX_ESCAPE_RUN
             + "}+u003e|[=:])\\s*+)");
-    private static final Pattern HEADER_SCHEME = Pattern.compile("[A-Za-z0-9!#$%&'*+.^_`|~-]++[ \\t]++");
+    private static final Pattern HEADER_SCHEME = Pattern.compile("([A-Za-z0-9!#$%&'*+.^_`|~-]++)[ \\t]++");
     private static final Pattern AUTH_QUOTED = Pattern.compile(
             "\"(?:[^\"\\\\\\r\\n]|\\\\[^\\r\\n])*+(?:\"|(?=[\\r\\n]|$))"
                     + "|'(?:[^'\\\\\\r\\n]|\\\\[^\\r\\n])*+(?:'|(?=[\\r\\n]|$))");
@@ -1308,6 +1308,7 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
         StringBuilder redacted = new StringBuilder();
         int copiedThrough = 0;
         int searchFrom = 0;
+        int headerPair = -1;
         // Advance beyond each selected value before looking for another key. Quoted
         // values may contain spaces, escaped quotes or text that resembles another key.
         while (findAssignment(matcher, text, searchFrom)) {
@@ -1323,7 +1324,8 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             boolean sized = name.length() >= MIN_SECRET_NAME_CHARS && name.length() <= MAX_NAME_CHARS;
             boolean strong = sized && STRONG_SECRET_NAME.matcher(name).find();
             boolean weak = !strong && sized && weakSecretName(name);
-            if (!strong && !(weak && weakNameCounts(text, name, matcher, arrow))) {
+            boolean nested = matcher.start() == headerPair;
+            if (!nested && !strong && !(weak && weakNameCounts(text, name, matcher, arrow))) {
                 // Ordinary code, such as credentials: 'include' or ENTER_KEY = 13.
                 searchFrom = valueStart;
                 continue;
@@ -1337,7 +1339,7 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
                     && isEnvironmentName(name)
                     && SPACED_EQUALS.matcher(separator).matches();
             LineStart line = arrow || spaced ? lineStart(text, keyStart(text, matcher), lines) : LineStart.NONE;
-            if (arrow && !arrowPair(text, matcher, valueStart, name, line)) {
+            if (arrow && !nested && !arrowPair(text, matcher, valueStart, name, line)) {
                 // A lambda or arrow-function parameter such as token => token.trim().
                 searchFrom = valueStart;
                 continue;
@@ -1359,6 +1361,7 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             int headerStart = authorization ? matcher.start(2) : -1;
             AssignmentValue value =
                     assignmentValue(text, valueStart, level, wholeLine, lastQuote, continues, line.closer(), headerStart);
+            headerPair = value.headerPair();
             searchFrom = value.end();
             if (searchFrom == valueStart) {
                 continue;
@@ -1720,7 +1723,15 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             Matcher header = HEADER_SCHEME.matcher(text).region(start, text.length());
             if (header.lookingAt()) {
                 start = header.end();
-                int params = authParamsEnd(text, start, headerStart);
+                Matcher next = scanner(ASSIGNMENT, text);
+                boolean assignment = findAssignment(next, text, start)
+                        && next.start() < bareValueEnd(text, start, true)
+                        && (STRONG_SECRET_NAME.matcher(next.group(2)).find() || weakSecretName(next.group(2)));
+                int params = authParamsEnd(text, start, headerStart, assignment);
+                if (assignment && params == start) {
+                    // Only mask the scheme here. The assignment scanner needs the complete key.
+                    return new AssignmentValue(header.end(1), REDACTED, next.start());
+                }
                 if (params > start) {
                     return new AssignmentValue(params, REDACTED);
                 }
@@ -1731,11 +1742,11 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
     }
 
     // Stop at the last complete parameter, preserving an enclosing quote or trailing prose.
-    private static int authParamsEnd(String text, int start, int headerStart) {
+    private static int authParamsEnd(String text, int start, int headerStart, boolean assignment) {
         char outer = headerStart > 0 ? text.charAt(headerStart - 1) : 0;
         Matcher quoted = AUTH_QUOTED.matcher(text);
         if (quoted.region(start, text.length()).lookingAt()) {
-            return quoted.end();
+            return assignment ? start : quoted.end();
         }
         Matcher param = AUTH_PARAM.matcher(text);
         Matcher value = AUTH_VALUE.matcher(text);
@@ -1758,7 +1769,13 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             } else {
                 break;
             }
-            if (!comma.region(end, text.length()).lookingAt()) {
+            boolean more = comma.region(end, text.length()).lookingAt();
+            // Even a credential-named first field can introduce a list of signed parameters.
+            if (assignment && !(more && param.region(comma.end(), text.length()).lookingAt())) {
+                return start;
+            }
+            assignment = false;
+            if (!more) {
                 break;
             }
             start = comma.end();
@@ -3237,7 +3254,11 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
         return value >= '0' && value <= '9';
     }
 
-    private record AssignmentValue(int end, String replacement) {}
+    private record AssignmentValue(int end, String replacement, int headerPair) {
+        AssignmentValue(int end, String replacement) {
+            this(end, replacement, -1);
+        }
+    }
 
     private record Span(int start, int end, String replacement) {}
 

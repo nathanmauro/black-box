@@ -6,6 +6,38 @@
   ],
   "javaCases": [
     {
+      "input": ["Authorization: failed ", "password: ", "hunter", "2Zq9"],
+      "expected": "Authorization: [REDACTED] password: [REDACTED]"
+    },
+    {
+      "input": ["Authorization: required ", "api_key: ", "sample", "3Qx"],
+      "expected": "Authorization: [REDACTED] api_key: [REDACTED]"
+    },
+    {
+      "input": ["Authorization: Token ", "token: ", "sample", "4Xy"],
+      "expected": "Authorization: [REDACTED] token: [REDACTED]"
+    },
+    {
+      "input": ["Authorization: 401 ", "token: ", "sample", "5Xy"],
+      "expected": "Authorization: [REDACTED] token: [REDACTED]"
+    },
+    {
+      "input": ["Authorization: Error ", "password => ", "sample", "6Xy"],
+      "expected": "Authorization: [REDACTED] password => [REDACTED]"
+    },
+    {
+      "input": ["Proxy-Authorization: Token ", "api_key = ", "'sample", "7Xy'"],
+      "expected": "Proxy-Authorization: [REDACTED] api_key = '[REDACTED]'"
+    },
+    {
+      "input": ["Authorization: Other ", "\"api_key\": \"", "sample", "8Xy\""],
+      "expected": "Authorization: [REDACTED] \"api_key\": \"[REDACTED]\""
+    },
+    {
+      "input": ["{\"header\":\"Authorization: Token ", "password: ", "sample", "9Xy\", \"ok\":true}"],
+      "expected": "{\"header\":\"Authorization: [REDACTED] password: [REDACTED]\", \"ok\":true}"
+    },
+    {
       "input": ["Authorization: cred ", "for access"],
       "expected": "Authorization: [REDACTED] access"
     },

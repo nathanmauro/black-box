@@ -40,12 +40,12 @@ IDENTITY_KEYS = frozenset(("source", "clientsessionid", "sessionid", "parentclie
                            "filename", "repo", "repository", "worktree"))
 PRIVATE_BEGIN = re.compile(r"-----BEGIN [^\r\n-]{0,80}PRIVATE KEY-----", re.I)
 PRIVATE_END = re.compile(r"-----END [^\r\n-]{0,80}PRIVATE KEY-----", re.I)
-# "=>" (also written =\u003e) is never a separator here: launchctl print and plutil -p pairs reach the
-# server whole, where its displayed-configuration rules replace the value. Splitting "=" from ">" hid
-# the pair from them.
-ASSIGNMENT = re.compile(r'''(?<![A-Za-z0-9_-])(["']?)([A-Za-z0-9_-]+)\1(\s*(?:=(?!>|\\{1,15}u003[eE])|:)\s*)''')
+# Only take an arrow inside an authorization header. Pass displayed configuration
+# pairs to the server whole, including the =\u003e spelling.
+ASSIGNMENT = re.compile(r'''(?<![A-Za-z0-9_-])(["']?)([A-Za-z0-9_-]+)\1(\s*(?:(=>)|=(?!>|\\{1,15}u003[eE])|:)\s*)''')
 AUTH_SCHEME = re.compile(r"(basic|bearer)\s+", re.I)
-HEADER_SCHEME = re.compile(r"[A-Za-z0-9!#$%&'*+.^_`|~-]+[ \t]+")
+HEADER_SCHEME = re.compile(r"([A-Za-z0-9!#$%&'*+.^_`|~-]+)[ \t]+")
+HEADER_WORD = re.compile(r"[^\s,}\]]*")
 AUTH_QUOTED = re.compile(
     r""""(?:[^"\\\r\n]|\\[^\r\n])*(?:"|(?=[\r\n]|$))"""
     r"""|'(?:[^'\\\r\n]|\\[^\r\n])*(?:'|(?=[\r\n]|$))"""
@@ -94,12 +94,12 @@ def secret_key(value):
     return any(word in normalized for word in SECRET_WORDS)
 
 
-def auth_params_end(text, start, header_start):
+def auth_params_end(text, start, header_start, assignment):
     # Consume each Digest name/value once. An outer shell quote or a padded
     # token followed by a delimiter is not the start of another parameter.
     quoted = AUTH_QUOTED.match(text, start)
     if quoted:
-        return quoted.end()
+        return start if assignment else quoted.end()
     end = start
     outer = text[header_start - 1] if header_start else ""
     while True:
@@ -122,6 +122,11 @@ def auth_params_end(text, start, header_start):
             return end
         end = value.end()
         comma = AUTH_COMMA.match(text, end)
+        # Keep a comma-separated authentication parameter list together, even if
+        # its first field is itself a credential name.
+        if assignment and not (comma and AUTH_PARAM.match(text, comma.end())):
+            return start
+        assignment = False
         if not comma:
             return end
         start = comma.end()
@@ -165,8 +170,11 @@ def redact_text(value):
     # backtracking and Python 3.11-only possessive expressions.
     pieces = []
     cursor = 0
+    header_pair = -1
     for match in ASSIGNMENT.finditer(text):
-        if match.start() < cursor or not secret_key(match.group(2)):
+        if match.start() < cursor or (match.group(4) and match.start() != header_pair):
+            continue
+        if not secret_key(match.group(2)):
             continue
         start = match.end()
         end = start
@@ -183,6 +191,7 @@ def redact_text(value):
             replacement = quote + REDACTED + (quote if end <= len(text) and text[end - 1:end] == quote else "")
         else:
             authorization = key_kind(match.group(2)) in ("authorization", "proxyauthorization")
+            in_header = authorization or match.start() == header_pair
             scheme = AUTH_SCHEME.match(text, start)
             if scheme:
                 end = scheme.end()
@@ -193,7 +202,17 @@ def redact_text(value):
                 other = HEADER_SCHEME.match(text, start)
                 if other:
                     end = other.end()
-                    params = auth_params_end(text, end, match.start(2))
+                    nested = ASSIGNMENT.search(text, end)
+                    assignment = (nested and nested.start() < HEADER_WORD.match(text, end).end()
+                                  and secret_key(nested.group(2)))
+                    params = auth_params_end(text, end, match.start(2), assignment)
+                    if assignment and params == end:
+                        # Mask the scheme alone. The next iteration owns the complete pair.
+                        pieces.append(text[cursor:start])
+                        pieces.append(REDACTED)
+                        cursor = other.end(1)
+                        header_pair = nested.start()
+                        continue
                     if params > end:
                         pieces.append(text[cursor:start])
                         pieces.append(REDACTED)
@@ -205,13 +224,13 @@ def redact_text(value):
                 if text.startswith(REDACTED, end):
                     end += len(REDACTED)
                 elif text[end] in ",}]" or (
-                    (scheme or authorization) and text[end] == ";"
+                    (scheme or in_header) and text[end] == ";"
                     and end + 1 < len(text) and text[end + 1].isspace()
                 ):
                     break
                 elif scheme and quoted and end == quoted.end() and text[end] == "(":
                     break
-                elif (scheme or authorization) and text[end] in "\"'":
+                elif text[end] in "\"'" and (scheme or in_header or text.endswith(REDACTED, 0, end)):
                     after = end + 1
                     if after == len(text) or text[after].isspace() or text[after] in ",}]);:":
                         break

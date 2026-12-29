@@ -687,6 +687,18 @@ class OutboxTest(unittest.TestCase):
                 text = "".join(fixture["input"])
                 self.assertEqual(outbox.redact_text(text), fixture.get("outboxExpected", fixture["expected"]))
 
+    def test_authorization_scheme_cannot_expose_an_already_masked_value(self):
+        fixtures = json.loads((HERE / "fixtures" / "capture-redaction-v1.json").read_text())
+        header = "Authorization: Scheme "
+        for index, fixture in enumerate(fixtures["javaCases"] + fixtures["outboxCases"]):
+            with self.subTest(case=index):
+                text = "".join(fixture["input"])
+                masked = outbox.redact_text(text)
+                self.assertIn(
+                    outbox.redact_text(header + text),
+                    ("Authorization: [REDACTED] " + masked, outbox.redact_text(header + masked)),
+                )
+
     def test_never_expose_values_masked_in_01848d80(self):
         fixtures = json.loads((HERE / "fixtures" / "capture-redaction-v1.json").read_text())
         for i in range(256):
@@ -838,6 +850,14 @@ class OutboxTest(unittest.TestCase):
         for secret in secrets:
             self.assertNotIn(secret.encode(), disk + result.stdout + result.stderr)
         self.assertLess(len(saved["text"]), 51000)
+
+    def test_repeated_authorization_fields_are_bounded(self):
+        for field in ("Authorization: Scheme password: sample ", "Authorization: Digest name=sample;other, nonce=code "):
+            text = field * (outbox.MAX_SCAN_CHARS // len(field))
+            start = time.monotonic()
+            result = outbox.redact_text(text)
+            self.assertLess(time.monotonic() - start, 1)
+            self.assertNotIn("sample", result)
 
     def test_hostile_keyword_dense_input_is_bounded(self):
         start = time.monotonic()

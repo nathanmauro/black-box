@@ -34,6 +34,22 @@ class RedactionServiceTest {
     }
 
     @Test
+    void anAuthorizationSchemeCannotExposeAnAlreadyMaskedValue() throws Exception {
+        var fixture = java.nio.file.Path.of("scripts/hooks/fixtures/capture-redaction-v1.json");
+        var mapper = new ObjectMapper();
+        var service = redactionService();
+        String header = "Authorization: Scheme ";
+        for (var example : mapper.readTree(fixture.toFile()).required("javaCases")) {
+            String input = String.join("", mapper.treeToValue(example.required("input"), String[].class));
+            String masked = service.redact(input);
+            // Masking the scheme can leave the complete sanitized line or consume more of it.
+            assertThat(service.redact(header + input))
+                    .as(input)
+                    .isIn("Authorization: [REDACTED] " + masked, service.redact(header + masked));
+        }
+    }
+
+    @Test
     void neverExposeValuesMaskedIn01848d80() throws Exception {
         var fixture = java.nio.file.Path.of("scripts/hooks/fixtures/capture-redaction-v1.json");
         var patterns = new ObjectMapper().readTree(fixture.toFile()).required("maskedIn01848d80");
@@ -190,6 +206,8 @@ class RedactionServiceTest {
                 "-----BEGIN PRIVATE KEY-----\na-b-c-d: e-f\n",
                 "-----BEGIN PRIVATE KEY-----\n1-2-3-4-",
                 "glpat-",
+                "Authorization: Scheme password: sample ",
+                "Authorization: Digest name=sample;other, nonce=code ",
                 "Basic "
             })
     void staysLinearOnRepeatedNearMisses(String nearMiss) {
