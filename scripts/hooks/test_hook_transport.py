@@ -19,7 +19,9 @@ def listener():
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-            requests.append((self.path, body, self.headers.get("X-From-Curlrc")))
+            # BaseHTTPRequestHandler silently collapses a leading double slash in self.path.
+            target = self.requestline.split()[1]
+            requests.append((target, body, self.headers.get("X-From-Curlrc")))
             self.send_response(200)
             self.end_headers()
             self.wfile.write(b'{"status":"ok","items":[]}')
@@ -50,9 +52,7 @@ def routed_curl():
     # but deliver direct connections for every test host to the disposable recorder.
     with tempfile.TemporaryDirectory() as home, listener() as recorder, listener() as proxy:
         wrapper = Path(home, "curl")
-        wrapper.write_text(
-            '#!/bin/sh\nexec "$REAL_CURL" -q --connect-to "::$RECORDER" "$@"\n'
-        )
+        wrapper.write_text('#!/bin/sh\nexec "$REAL_CURL" -q --connect-to "::$RECORDER" "$@"\n')
         wrapper.chmod(0o700)
         env = {
             "HOME": home,
@@ -69,10 +69,17 @@ class HookTransportTest(unittest.TestCase):
     def test_literal_loopback_only(self):
         with routed_curl() as (env, recorder, proxy):
             for host, local in (
-                ("127.0.0.2", True), ("127.42.255.0", True), ("LOCALHOST", True),
-                ("[::1]", True), ("[0:0:0:0:0:0:0:1]", True), ("[0::0001]", True),
-                ("127.0.0.2.invalid", False), ("127.0.0.256", False),
-                ("localhost.invalid", False), ("shop.localhost", False), ("[::2]", False),
+                ("127.0.0.2", True),
+                ("127.42.255.0", True),
+                ("LOCALHOST", True),
+                ("[::1]", True),
+                ("[0:0:0:0:0:0:0:1]", True),
+                ("[0::0001]", True),
+                ("127.0.0.2.invalid", False),
+                ("127.0.0.256", False),
+                ("localhost.invalid", False),
+                ("shop.localhost", False),
+                ("[::2]", False),
             ):
                 with self.subTest(host=host):
                     recorder[1].clear()
@@ -83,7 +90,8 @@ class HookTransportTest(unittest.TestCase):
                             ["bash", str(Path(__file__).with_name(script))],
                             env=env,
                             input=b'{"session_id":"fixture","cwd":"/sample","prompt":"sample prompt"}',
-                            check=True, timeout=10,
+                            check=True,
+                            timeout=10,
                         )
                     self.assertEqual(len(proxy[1]), 0 if local else 2)
                     self.assertEqual(len(recorder[1]), 2 if local else 0)
@@ -97,8 +105,8 @@ class HookTransportTest(unittest.TestCase):
                 "http_proxy": f"http://127.0.0.1:{proxy[0]}",
                 "SBA_RECALL_LOG": "off",
             }
-            for host in ("localhost", "127.0.0.1"):
-                env["SBA_AGENTIC_URL"] = f"http://{host}:{recorder[0]}"
+            for host, suffix in (("localhost", ""), ("127.0.0.1", "/")):
+                env["SBA_AGENTIC_URL"] = f"http://{host}:{recorder[0]}{suffix}"
                 for script in ("sba-agent-hook.sh", "sba-recall-hook.sh"):
                     subprocess.run(
                         ["bash", str(Path(__file__).with_name(script))],
@@ -112,6 +120,7 @@ class HookTransportTest(unittest.TestCase):
             self.assertEqual(len(recorder[1]), 4)
             for path, body, header in recorder[1]:
                 self.assertIsNone(header)
+                self.assertTrue(path.startswith("/api/"), path)
                 if body:
                     self.assertEqual(json.loads(body)["text"], "sample prompt")
                 else:
@@ -141,7 +150,9 @@ class HookTransportTest(unittest.TestCase):
                         proxy[1].clear()
                         result = subprocess.run(
                             ["bash", command, name, f"--url=http://{host}:{recorder[0]}"],
-                            env={**env, **settings}, capture_output=True, timeout=20,
+                            env={**env, **settings},
+                            capture_output=True,
+                            timeout=20,
                         )
                         self.assertEqual(len(proxy[1]), 0 if direct else 1)
                         self.assertEqual(len(recorder[1]), 1 if direct else 0)

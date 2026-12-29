@@ -12,6 +12,7 @@ if [[ "${SBA_CAPTURE_DURABLE:-0}" == "1" ]]; then
     SBA_AGENTIC_URL="${SBA_AGENTIC_URL-http://127.0.0.1:8766}"
 else
     SBA_AGENTIC_URL="${SBA_AGENTIC_URL:-http://localhost:8766}"
+    SBA_AGENTIC_URL="${SBA_AGENTIC_URL%/}"
 fi
 source "$(dirname "${BASH_SOURCE[0]}")/recorder-curl.sh" || exit 0
 SOURCE="${SBA_AGENT_SOURCE:-${1:-unknown}}"
