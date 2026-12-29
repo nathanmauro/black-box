@@ -212,14 +212,14 @@ public final class AdrExportPlanner {
                     || !heading.startsWith("# ADR-" + name.substring(0, 4) + ":")) {
                 return null;
             }
-            // Legacy filenames may include credentials from a multi-line decision title.
+            // An edited title may no longer contain the credential still in the old filename.
+            boolean maskName = !name.equals(redactor.redactForSummary(name));
             for (String line = heading; line != null; line = reader.readLine()) {
+                if (line.strip().equals("## Decision")) break;
                 if (ADR_SOURCE.matcher(line).matches()) {
-                    return name;
+                    return maskName ? name.substring(0, 5) + "[REDACTED].md" : name;
                 }
-                if (!line.equals(redactor.redactForSummary(line))) {
-                    name = name.substring(0, 5) + "[REDACTED].md";
-                }
+                maskName = maskName || !line.equals(redactor.redactForSummary(line));
             }
         } catch (IOException unreadable) {
             // An unreadable target fails preflight. Unrelated files are left alone.

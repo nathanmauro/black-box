@@ -270,6 +270,44 @@ class AdrExportPlannerTest {
     }
 
     @Test
+    void leavesAHandwrittenDecisionQuotingASourceInItsBodyAlone() throws Exception {
+        Path out = Files.createDirectories(tempDir.resolve("docs/adr"));
+        Path file = out.resolve("0001-first.md");
+        String note = """
+                # ADR-0001: First
+
+                ## Decision
+
+                Example from another record:
+
+                - **Source:** `codex` · event `example`
+                """;
+        Files.writeString(file, note);
+        var export = planner(decision("a", "First"));
+
+        assertThatThrownBy(() -> export.export(tempDir, out, 8760, true, true))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("0001-first.md");
+        assertThat(Files.readString(file)).isEqualTo(note);
+        assertThat(out.resolve("DECISIONS.md")).doesNotExist();
+    }
+
+    @Test
+    void masksACredentialLeftOnlyInTheOldFilename() throws Exception {
+        Path out = Files.createDirectories(tempDir.resolve("docs/adr"));
+        String marker = "sk-" + "a".repeat(24);
+        Path file = out.resolve("0001-use-" + marker + ".md");
+        Files.writeString(file, "# ADR-0001: Clean title\n\n- **Source:** `codex` · event `a`\n\n## Decision\n");
+        var export = planner(decision("a", "New title"));
+
+        var preview = export.export(tempDir, out, 8760, true, false);
+
+        assertThat(preview.staleFiles()).containsExactly("0001-[REDACTED].md");
+        assertThat(preview.toString()).doesNotContain(marker);
+        assertThat(file).isRegularFile();
+    }
+
+    @Test
     void reportsAnOldCredentialBearingNameByNumberOnly() throws Exception {
         String marker = "ghp_" + "z".repeat(40);
         Path out = tempDir.resolve("docs/adr");

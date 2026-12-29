@@ -64,8 +64,9 @@ All notable changes to this project will be documented in this file.
   to a recorder on this machine. Before, an HTTP proxy could see prompts, paths and recalled text.
   `NO_PROXY=*` still switches every proxy off.
   Keep the new `recorder-curl.sh` beside both hooks when copying scripts.
-- Ask leaves replaced decisions out of its sources and removes recognized credentials from the
-  question and source text before sending them to the model.
+- Ask omits replaced decisions from citations and masks recognized credentials in the question
+  and sources sent to the chat model, but vector search still sends the unredacted question to
+  the configured embedding provider.
 - When a local summary fails, Black Box saves no summary for that attempt, pauses retries for
   30 seconds and returns HTTP 503 for an explicit request.
 - On POSIX systems, `rebuild-trimmed` keeps its working copy, new database and report private and
