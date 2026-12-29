@@ -1,5 +1,6 @@
 package dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Files;
@@ -219,13 +220,34 @@ public final class TrimmedRebuildCutover {
 
     private static void checkHardLinks(Path directory) throws IOException {
         Path probe = Files.createTempFile(directory, ".cutover-", ".tmp");
-        try (java.io.Closeable cleanup = () -> Files.delete(probe)) {
+        try (Closeable cleanup = () -> removeTemporaryFile(probe)) {
             Path link = probe.resolveSibling(probe.getFileName() + ".link");
-            Files.createLink(link, probe);
-            Files.delete(link);
-        } catch (IOException | UnsupportedOperationException failure) {
-            throw new IOException("Cutover requires hard links. Use a local volume that supports them"
-                    + " or plan an offline migration. Recorder was not stopped. " + failure, failure);
+            try {
+                Files.createLink(link, probe);
+            } catch (IOException | UnsupportedOperationException failure) {
+                throw new IOException("Cutover requires hard links. Use a local volume that supports them"
+                        + " or plan an offline migration. Recorder was not stopped. " + failure, failure);
+            }
+            removeTemporaryFile(link);
+        } catch (IOException failure) {
+            if (failure.getSuppressed().length > 0) {
+                throw new IOException(failure + ". Also failed: " + failure.getSuppressed()[0], failure);
+            }
+            throw failure;
+        }
+    }
+
+    private static void removeTemporaryFile(Path path) throws IOException {
+        try {
+            Files.delete(path);
+        } catch (IOException first) {
+            // Retry a transient unlink failure, but still report it and abort the cutover.
+            try {
+                Files.deleteIfExists(path);
+            } catch (IOException retry) {
+                first.addSuppressed(retry);
+            }
+            throw first;
         }
     }
 

@@ -662,6 +662,28 @@ class TrimmedRebuildTest {
     }
 
     @Test
+    void aFailedProbeUnlinkNamesAndCleansTheFileBeforeStopping() throws Exception {
+        var opts = preparedCutover();
+        var service = new FakeService();
+        var denied = new AtomicReference<Path>();
+        try (var files = mockStatic(Files.class, call -> {
+            if (call.getMethod().getName().startsWith("delete")
+                    && call.getArgument(0).toString().endsWith(".tmp.link")
+                    && denied.compareAndSet(null, call.getArgument(0))) {
+                throw new java.nio.file.AccessDeniedException(denied.get().toString());
+            }
+
+            return call.callRealMethod();
+        })) {
+            assertThatThrownBy(() -> TrimmedRebuildCutover.run(opts, service, quiet()))
+                    .hasMessageContaining(".tmp.link")
+                    .hasMessageNotContaining("requires hard links");
+        }
+        assertThat(denied.get()).doesNotExist();
+        assertThat(service.calls).isEmpty();
+    }
+
+    @Test
     void aFreshRecorderRebuildsTheIndexFromTheMergedEmbeddings() throws Exception {
         var opts = preparedCutover();
         try (Connection db = SqliteFiles.openWritable(live)) {
