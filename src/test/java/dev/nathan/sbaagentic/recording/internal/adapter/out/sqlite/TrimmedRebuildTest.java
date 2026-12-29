@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mockStatic;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.nathan.sbaagentic.SbaAgenticApplication;
 import dev.nathan.sbaagentic.recording.ToolOutputMaintenance;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -28,6 +29,7 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -35,10 +37,7 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.parallel.Resources;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.core.io.ClassPathResource;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.SingleConnectionDataSource;
-import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.boot.builder.SpringApplicationBuilder;
 
 /** The offline rebuild and its guarded cutover, end to end on small fixture databases. */
 class TrimmedRebuildTest {
@@ -47,6 +46,26 @@ class TrimmedRebuildTest {
     private static final Instant NOW = Instant.parse("2026-12-13T12:00:00Z");
     private static final String OLD = "2026-11-01T10:00:00Z";
     private static final String OUTPUT = ("build log line with \"quotes\" é 😀\n").repeat(300);
+
+    @TempDir
+    static Path schemaDir;
+
+    @BeforeAll
+    static void initializeRecorder() {
+        startRecorder(schemaDir.resolve("server.db"), "");
+    }
+
+    static void startRecorder(Path database, String extension) {
+        // Use the same schema, startup migrations and triggers as the recorder. No provider calls.
+        try (var app = new SpringApplicationBuilder(SbaAgenticApplication.class)
+                .run("--server.port=0", "--server.address=127.0.0.1",
+                        "--spring.datasource.url=jdbc:sqlite:" + database,
+                        "--sba.local-ai.enabled=false", "--sba.memory.embedding.enabled=false",
+                        "--sba.memory.vector.sqlite-vec-path=" + extension,
+                        "--sba.editor.enabled=false", "--logging.level.root=ERROR")) {
+            assertThat(app.isActive()).isTrue();
+        }
+    }
 
     @TempDir
     Path dir;
@@ -67,11 +86,9 @@ class TrimmedRebuildTest {
                                 Map.of("content", List.of(Map.of("tool_use_id", "toolu_01A", "content", OUTPUT)))))
                         + "\n");
         live = Files.createDirectories(dir.resolve("data")).resolve("recorder.db");
+        Files.copy(schemaDir.resolve("server.db"), live);
         try (Connection connection = SqliteFiles.openWritable(live)) {
             SqliteFiles.execute(connection, "PRAGMA journal_mode = WAL");
-            var data = new SingleConnectionDataSource(connection, true);
-            new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(data);
-            new EventFtsIndex(new JdbcTemplate(data), Clock.systemUTC()).ensureFtsSchema();
             SqliteFiles.execute(connection, """
                 INSERT INTO agent_sessions (id, source, client_session_id, title, started_at, last_seen_at)
                 VALUES ('s1', 'claude', 's1', 'Fixture', '2026-11-01T10:00:00Z', '2026-12-13T10:00:00Z')
@@ -107,6 +124,18 @@ class TrimmedRebuildTest {
                     output,
                     "{\"transcript_path\":\"" + transcript + "\",\"tool_use_id\":\"toolu_01A\"}",
                     "2026-12-12T10:00:00Z");
+            SqliteFiles.execute(connection, "UPDATE agent_sessions SET summary = 'Session summary' WHERE id = 's1'");
+            SqliteFiles.execute(connection, """
+                INSERT INTO memory_embeddings
+                VALUES ('event', 'e2', 'nomic-embed-text', 768, zeroblob(3072), 'one', '2026-12-01T10:00:00Z'),
+                       ('session_summary', 's1', 'nomic-embed-text', 768, zeroblob(3072), 'two', '2026-12-01T10:00:00Z')
+                """);
+            SqliteFiles.execute(connection, """
+                INSERT INTO project_broadcasts
+                    (id, project_scope, broadcast_key, kind, message, severity, source, created_at, updated_at)
+                VALUES ('b1', '/fixture', 'test', 'hazard', 'Do not restart', 'info', 'claude',
+                        '2026-12-01T10:00:00Z', '2026-12-01T10:00:00Z')
+                """);
             SqliteFiles.execute(connection, "PRAGMA wal_checkpoint(TRUNCATE)");
         }
     }
@@ -630,6 +659,30 @@ class TrimmedRebuildTest {
                 .hasMessageContaining("Refusing to swap");
         assertThat(service.calls).endsWith("start").doesNotContain("verify");
         assertThat(opts.rebuilt()).isRegularFile();
+    }
+
+    @Test
+    void aFreshRecorderRebuildsTheIndexFromTheMergedEmbeddings() throws Exception {
+        var opts = preparedCutover();
+        try (Connection db = SqliteFiles.openWritable(live)) {
+            SqliteFiles.execute(db, "UPDATE memory_embeddings SET content_hash = 'updated' WHERE target_id = 'e2'");
+        }
+        var report = TrimmedRebuildCutover.run(opts, new FakeService(), quiet());
+        assertThat(report.get("ok")).isEqualTo(true);
+        try (Connection db = SqliteFiles.openImmutable(live)) {
+            assertThat(SqliteFiles.tableExists(db, "main", "event_vector_index_state")).isFalse();
+            assertThat(SqliteFiles.longValue(db, "SELECT count(*) FROM event_payload_trims")).isEqualTo(2);
+            assertThat(SqliteFiles.longValue(db, "SELECT count(*) FROM project_broadcasts")).isOne();
+            assertThat(SqliteFiles.stringValue(db, "SELECT summary FROM agent_sessions WHERE id = 's1'"))
+                    .isEqualTo("Session summary");
+        }
+        startRecorder(live, "");
+        try (Connection db = SqliteFiles.openWritable(live)) {
+            assertThat(SqliteFiles.strings(db, "SELECT content_hash FROM memory_embeddings ORDER BY target_id"))
+                    .containsExactly("updated", "two");
+            SqliteFiles.execute(db, "DELETE FROM memory_embeddings WHERE target_id = 'e2'");
+            assertThat(SqliteFiles.longValue(db, "SELECT revision FROM event_vector_index_state")).isOne();
+        }
     }
 
     private TrimmedRebuildCutover.Options preparedCutover() throws Exception {

@@ -41,6 +41,7 @@ final class RebuildVerification {
             "agent_events",
             "event_payload_trims",
             "search_index_state",
+            "event_vector_index_state",
             TrimmedRebuildCutover.DIRTY_TABLE,
             TrimmedRebuildCutover.STATE_TABLE);
 

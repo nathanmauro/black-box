@@ -69,7 +69,7 @@ public final class TrimmedRebuildCutover {
 
     /** Never copied wholesale from the live database: the rebuild owns or regenerates them. */
     private static final Set<String> REBUILD_OWNED =
-            Set.of("agent_events", "event_payload_trims", "search_index_state", DIRTY_TABLE, STATE_TABLE);
+            Set.of("agent_events", "event_payload_trims", "search_index_state", "event_vector_index_state", DIRTY_TABLE, STATE_TABLE);
 
     /** How the cutover stops, inspects and restarts the recorder service. */
     public interface ServiceControl {
@@ -540,6 +540,8 @@ public final class TrimmedRebuildCutover {
             SELECT l.name, l.sql FROM live.sqlite_master l
              WHERE l.type IN ('index', 'trigger', 'view') AND l.sql IS NOT NULL
                AND l.name NOT LIKE 'rebuild_dirty%' AND l.name NOT LIKE 'agent_events_fts%'
+               AND l.name NOT IN ('event_vector_revision_insert', 'event_vector_revision_delete',
+                                  'event_vector_revision_update')
                AND NOT EXISTS (SELECT 1 FROM main.sqlite_master m WHERE m.name = l.name)
             """);
                 ResultSet rows = statement.executeQuery()) {

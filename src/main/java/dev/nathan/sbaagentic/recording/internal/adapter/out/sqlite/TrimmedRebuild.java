@@ -360,6 +360,12 @@ public final class TrimmedRebuild {
                         + " AND (name LIKE 'agent_events_fts%' OR name LIKE 'rebuild_dirty%')")) {
             SqliteFiles.execute(working, "DROP TRIGGER " + SqliteFiles.quote(trigger));
         }
+        // The recorder installs a fresh revision counter and triggers on startup. Copying
+        // memory_embeddings would advance a restored counter for every delete and insert.
+        for (String operation : List.of("insert", "delete", "update")) {
+            SqliteFiles.execute(working, "DROP TRIGGER IF EXISTS event_vector_revision_" + operation);
+        }
+        SqliteFiles.execute(working, "DROP TABLE IF EXISTS event_vector_index_state");
         // Full-text search is rebuilt from scratch after trimming, so trims never touch it.
         SqliteFiles.execute(working, "DROP TABLE IF EXISTS event_fts");
         SqliteFiles.execute(working, "DROP TABLE IF EXISTS " + TrimmedRebuildCutover.DIRTY_TABLE);
