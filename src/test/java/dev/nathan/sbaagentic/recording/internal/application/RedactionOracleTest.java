@@ -18,7 +18,7 @@ import java.util.Objects;
 import java.util.Random;
 import org.junit.jupiter.api.Test;
 
-/** Expected bytes from the unmodified 300dddb5 redactor. All credential-shaped data is synthetic. */
+/** Frozen capture, export and summary output for synthetic credential values. */
 class RedactionOracleTest {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String CANARY = "fixture-Q91zAc3P6!";
@@ -60,7 +60,7 @@ class RedactionOracleTest {
             }
         }
         try (var reader = new BufferedReader(new InputStreamReader(
-                Objects.requireNonNull(getClass().getResourceAsStream("/redaction/300dddb5.sha256")),
+                Objects.requireNonNull(getClass().getResourceAsStream("/redaction/capture-export-summary.sha256")),
                 StandardCharsets.UTF_8))) {
             assertThat(actual).containsExactlyElementsOf(reader.lines().toList());
         }

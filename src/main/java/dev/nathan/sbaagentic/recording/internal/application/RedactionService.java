@@ -1315,7 +1315,7 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
                 if (isSecretFlag(text.substring(flags.start(), flags.end()))) {
                     Span value = flagValue(text, flags.start(), flags.end(), lines);
                     if (value != null) {
-                        copiedThrough = mask(text, redacted, copiedThrough, flags.start(), value);
+                        copiedThrough = mask(text, redacted, copiedThrough, flags.start() < copiedThrough, value);
                     }
                 }
                 flag = flags.find(flags.end());
@@ -1386,7 +1386,9 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
                     text, valueStart, level, wholeLine, lastQuote, continues, line.closer(),
                     headerStart, linked ? copiedThrough : -1);
             if (value.end() > valueStart) {
-                copiedThrough = mask(text, redacted, copiedThrough, matcher.start(),
+                // A quoted flag argument can also be a complete key. Mask the key and value separately.
+                boolean maskedKey = !bareKey && matcher.start(3) == copiedThrough;
+                copiedThrough = mask(text, redacted, copiedThrough, inside && !maskedKey,
                         new Span(valueStart, value.end(), value.replacement()));
                 if (!quotedValue(text, valueStart) && !wholeLine) {
                     bareThrough = Math.max(bareThrough, value.end());
@@ -1398,8 +1400,8 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
     }
 
     // When a mask contains another name, extend it through that name's complete value.
-    private static int mask(String text, StringBuilder out, int through, int nameStart, Span value) {
-        if (nameStart >= through) {
+    private static int mask(String text, StringBuilder out, int through, boolean overlap, Span value) {
+        if (!overlap) {
             out.append(text, through, value.start()).append(value.replacement());
         }
 

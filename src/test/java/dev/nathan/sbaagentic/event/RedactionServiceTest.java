@@ -50,6 +50,18 @@ class RedactionServiceTest {
     }
 
     @Test
+    void masksAQuotedFlagArgumentAndItsAssignedValue() {
+        var service = redactionService();
+        String prefix = "{\"note\":\"--api-key\",\"password\":";
+        String value = "\"sample" + "7Pq\"";
+
+        assertThat(service.redact(prefix + value + "}"))
+                .isEqualTo("{\"note\":\"--api-key\",\"[REDACTED]\":\"[REDACTED]\"}");
+        assertThat(service.redact(prefix + "[{\"password\":" + value + "}]}"))
+                .doesNotContain("sample" + "7Pq");
+    }
+
+    @Test
     void masksSuccessiveAssignmentsAcrossSchemeBoundaries() {
         var service = redactionService();
         var random = new java.util.Random(42);
