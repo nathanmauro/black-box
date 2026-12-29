@@ -3,12 +3,17 @@ package dev.nathan.sbaagentic.summary.internal.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import dev.nathan.sbaagentic.summary.SummaryModelProperties;
 import dev.nathan.sbaagentic.summary.SummaryProperties;
 import dev.nathan.sbaagentic.summary.internal.adapter.out.http.LocalAiClient;
 import dev.nathan.sbaagentic.summary.internal.adapter.out.process.ExternalSummaryClient;
+import java.time.Clock;
+import java.time.Instant;
 import org.junit.jupiter.api.Test;
 
 class SummaryBackendTest {
@@ -54,13 +59,36 @@ class SummaryBackendTest {
     }
 
     @Test
-    void localBackendKeepsUsingLocalAiClient() {
+    void oneLocalFailurePausesEverySessionUntilTheRetryTime() {
+        var settings = new SummaryProperties();
+        settings.setBackend("local");
+        var clock = mock(Clock.class);
+        when(clock.instant()).thenReturn(Instant.EPOCH);
+        var local = mock(LocalAiClient.class);
+        when(local.enabled()).thenReturn(true);
+        when(local.summarize("first")).thenThrow(new IllegalStateException("server offline"));
+        when(local.summarize("second")).thenReturn("Recovered");
+        var backend = new SummaryBackend(settings, local, mock(ExternalSummaryClient.class), clock);
+
+        assertThatThrownBy(() -> backend.summarize("first")).hasMessage("server offline");
+        when(clock.instant()).thenReturn(Instant.EPOCH.plusSeconds(29));
+        assertThatThrownBy(() -> backend.summarize("second")).isInstanceOf(IllegalStateException.class);
+        verify(local, never()).summarize("second");
+        when(clock.instant()).thenReturn(Instant.EPOCH.plusSeconds(30));
+        assertThat(backend.summarize("second")).isEqualTo("Recovered");
+        verify(local).summarize("second");
+    }
+
+    @Test
+    void disabledLocalModelCannotSupplyTranscriptAsSummary() {
         SummaryProperties properties = new SummaryProperties();
         properties.setBackend("local");
         SummaryBackend backend = new SummaryBackend(
                 properties, new LocalAiClient(disabledLocalModel()), new ExternalSummaryClient(properties));
 
-        assertThat(backend.summarize("local transcript")).isEqualTo("local transcript");
+        assertThatThrownBy(() -> backend.summarize("local transcript"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageNotContaining("local transcript");
     }
 
     @Test

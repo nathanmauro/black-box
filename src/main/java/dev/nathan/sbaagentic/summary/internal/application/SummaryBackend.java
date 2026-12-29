@@ -5,6 +5,9 @@ import dev.nathan.sbaagentic.recording.Titles;
 import dev.nathan.sbaagentic.summary.SummaryProperties;
 import dev.nathan.sbaagentic.summary.internal.application.port.ExternalSummaryModel;
 import dev.nathan.sbaagentic.summary.internal.application.port.LocalSummaryModel;
+import java.time.Clock;
+import java.time.Instant;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -14,16 +17,30 @@ public class SummaryBackend implements ProjectMeldSummarizer {
     private final LocalSummaryModel localAiClient;
     private final ExternalSummaryModel externalSummaryClient;
 
+    private final Clock clock;
+    private volatile Instant retryAfter = Instant.MIN;
+
     public SummaryBackend(
             SummaryProperties properties, LocalSummaryModel localAiClient, ExternalSummaryModel externalSummaryClient) {
+        this(properties, localAiClient, externalSummaryClient, Clock.systemUTC());
+    }
+
+    @Autowired
+    SummaryBackend(SummaryProperties properties, LocalSummaryModel localAiClient,
+            ExternalSummaryModel externalSummaryClient, Clock clock) {
+        this.clock = clock;
         this.properties = properties;
         this.localAiClient = localAiClient;
         this.externalSummaryClient = externalSummaryClient;
     }
 
-    boolean enabled() {
+    boolean coolingDown() {
+        return "local".equals(properties.getBackend()) && clock.instant().isBefore(retryAfter);
+    }
 
-        return !"none".equals(properties.getBackend());
+    boolean enabled() {
+        return !"none".equals(properties.getBackend())
+                && (!"local".equals(properties.getBackend()) || localAiClient.enabled());
     }
 
     @Override
@@ -39,7 +56,16 @@ public class SummaryBackend implements ProjectMeldSummarizer {
                             () -> new IllegalStateException("External summary command failed or produced no summary"));
         }
 
-        return localAiClient.summarize(transcript);
+        if (coolingDown()) {
+            throw new IllegalStateException("Local summaries are paused after a failed request");
+        }
+        try {
+            return localAiClient.summarize(transcript);
+        } catch (IllegalStateException failure) {
+            // Stop can arrive on every turn in every session. Give the shared model time to recover.
+            retryAfter = clock.instant().plusSeconds(30);
+            throw failure;
+        }
     }
 
     public String title(String sourceText) {

@@ -95,6 +95,10 @@ class DemoIsolationTest(unittest.TestCase):
         self.assertEqual(actual["env"]["SBA_DATASOURCE_URL"], f"jdbc:sqlite:{directory}/demo.db")
         self.assertFalse((self.root / "decoy.db").exists())
 
+    def test_offline_demo_does_not_request_a_disabled_model_summary(self):
+        self.assertNotIn("/summarize", SCRIPT.read_text())
+        self.assertNotIn("compacted transcript", SCRIPT.read_text())
+
     def test_each_invocation_owns_a_new_directory(self):
         self.run_demo()
         first = json.loads(self.record.read_text())["cwd"]

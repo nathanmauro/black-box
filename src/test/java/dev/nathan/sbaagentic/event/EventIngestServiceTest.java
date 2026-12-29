@@ -24,7 +24,8 @@ import org.springframework.test.context.ContextConfiguration;
             // collides with an ingest UPSERT. A file DB takes the production WAL + busy_timeout
             // path, so contention waits instead of erroring. ${random.uuid} keeps runs fresh.
             "sba.local-ai.enabled=false",
-            "sba.summary.backend=local",
+            "sba.summary.backend=external",
+            "sba.summary.external-command=/bin/cat",
             "sba.memory.embedding.enabled=false"
         })
 class EventIngestServiceTest {

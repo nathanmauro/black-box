@@ -37,7 +37,8 @@ import org.springframework.test.web.servlet.MockMvc;
             // A temp file DB takes the production WAL + busy_timeout path; cache=shared
             // memory throws SQLITE_LOCKED on writer collisions, ignoring busy_timeout.
             "sba.local-ai.enabled=false",
-            "sba.summary.backend=local",
+            "sba.summary.backend=external",
+            "sba.summary.external-command=/bin/cat",
             "sba.ask.embedding-enabled=false",
             "sba.memory.embedding.enabled=false",
             "sba.transcript.codex-roots[0]=${java.io.tmpdir}",
@@ -667,6 +668,7 @@ class AgenticControllerTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.requested").value(1))
                     .andExpect(jsonPath("$.summarized").value(1))
+                    .andExpect(jsonPath("$.failed").value(0))
                     .andExpect(jsonPath("$.sessions[0].clientSessionId").value("summarize-missing-session"))
                     .andExpect(jsonPath("$.sessions[0].summary").isNotEmpty());
         }

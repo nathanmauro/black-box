@@ -209,6 +209,7 @@ class WireContractFixtureTest {
                 records.path("CaptureHandoffRequest").deepCopy();
         handoff.put("branch", "topic/fixture");
         updates.put("CaptureHandoffRequest", objectMapper.treeToValue(handoff, CaptureHandoffRequest.class));
+        updates.put("SummaryBackfillResult", new SummaryBackfillResult(1, 0, java.util.List.of(), 1));
         var evidence = new EvidenceView(
                 "event-2",
                 "session-1",

@@ -76,6 +76,29 @@ class LocalAiClientCompletionTest {
     }
 
     @Test
+    void failedWindowMustNotProduceASummaryFromRawChunks() {
+        properties.setMaxInputChars(500);
+        reply.set("{\"error\":\"unavailable\"}");
+        status.set(503);
+        var client = new LocalAiClient(properties);
+
+        assertThatThrownBy(() -> client.summarize("synthetic transcript ".repeat(110)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageNotContaining("synthetic transcript");
+        assertThat(bodies).hasSize(1);
+    }
+
+    @Test
+    void aBlankCompletionCannotReplaceTheSessionSummary() {
+        reply.set("{\"choices\":[{\"message\":{\"content\":\"  \"}}]}");
+        var client = new LocalAiClient(properties);
+
+        assertThatThrownBy(() -> client.summarize("synthetic transcript"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageNotContaining("synthetic transcript");
+    }
+
+    @Test
     void providerErrorsExposeOnlyAnHttpStatusInHealthFallbacksAndCompletions() {
         String marker = "synthetic-provider-body-733";
         reply.set("{\"error\":\"" + marker + "\"}");
@@ -83,9 +106,11 @@ class LocalAiClientCompletionTest {
         var client = new LocalAiClient(properties);
 
         assertThat(client.health().detail()).contains("503").doesNotContain(marker);
-        assertThat(client.summarize("ordinary session notes"))
-                .contains("ordinary session notes", "503")
-                .doesNotContain(marker);
+        assertThatThrownBy(() -> client.summarize("ordinary session notes"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("503")
+                .hasMessageNotContaining("ordinary session notes")
+                .hasMessageNotContaining(marker);
         assertThatThrownBy(() -> client.complete("system", "ordinary prompt", 10))
                 .isInstanceOf(RestClientException.class)
                 .hasMessageContaining("503")
@@ -108,9 +133,10 @@ class LocalAiClientCompletionTest {
         var client = new LocalAiClient(properties);
 
         assertThat(client.health().detail()).doesNotContain(marker);
-        assertThat(client.summarize("ordinary notes"))
-                .contains("ordinary notes")
-                .doesNotContain(marker);
+        assertThatThrownBy(() -> client.summarize("ordinary notes"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageNotContaining("ordinary notes")
+                .hasMessageNotContaining(marker);
         assertThatThrownBy(() -> client.complete("system", "ordinary prompt", 10))
                 .isInstanceOf(RestClientException.class)
                 .hasMessageNotContaining(marker)

@@ -102,14 +102,30 @@ public class SessionSummaryService implements SummaryOperations {
 
     @Override
     public AgentSession summarizeFinished(String sessionId) {
+        return summarizeFinished(sessionId, false);
+    }
+
+    private AgentSession summarizeFinished(String sessionId, boolean backfill) {
         AgentSession session = repository
                 .findSessionById(sessionId)
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Session not found"));
         List<AgentEvent> recent = repository.eventsForSession(sessionId, HandoffSummary.EVENT_WINDOW);
 
-        return HandoffSummary.from(recent, session.firstHumanTurn())
-                .map(handoff -> recordHandoffSummary(session, handoff))
-                .orElseGet(() -> summaryBackend.enabled() ? summarize(sessionId) : session);
+        var handoff = HandoffSummary.from(recent, session.firstHumanTurn());
+        if (handoff.isPresent()) {
+            return recordHandoffSummary(session, handoff.get());
+        }
+        if (!summaryBackend.enabled()) {
+            return session;
+        }
+        if (summaryBackend.coolingDown()) {
+            if (backfill) {
+                throw new ResponseStatusException(SERVICE_UNAVAILABLE, "Local summaries temporarily paused");
+            }
+            return session;
+        }
+
+        return summarize(sessionId);
     }
 
     private AgentSession recordHandoffSummary(AgentSession session, HandoffSummary handoff) {
@@ -140,14 +156,19 @@ public class SessionSummaryService implements SummaryOperations {
         int safeLimit = Math.max(1, Math.min(limit, MAX_BACKFILL_LIMIT));
         List<AgentSession> missing = repository.recentSessionsMissingSummary(safeLimit);
         List<AgentSession> summarized = new ArrayList<>();
+        int failed = 0;
         for (AgentSession session : missing) {
-            AgentSession updated = summarizeFinished(session.id());
-            if (updated.summary() != null && !updated.summary().isBlank()) {
-                summarized.add(updated);
+            try {
+                AgentSession updated = summarizeFinished(session.id(), true);
+                if (updated.summary() != null && !updated.summary().isBlank()) {
+                    summarized.add(updated);
+                }
+            } catch (ResponseStatusException failure) {
+                failed++;
             }
         }
 
-        return new SummaryBackfillResult(safeLimit, summarized.size(), summarized);
+        return new SummaryBackfillResult(safeLimit, summarized.size(), summarized, failed);
     }
 
     private String outbound(String text) {

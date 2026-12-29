@@ -34,7 +34,8 @@ import org.springframework.test.context.ContextConfiguration;
 @SpringBootTest(
         properties = {
             "sba.local-ai.enabled=false",
-            "sba.summary.backend=local",
+            "sba.summary.backend=external",
+            "sba.summary.external-command=/bin/cat",
             "sba.ask.embedding-enabled=false",
             "sba.memory.embedding.enabled=true"
         })

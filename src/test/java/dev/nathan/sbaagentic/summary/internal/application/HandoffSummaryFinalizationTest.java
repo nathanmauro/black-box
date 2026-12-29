@@ -227,6 +227,24 @@ class HandoffSummaryFinalizationTest {
     }
 
     @Test
+    void backfillCountsAFailedSessionAndStillSummarizesAnOlderHandoff() {
+        handoff(CONTEXT, List.of(), null);
+        String older = session().id();
+        client = "newer-" + UUID.randomUUID();
+        prompt("This session needs a model");
+        model.failing(true);
+
+        var result = summaries.summarizeMissing(2);
+
+        assertThat(result.failed()).isEqualTo(1);
+        assertThat(result.summarized()).isEqualTo(1);
+        assertThat(result.sessions()).extracting(AgentSession::id).containsExactly(older);
+        assertThat(result.sessions().getFirst().summary()).isEqualTo(CONTEXT);
+        assertThat(summary()).isNull();
+        assertThat(model.calls()).isEqualTo(1);
+    }
+
+    @Test
     void backfillUsesAHandoffWithNoModelCall() {
         handoff(CONTEXT, List.of(), null);
 

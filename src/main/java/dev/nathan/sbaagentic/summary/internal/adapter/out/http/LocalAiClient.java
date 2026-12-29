@@ -78,9 +78,14 @@ public class LocalAiClient implements LocalSummaryModel, SummaryModelOperations 
         }
     }
 
+    @Override
+    public boolean enabled() {
+        return properties.isEnabled();
+    }
+
     public String summarize(String text) {
         if (!properties.isEnabled()) {
-            return fallbackSummary(text);
+            throw new IllegalStateException("Local summaries are disabled");
         }
         String source = text == null ? "" : text;
         if (source.length() <= budget()) {
@@ -92,23 +97,13 @@ public class LocalAiClient implements LocalSummaryModel, SummaryModelOperations 
         // ever dropped — even a session with hundreds of windows collapses faithfully.
         List<String> chunks = splitIntoChunks(source, budget());
         List<String> partials = new ArrayList<>(chunks.size());
-        int degraded = 0;
         for (int i = 0; i < chunks.size(); i++) {
-            ChunkSummary part = summarizeChunk(chunks.get(i), i + 1, chunks.size());
-            if (part.degraded()) {
-                degraded++;
-            }
-            partials.add("Part " + (i + 1) + ": " + part.text());
-        }
-        String summary = reduceSummaries(partials);
-        if (degraded > 0) {
-            // Appended outside the model so it cannot be paraphrased away: the reader must see that some
-            // segments are raw excerpts because the local model was unreachable for them.
-            summary = summary + "\n\n(Note: " + degraded + " of " + chunks.size()
-                    + " transcript segments could not reach the local model and were kept as raw excerpts.)";
+            String system = "This is part " + (i + 1) + " of " + chunks.size()
+                    + " of a longer local agent session. Summarize just this part concisely and factually.";
+            partials.add("Part " + (i + 1) + ": " + summarizeOnce(system, chunks.get(i)));
         }
 
-        return summary;
+        return reduceSummaries(partials);
     }
 
     /** Fold ordered partial summaries to a single recap, batching by budget and recursing so none drop. */
@@ -135,26 +130,7 @@ public class LocalAiClient implements LocalSummaryModel, SummaryModelOperations 
         return summarizeOnce(REDUCE_SYSTEM, String.join("\n\n", current));
     }
 
-    /** Summarize one window of a longer transcript; degrade quietly so the fold still runs. */
-    private ChunkSummary summarizeChunk(String chunk, int index, int total) {
-        String system = "This is part " + index + " of " + total
-                + " of a longer local agent session. Summarize just this part concisely and factually.";
-        try {
-            String content = extractContent(post(chatRequest(properties.getMaxTokens(), system, chunk)));
-            if (content != null) {
-                return new ChunkSummary(content, false);
-            }
-        } catch (RestClientException ex) {
-            // One unreachable chunk should not sink the whole summary — fall back for this part only.
-            return new ChunkSummary(fallbackSummary(chunk), true);
-        }
-
-        return new ChunkSummary(fallbackSummary(chunk), true);
-    }
-
-    private record ChunkSummary(String text, boolean degraded) {}
-
-    /** One user-facing model call, with the offline-degradation note kept for genuine outages. */
+    /** A failed window or fold leaves the session eligible for a later retry. */
     private String summarizeOnce(String system, String text) {
         try {
             String content = extractContent(post(chatRequest(properties.getMaxTokens(), system, text)));
@@ -162,10 +138,10 @@ public class LocalAiClient implements LocalSummaryModel, SummaryModelOperations 
                 return content;
             }
         } catch (RestClientException ex) {
-            return fallbackSummary(text) + "\n\nLocal AI unavailable: " + ex.getMessage();
+            throw new IllegalStateException("Local summary failed: " + ex.getMessage());
         }
 
-        return fallbackSummary(text);
+        throw new IllegalStateException("Local model produced no summary");
     }
 
     public String title(String sourceText) {
@@ -366,15 +342,6 @@ public class LocalAiClient implements LocalSummaryModel, SummaryModelOperations 
         }
 
         return null;
-    }
-
-    private static String fallbackSummary(String text) {
-        if (text == null || text.isBlank()) {
-            return "No session text was available to summarize.";
-        }
-        String compact = text.replaceAll("\\s+", " ").trim();
-
-        return compact.length() <= 500 ? compact : compact.substring(0, 497) + "...";
     }
 
     private static String fallbackTitle(String sourceText) {

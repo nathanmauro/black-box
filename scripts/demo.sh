@@ -327,27 +327,6 @@ ok "Manual observation recorded."
 hold 1
 
 # --------------------------------------------------------------------------- #
-# Best-effort: summarize the Codex session so the UI summary panel has content.
-# --------------------------------------------------------------------------- #
-step "Best-effort: summarizing the Codex session for the UI summary panel"
-# Look up the Codex session id from /api/sessions, then ask the recorder to
-# summarize it. With local AI off the recorder falls back to a compacted
-# transcript, so this works without a GPU. Any failure here is non-fatal.
-CODEX_SESSION_ID="$(curl -sS "${BASE_URL}/api/sessions?limit=40" 2>/dev/null \
-  | jq -r --arg cs "${CODEX_SESSION}" \
-      'map(select(.clientSessionId == $cs)) | (.[0].id // empty)' 2>/dev/null || true)"
-
-if [[ -n "${CODEX_SESSION_ID:-}" ]]; then
-  if curl -fsS -X POST "${BASE_URL}/api/sessions/${CODEX_SESSION_ID}/summarize" >/dev/null 2>&1; then
-    ok "Summarized Codex session ${CODEX_SESSION_ID:0:8}… (compacted transcript, AI off)."
-  else
-    warn "Summarize call failed — continuing (the summary panel is optional)."
-  fi
-else
-  warn "Could not resolve the Codex session id — skipping summarize (non-fatal)."
-fi
-
-# --------------------------------------------------------------------------- #
 # 4. PROVE THE LOOP — recall what Codex decided, as a fresh agent would
 # --------------------------------------------------------------------------- #
 step "Proving the loop: recalling prior agent intent for ${REPO}"

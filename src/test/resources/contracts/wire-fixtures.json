@@ -93,7 +93,7 @@
     "SessionLinkView": {"linkId":"link-1","parentSessionId":"parent","childSessionId":"child","linkType":"spawned","createdAt":"2026-07-20T12:00:00Z","session":{"id":"child","title":"Child","source":"codex"}},
     "SessionRef": {"id":"session-1","title":"Refactor","source":"codex"},
     "StorageStats": {"sessions":1,"events":1},
-    "SummaryBackfillResult": {"requested":1,"summarized":1,"sessions":[]},
+    "SummaryBackfillResult": {"requested":1,"summarized":0,"sessions":[],"failed":1},
     "SummaryExport": {"sessionId":"session-1","targetId":"obsidian","targetLabel":"Obsidian","targetType":"markdown-file","path":"/tmp/note.md","relativePath":"note.md"},
     "TrajectoryCapture": {"id":"event-1","kind":"projection","sessionId":"session-1","sessionTitle":"Refactor","clientSessionId":"client-1","source":"codex","headline":"Ship graph","text":"Projection text","rationale":"because","alternatives":["old timeline"],"openLoops":["wire UI"],"nextAction":"verify","toAgent":"frontend","confidence":0.8,"paths":[{"title":"Ship graph","description":"Render trajectory","confidence":0.72}],"observedAt":"2026-07-20T12:00:00Z"},
     "TrajectoryPath": {"title":"Ship graph","description":"Render trajectory","confidence":0.72},

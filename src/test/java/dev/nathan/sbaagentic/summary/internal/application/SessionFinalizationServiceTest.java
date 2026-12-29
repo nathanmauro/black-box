@@ -3,6 +3,7 @@ package dev.nathan.sbaagentic.summary.internal.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ch.qos.logback.classic.Level;
@@ -11,12 +12,20 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import dev.nathan.sbaagentic.recording.AgentEvent;
 import dev.nathan.sbaagentic.recording.AgentSession;
+import dev.nathan.sbaagentic.recording.ExportRedactor;
+import dev.nathan.sbaagentic.recording.IngestionRedactor;
 import dev.nathan.sbaagentic.recording.RecordingCatalog;
 import dev.nathan.sbaagentic.recording.SessionStopped;
 import dev.nathan.sbaagentic.summary.SummaryBackfillResult;
 import dev.nathan.sbaagentic.summary.SummaryOperations;
+import dev.nathan.sbaagentic.summary.SummaryProperties;
+import dev.nathan.sbaagentic.summary.internal.application.port.ExternalSummaryModel;
+import dev.nathan.sbaagentic.summary.internal.application.port.LocalSummaryModel;
+import dev.nathan.sbaagentic.summary.internal.domain.HandoffSummary;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -27,6 +36,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 
 /**
  * Background summaries at shutdown: work that finishes inside a short grace is kept, and work that
@@ -51,6 +61,35 @@ class SessionFinalizationServiceTest {
     void releaseLogs() {
         log.detachAppender(logs);
         log.setLevel(originalLevel);
+    }
+
+    @Test
+    void aFailedLocalStopPausesOtherStopsAndCountsDeferredBackfill() {
+        var settings = new SummaryProperties();
+        settings.setBackend("local");
+        var local = mock(LocalSummaryModel.class);
+        when(local.enabled()).thenReturn(true);
+        when(local.summarize(anyString())).thenThrow(new IllegalStateException("unavailable"));
+        var backend = new SummaryBackend(
+                settings, local, mock(ExternalSummaryModel.class), Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
+        var store = catalog();
+        when(store.recentSessionsMissingSummary(2)).thenReturn(List.of(session("first"), session("other")));
+        var summaries = new SessionSummaryService(
+                store, backend, mock(ApplicationEventPublisher.class), mock(ExportRedactor.class),
+                mock(IngestionRedactor.class));
+        var finalizer = new SessionFinalizationService(store, summaries);
+
+        finalizer.summarizeAfterFinalEvent(stopped("first"));
+        finalizer.summarizeAfterFinalEvent(stopped("other"));
+        finalizer.shutdown();
+
+        // The second event reached handoff selection instead of being dropped from a pending queue.
+        verify(store).eventsForSession("other", HandoffSummary.EVENT_WINDOW);
+        assertThat(warnings()).singleElement().asString().contains("sessionId=first");
+        var result = summaries.summarizeMissing(2);
+        assertThat(result.failed()).isEqualTo(2);
+        assertThat(result.summarized()).isZero();
+        verify(local).summarize(anyString());
     }
 
     @Test

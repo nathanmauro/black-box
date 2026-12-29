@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.nathan.sbaagentic.TemporarySqliteDatabase;
+import dev.nathan.sbaagentic.summary.SummaryBackfillResult;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -93,6 +94,18 @@ class RestContractSnapshotTest {
         JsonNode recallRow = findContractRow(matrix, "GET", "/api/recall");
         assertThat(textValues(recallRow.path("responseFields")))
                 .contains("scope", "withinHours", "kinds", "count", "items", "mode");
+    }
+
+    @Test
+    void summaryBackfillDocumentsPerSessionFailures() throws IOException {
+        JsonNode matrix =
+                objectMapper.readTree(new ClassPathResource("contracts/rest-contract-matrix.json").getInputStream());
+        JsonNode row = findContractRow(matrix, "POST", "/api/sessions/summarize-missing");
+        JsonNode response = objectMapper.valueToTree(new SummaryBackfillResult(1, 0, List.of(), 1));
+        assertThat(response.fieldNames())
+                .toIterable()
+                .containsExactlyInAnyOrderElementsOf(textValues(row.path("responseFields")));
+        assertThat(textValues(row.path("errorStatus"))).doesNotContain("503");
     }
 
     private Set<String> applicationMappings() {

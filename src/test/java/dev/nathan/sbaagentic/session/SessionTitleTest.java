@@ -18,7 +18,8 @@ import org.springframework.test.context.ContextConfiguration;
             // A temp file DB takes the production WAL + busy_timeout path; cache=shared
             // memory throws SQLITE_LOCKED on writer collisions, ignoring busy_timeout.
             "sba.local-ai.enabled=false",
-            "sba.summary.backend=local",
+            "sba.summary.backend=external",
+            "sba.summary.external-command=/bin/cat",
             "sba.memory.embedding.enabled=false"
         })
 class SessionTitleTest {
