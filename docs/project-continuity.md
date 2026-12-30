@@ -88,9 +88,8 @@ curl -fsSG http://localhost:8766/api/recall \
 
 `project` accepts a canonical path, not the catalog's base64 URL key. Registered aliases share a
 logical project. Matching is exact after normalizing whitespace and trailing slashes, and happens
-in both lexical and semantic candidate SQL before ranking. The captured event's `repo` metadata is
-used when present; otherwise the session's working directory supplies the project. This prevents
-an event with an explicit repo from moving projects when its session later changes directories.
+in both lexical and semantic candidate SQL before ranking. Each event keeps its project
+at capture or upgrade. Legacy scope searches still match the session's current folder.
 Unknown projects return an empty result. An empty query returns recent intent; only a nonblank
 query is embedded, never the selected path. Omitting the project allows a global question.
 An empty or whitespace-only `project` also counts as omitted.

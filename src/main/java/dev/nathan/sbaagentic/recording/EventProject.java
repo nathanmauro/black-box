@@ -8,12 +8,20 @@ public record EventProject(String recorded, String key) {
     public static final String DIRECTORY = "coalesce(e.recorded_project, nullif(e.project_key, '__no_project__'))";
 
     public static EventProject of(Object repo, String cwd, String sessionDirectory) {
-        String path = repo instanceof String value && !value.isBlank() ? value : cwd;
-        if (path == null || path.isBlank()) {
+        String path = repo instanceof String value && usable(value) ? value : cwd;
+        if (!usable(path)) {
             return new EventProject(null, canonicalize(sessionDirectory));
         }
 
         return new EventProject(path, canonicalize(path));
+    }
+
+    // JSON escapes can decode to a NUL or a lone surrogate, neither a portable SQL text value.
+    private static boolean usable(String value) {
+        return value != null
+                && !value.isBlank()
+                && value.indexOf(0) < 0
+                && value.codePoints().noneMatch(c -> c >= Character.MIN_SURROGATE && c <= Character.MAX_SURROGATE);
     }
 
     public static String canonicalize(String path) {

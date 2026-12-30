@@ -57,6 +57,7 @@ class ProjectTrajectoryQueryPlanTest {
         jdbcTemplate.update("DELETE FROM agent_events");
         jdbcTemplate.update("DELETE FROM agent_sessions");
         jdbcTemplate.update("DELETE FROM project_aliases");
+        jdbcTemplate.update("UPDATE project_alias_state SET revision = revision + 1 WHERE id = 1");
 
         insertSession(ROOT_SESSION, "Root trajectory session", ROOT, 8);
         insertSession(ALIAS_SESSION, "Alias trajectory session", ALIAS, 1);

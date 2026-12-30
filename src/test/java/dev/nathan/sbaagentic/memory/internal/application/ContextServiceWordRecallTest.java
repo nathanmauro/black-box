@@ -171,9 +171,9 @@ class ContextServiceWordRecallTest {
         jdbcTemplate.update("""
                 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < ?)
                 INSERT INTO agent_events
-                    (id, session_id, source, client_session_id, event_type, text, metadata_json, observed_at)
+                    (id, session_id, source, client_session_id, event_type, text, metadata_json, observed_at, project_key)
                 SELECT 'history-' || i, s.id, s.source, s.client_session_id, 'Observation',
-                       printf('%019000d', i), '{}', ?
+                       printf('%019000d', i), '{}', ?, s.cwd
                 FROM n CROSS JOIN agent_sessions s WHERE s.client_session_id = 'word-recall-tokens'
                 """, rows, Instant.now().toString());
         assertThat(jdbcTemplate.queryForObject(

@@ -401,10 +401,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
         // This INSERT is the first database operation. SQLite already holds its writer lock from
         // BEGIN IMMEDIATE; PostgreSQL's unique constraint serializes contenders for the same target.
         // No event/session or relation survives an invalid target or failed event persistence.
-        String repoValue = postgres ? "e.metadata_json::jsonb ->> 'repo'" : "json_extract(e.metadata_json, '$.repo')";
-        String project = "coalesce(nullif(trim(" + repoValue + "), ''), s.cwd)";
-        String canonicalProject =
-                "CASE WHEN rtrim(trim(" + project + "), '/') = '' THEN '/' ELSE rtrim(trim(" + project + "), '/') END";
         List<Object> args = new ArrayList<>();
         args.add(observedAt.toString());
         args.add(supersedes);
@@ -412,11 +408,10 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
         int reserved = jdbcTemplate.update(
                 """
                 INSERT INTO decision_replacements (superseded_event_id, created_at)
-                SELECT e.id, ? FROM agent_events e JOIN agent_sessions s ON s.id = e.session_id
-                 WHERE e.id = ? AND e.event_type = 'Decision' AND %s IN (%s)
+                SELECT e.id, ? FROM agent_events e
+                 WHERE e.id = ? AND e.event_type = 'Decision' AND e.project_key IN (%s)
                 ON CONFLICT (superseded_event_id) DO NOTHING
-                """.formatted(canonicalProject, String.join(",", Collections.nCopies(projectScopes.size(), "?"))),
-                args.toArray());
+                """.formatted(String.join(",", Collections.nCopies(projectScopes.size(), "?"))), args.toArray());
         if (reserved != 1) {
             throw new IllegalArgumentException(
                     "Replacement target must be an existing, current Decision in the same logical project.");
@@ -1672,7 +1667,9 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
             return Map.of();
         }
         try {
-            return objectMapper.readValue(json, MAP_TYPE);
+            Map<String, Object> parsed = objectMapper.readValue(json, MAP_TYPE);
+
+            return parsed == null ? Map.of() : parsed;
         } catch (JsonProcessingException ex) {
             return Map.of("unparsed", json);
         }

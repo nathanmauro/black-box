@@ -174,7 +174,7 @@ final class RecallQualityReplay {
     }
 
     private static final String SCOPE =
-            "rtrim(coalesce(nullif(trim(json_extract(e.metadata_json,'$.repo')),''),trim(s.cwd)),'/')";
+            "rtrim(coalesce(CASE WHEN json_valid(e.metadata_json) THEN nullif(trim(json_extract(e.metadata_json,'$.repo')),'') END,trim(s.cwd)),'/')";
 
     private void copySource(Map<Key, JsonNode> original, JsonNode gold) {
         jdbc.execute("CREATE TEMP TABLE projects(project TEXT PRIMARY KEY)");
@@ -194,12 +194,21 @@ final class RecallQualityReplay {
                 .minus(HOURS, ChronoUnit.HOURS);
         Instant latest =
                 original.keySet().stream().map(Key::at).max(Instant::compareTo).orElseThrow();
+        boolean hasKey = jdbc.queryForList("PRAGMA source.table_info(agent_events)").stream()
+                .anyMatch(column -> "project_key".equals(column.get("name")));
+        String scope = hasKey ? "coalesce(e.project_key," + SCOPE + ")" : SCOPE;
         jdbc.update("""
             CREATE TEMP TABLE recorded_events AS SELECT e.* FROM source.agent_events e
             JOIN source.agent_sessions s ON e.session_id=s.id
             WHERE e.event_type IN ('Decision','Handoff','Observation','Idea','Evidence')
             AND %s IN (SELECT project FROM projects) AND %s BETWEEN ? AND ?
-            """.formatted(SCOPE, EVENT_TIME), SqlInstant.key(earliest), SqlInstant.key(latest));
+            """.formatted(scope, EVENT_TIME), SqlInstant.key(earliest), SqlInstant.key(latest));
+        // Only the temporary replay copy can be upgraded. Archived snapshots stay read-only.
+        if (!hasKey) {
+            jdbc.execute("ALTER TABLE recorded_events ADD COLUMN project_key TEXT");
+        }
+        jdbc.execute("UPDATE recorded_events AS e SET project_key=" + SCOPE
+                + " FROM source.agent_sessions s WHERE s.id=e.session_id AND e.project_key IS NULL");
         jdbc.execute("CREATE UNIQUE INDEX temp.recorded_event_id ON recorded_events(id)");
         jdbc.execute("""
             CREATE TEMP TABLE recorded_sessions AS SELECT id,cwd,client_session_id FROM source.agent_sessions
@@ -244,7 +253,7 @@ final class RecallQualityReplay {
             INSERT INTO eligible SELECT e.id FROM recorded_events e JOIN recorded_sessions s ON s.id=e.session_id
             WHERE e.event_type IN ('Decision','Handoff','Observation','Idea','Evidence')
             AND e.session_id<>? AND e.client_session_id<>? AND %s=? AND %s BETWEEN ? AND ?
-            """.formatted(SCOPE, EVENT_TIME);
+            """.formatted("e.project_key", EVENT_TIME);
         report.candidateRowsAcrossPrompts +=
                 jdbc.update(sql, session, session, key.project.replaceFirst("/+$", ""), earliest, cut);
         report.prompts++;

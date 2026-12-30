@@ -22,6 +22,9 @@ All notable changes to this project will be documented in this file.
 
 ### Changes
 
+- An older entry with unreadable metadata no longer stops project recall or Decision
+  replacement. Its original text stays in the database.
+
 - Stream counts, search and exclusions use the same project as the event list. Exact paths
   stay separate and a project group includes its aliases.
 

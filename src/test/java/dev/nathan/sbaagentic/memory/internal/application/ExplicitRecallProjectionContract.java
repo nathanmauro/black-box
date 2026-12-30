@@ -70,14 +70,15 @@ public final class ExplicitRecallProjectionContract {
                     ? now.minus(4, ChronoUnit.DAYS).toString()
                     : now.minusSeconds(i).toString();
             String text = i == 81 ? "ÜBERGABE" : i < 2 ? "fallback-marker" : "fixture";
-            events.add(new Object[] {eid, id, id, kind, text, payload, "{\"repo\":\"" + scope + "\"}", observed});
+            events.add(
+                    new Object[] {eid, id, id, kind, text, payload, "{\"repo\":\"" + scope + "\"}", observed, scope});
             vectors.add(new Object[] {
                 eid, query.model(), i == 79 ? third.toBlob() : i < 80 ? orthogonal.toBlob() : query.toBlob(), observed
             });
         }
         jdbc.batchUpdate("""
-            INSERT INTO agent_events(id, session_id, source, client_session_id, event_type, text, tool_input_json, metadata_json, observed_at)
-            VALUES (?, ?, 'fixture', ?, ?, ?, ?, ?, ?)
+            INSERT INTO agent_events(id, session_id, source, client_session_id, event_type, text, tool_input_json, metadata_json, observed_at, project_key)
+            VALUES (?, ?, 'fixture', ?, ?, ?, ?, ?, ?, ?)
             """, events);
         jdbc.batchUpdate("""
             INSERT INTO memory_embeddings(target_kind,target_id,model,dimensions,vector,content_hash,embedded_at)

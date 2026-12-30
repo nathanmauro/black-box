@@ -726,8 +726,8 @@ For exact project recall, pass separate `project` and `query` fields in REST or 
 
 `project` is the canonical project path; registered aliases are expanded automatically. Both
 lexical and semantic candidate retrieval apply this exact logical project filter before ranking.
-A similar directory name or a mention in another project's text cannot match it. Captured repo
-metadata takes precedence over the session's current working directory. An unknown project
+A similar directory name or a mention in another project's text cannot match it. Project matching
+uses the entry's saved project, including its original repo if supplied. An unknown project
 returns no results. Only `query` is embedded, including topics with slashes; an empty query returns
 recent intent in the selected project. Omitting `project` permits a global topic query.
 Do not combine nonblank legacy `scope`/`repoOrTopic` with `project` or `query`; that ambiguity returns

@@ -1371,7 +1371,9 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
             return Map.of();
         }
         try {
-            return objectMapper.readValue(json, MAP_TYPE);
+            Map<String, Object> parsed = objectMapper.readValue(json, MAP_TYPE);
+
+            return parsed == null ? Map.of() : parsed;
         } catch (JsonProcessingException ex) {
             return Map.of("unparsed", json);
         }

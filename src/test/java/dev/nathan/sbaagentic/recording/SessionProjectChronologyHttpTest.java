@@ -298,6 +298,11 @@ class SessionProjectChronologyHttpTest {
                         INSERT INTO agent_sessions (id, source, client_session_id, title, cwd, started_at, last_seen_at, event_count)
                         VALUES (?, 'fixture', ?, 'Synthetic corpus session', ?, ?, ?, 1)
                         """, batch));
+        f.jdbc().update("""
+                INSERT INTO agent_events (id, session_id, source, client_session_id, event_type, observed_at, recorded_project, project_key)
+                SELECT id, id, source, client_session_id, 'Decision', started_at, cwd, cwd
+                  FROM agent_sessions WHERE cwd LIKE ?
+                """, prefix + "%");
         try {
             // Exercise the one-time additive index build on an existing moderate corpus, not just an empty schema.
             f.jdbc().execute("DROP INDEX idx_agent_sessions_last_seen_instant");
@@ -338,6 +343,7 @@ class SessionProjectChronologyHttpTest {
                     "SESSION_CHRONOLOGY %s rows=%d projects=%d indexBuildMs=%.2f headHttpMs=%.2f projectsHttpMs=%.2f plan=%s%n",
                     backend, count, projects, buildMs, headMs, summaryMs, plan);
         } finally {
+            f.jdbc().update("DELETE FROM agent_events WHERE project_key LIKE ?", prefix + "%");
             f.jdbc().update("DELETE FROM agent_sessions WHERE cwd LIKE ?", prefix + "%");
         }
     }

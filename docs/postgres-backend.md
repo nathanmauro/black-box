@@ -152,3 +152,7 @@ Startup now upgrades saved-meld ownership on both database profiles to support e
 braids. See [saved braids and recovery boundaries](projectless-braids.md) before upgrading existing
 storage. Older binaries are unsupported after null-owned braid writes; use forward repair or an
 explicitly restored verified backup. This does not attach artifacts to projects or synchronize databases.
+
+An unreadable metadata document supplies no project path. The upgrade preserves its
+original text. Project recall and Decision replacement use the stored key, so a bad
+document cannot interrupt either lookup.

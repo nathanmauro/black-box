@@ -73,6 +73,7 @@ class ProjectTimelineQueryPlanTest {
         jdbcTemplate.update("DELETE FROM agent_events");
         jdbcTemplate.update("DELETE FROM agent_sessions");
         jdbcTemplate.update("DELETE FROM project_aliases");
+        jdbcTemplate.update("UPDATE project_alias_state SET revision = revision + 1 WHERE id = 1");
 
         insertSession(ROOT_SESSION, "Root timeline session", ROOT, 15);
         insertSession(ALIAS_ONE_SESSION, "Alias one timeline session", ALIAS_ONE, 1);

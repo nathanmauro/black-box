@@ -75,6 +75,31 @@ class PostgresBackendContractTest {
     }
 
     @Test
+    void malformedHistoricalMetadataDoesNotBlockProjectReadsOrReplacement() {
+        String path = repo + "-legacy";
+        String original = post("/api/decisions", continuityDecision(path, "Original", null))
+                .path("eventId")
+                .asText();
+        List<String> malformed = List.of("{bad", "null", "[]", "{\"repo\":1} trailing", "{\"repo\":\"\\u0000\"}");
+        for (int i = 0; i < malformed.size(); i++) {
+            jdbc.update("""
+                INSERT INTO agent_events(id, session_id, source, client_session_id, event_type, text, metadata_json, observed_at)
+                SELECT ?, session_id, source, client_session_id, event_type, text, ?, observed_at
+                FROM agent_events WHERE id = ?
+                """, original + "-" + i, malformed.get(i), original);
+        }
+        app.close();
+        startApp();
+        assertThat(get("/api/recall?project=" + path).path("items")).hasSize(malformed.size() + 1);
+        post("/api/decisions", continuityDecision(path, "New", original + "-0"));
+        assertThat(jdbc.queryForList(
+                        "SELECT metadata_json FROM agent_events WHERE id LIKE ? ORDER BY id",
+                        String.class,
+                        original + "-%"))
+                .containsExactlyElementsOf(malformed);
+    }
+
+    @Test
     void countsAndSearchAgreeWithRecordedEventIds() {
         dev.nathan.sbaagentic.event.RecordedFacetContract.verify(app, false);
     }

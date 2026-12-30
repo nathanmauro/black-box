@@ -674,14 +674,10 @@ public class MemorySqlQueryAdapter
 
                 return;
             }
-            // Captured repo is event-specific. Sessions may later move to another working directory.
-            String repoValue =
-                    postgres ? "e.metadata_json::jsonb ->> 'repo'" : "json_extract(e.metadata_json, '$.repo')";
-            String project = "coalesce(nullif(trim(" + repoValue + "), ''), s.cwd)";
             if (filter.includeSubfolders()) {
                 // Append the boundary on both sides so a folder matches itself and its children.
                 // A literal prefix keeps %, _ and case significant on both databases.
-                String path = "nullif(trim(" + project + "), '') || '/'";
+                String path = "nullif(e.project_key, '__no_project__') || '/'";
                 String prefix = (postgres ? "strpos" : "instr") + "(" + path + ", ?) = 1";
                 sql.append(" AND (")
                         .append(String.join(" OR ", Collections.nCopies(projectScopes.size(), prefix)))
@@ -692,11 +688,7 @@ public class MemorySqlQueryAdapter
 
                 return;
             }
-            String canonical = "CASE WHEN " + project + " IS NULL OR trim(" + project + ") = '' THEN '__no_project__' "
-                    + "WHEN rtrim(trim(" + project + "), '/') = '' THEN '/' ELSE rtrim(trim(" + project + "), '/') END";
-            sql.append(" AND ")
-                    .append(canonical)
-                    .append(" IN (")
+            sql.append(" AND e.project_key IN (")
                     .append(String.join(", ", Collections.nCopies(projectScopes.size(), "?")))
                     .append(")");
             args.addAll(projectScopes);
@@ -742,11 +734,10 @@ public class MemorySqlQueryAdapter
         StringBuilder sql = new StringBuilder("""
                 SELECT e.id, e.session_id, e.source, e.client_session_id, e.turn_id, e.event_type,
                        e.role, e.text, e.tool_name, e.tool_input_json, e.tool_output_json, e.metadata_json,
-                       e.observed_at, s.cwd AS typed_cwd
+                       e.observed_at, %s AS typed_cwd
                   FROM agent_events e
-                  JOIN agent_sessions s ON e.session_id = s.id
                  WHERE e.event_type = ?
-                """);
+                """.formatted(EventProject.DIRECTORY));
         if (textPrefix != null && !textPrefix.isEmpty()) {
             // substr keeps the prefix literal: '[', '%', and '_' are not pattern characters here.
             sql.append("   AND substr(e.text, 1, ?) = ?\n");
@@ -828,7 +819,9 @@ public class MemorySqlQueryAdapter
             return Map.of();
         }
         try {
-            return objectMapper.readValue(json, MAP_TYPE);
+            Map<String, Object> parsed = objectMapper.readValue(json, MAP_TYPE);
+
+            return parsed == null ? Map.of() : parsed;
         } catch (JsonProcessingException ex) {
             return Map.of("unparsed", json);
         }
