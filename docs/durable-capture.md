@@ -208,19 +208,11 @@ to a prefix, the same marker and a short digest that keeps two clipped keys apar
 complex structures are rejected.
 Unknown secrets may remain, benign text may be redacted, and redacted JSON key collisions can lose
 fields. Custom server redaction rules are not available to this local sanitizer and cannot protect
-the local queue before delivery. Neither are the server's displayed-configuration rules
-(`=>` pairs, JSON-escaped quotes and line breaks, property-list values, credential flags and write
-commands, decoded HTML-safe escapes and the `apikey_<hex>` key shape) or its `passphrase` and
-environment-style `_KEY` names (see the [redaction policy](operations.md#configuration)): a queued
-row can hold such a value until it is delivered, and the server applies them on receipt. The local
-sanitizer leaves `=>` (also `=\u003e`) alone rather than treating its `=` as an assignment, so a
-`launchctl print` or `plutil -p` pair reaches the server whole. Its own assignment rule can still
-replace part of a value, such as the first word of a `PlistBuddy -c Print` value; the server
-replaces the rest of that line when its rules cover the form. In JSON-escaped text, such as the
-hook's `jq tojson` text of a tool result, that rule reads an unquoted value through an escaped line
-break (`\n`) to the next whitespace, so it can replace the start of the next line with the value:
-when that start is a quoted credential name (`SBA_X_SECRET=…\n{\"SBA_Y_PASSWORD\": \"…\"}`), the
-server no longer sees the name and stores that line's value. Queue privacy relies
+the local queue before delivery. The hook masks recognized credential arguments,
+wrapped Basic and Bearer values, and credential fields in nested JSON tool output. For environment
+and property list displays such as `launchctl print` and `plutil -p`, it masks a recognized field's
+value through the end of its displayed line, keeping the `=>` separator for the [server's redaction
+policy](operations.md#configuration). Queue privacy relies
 on normal local filesystem ownership; it is not encryption or protection against another process
 already running as the same user. Host clients' own input files, operating-system swap, and
 external logging are outside this hook's storage boundary.

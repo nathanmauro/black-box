@@ -789,20 +789,65 @@ class OutboxTest(unittest.TestCase):
             prefix = " " * (outbox.MAX_SCAN_CHARS - len(sample))
             self.assertNotIn(sample, outbox.redact_text(prefix + sample + "z" * 50))
 
-    def test_arrow_pairs_reach_the_server_whole(self):
-        # launchctl print and plutil -p pairs are the server's to redact: splitting "=>" into "=" and a
-        # value ">" would hide the pair from it, and the value after the space would be stored.
-        for text in (
-            "\t\tSBA_DB_PASSWORD => F4KE7durablePw durableTail",
-            '  "SBA_DB_PASSWORD" => "F4KE7plutilPw tail"',
-            "password=>F4KE7compact",
-            '"SBA_X_TOKEN" =\\u003e "F4KE7htmlSafe"',
-            '{"stdout":"\\t\\tSBA_DB_PASSWORD => F4KE7escaped tail\\n\\t\\tPATH => /usr/bin"}',
-        ):
+    def test_masks_complete_arrow_values_in_configuration_displays(self):
+        # Keep the complete separator for the server's displayed-configuration rules.
+        cases = (
+            (
+                "\t\tSBA_DB_PASSWORD => F4KE7" + "durablePw durableTail",
+                "\t\tSBA_DB_PASSWORD => [REDACTED]",
+            ),
+            (
+                '  "SBA_DB_PASSWORD" => "F4KE7' + 'plutilPw tail"',
+                '  "SBA_DB_PASSWORD" => "[REDACTED]"',
+            ),
+            (
+                '"SBA_X_TOKEN" =\\u003e "F4KE7' + 'htmlSafe"',
+                '"SBA_X_TOKEN" =\\u003e "[REDACTED]"',
+            ),
+            (
+                '{"stdout":"\\t\\tSBA_DB_PASSWORD => F4KE7'
+                + 'escaped tail\\n\\t\\tPATH => /usr/bin"}',
+                '{"stdout":"\\t\\tSBA_DB_PASSWORD => [REDACTED]\\n\\t\\tPATH => /usr/bin"}',
+            ),
+        )
+        for text, expected in cases:
             with self.subTest(text=text):
-                self.assertEqual(outbox.redact_text(text), text)
-        self.assertEqual(outbox.redact_text("password=F4KE7plain tail"), "password=[REDACTED] tail")
-        self.assertEqual(outbox.redact_text("api_key: F4KE7colon"), "api_key: [REDACTED]")
+                self.assertEqual(outbox.redact_text(text), expected)
+                self.assertEqual(outbox.redact_text(expected), expected)
+
+        entry = "\t\tclient_secret => "
+        key = '  "API_TOKEN" => '
+        wrapped = ("sample", "9qA3")
+        for prefix, value, expected in (
+            (entry, "Basic\n  " + "".join(wrapped), "[REDACTED]"),
+            (entry, "Bearer \r\n" + "".join(wrapped) + "==", "[REDACTED]"),
+            (entry, "auth Bearer \r\n" + "".join(wrapped) + "==", "[REDACTED]"),
+            (key, '"Basic\n  ' + "".join(wrapped) + '"', '"[REDACTED]"'),
+        ):
+            with self.subTest(prefix=prefix):
+                self.assertEqual(outbox.redact_text(prefix + value), prefix + expected)
+
+        following = "\n\t\tPATH => /usr/bin"
+        for prefix, parts, replacement in (
+            (entry, ("sample", "9qA3", " two words, ", "tail"), "[REDACTED]"),
+            (entry, ("sample", "9qA3", "\\n", "tail\\"), "[REDACTED]"),
+            (key, ('"sample', '9qA3"embedded', ' quote"'), '"[REDACTED]"'),
+        ):
+            text = prefix + "".join(parts) + following
+            expected = prefix + replacement + following
+            for _ in range(4):
+                with self.subTest(text=text):
+                    self.assertEqual(outbox.redact_text(text), expected)
+                text = json.dumps({"stdout": text})
+                expected = json.dumps({"stdout": expected})
+
+    def test_masks_plain_and_colon_credential_assignments(self):
+        text = "password=>" + "F4KE7" + "compact"
+        self.assertEqual(outbox.redact_text(text), text)
+        self.assertEqual(
+            outbox.redact_text("password=F4KE7" + "plain tail"), "password=[REDACTED] tail"
+        )
+        self.assertEqual(outbox.redact_text("api_key: F4KE7" + "colon"), "api_key: [REDACTED]")
 
     def test_redaction_marker_does_not_exempt_attached_credential_text(self):
         for value in (

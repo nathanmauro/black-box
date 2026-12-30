@@ -142,6 +142,59 @@ def quoted_span(text, start, in_scheme=False):
 ESCAPE_RUN = re.compile(r"\\+([nrt])?")
 
 
+DISPLAY_MARK = re.compile(r'\\+[nr"]?|["\r\n]')
+
+
+def arrow_value(text, match, name, display):
+    # Environment and property list displays give each field a line of its own.
+    quote = match.group(1)
+    at = match.start(1) if quote else match.end(2) - len(name)
+    while at:
+        if text[at - 1] in " \t":
+            at -= 1
+        elif text.endswith("\\t", 0, at):
+            at -= 1
+            while at and text[at - 1] == "\\":
+                at -= 1
+        else:
+            break
+
+    # Count backslashes at the opening string or line break to find its JSON depth.
+    level = 0
+    if at and text[at - 1] not in "\r\n":
+        if not display or text[at - 1] not in 'nr"':
+            return None
+        level = int(text[at - 1] == '"')
+        at -= 1
+        while at and text[at - 1] == "\\":
+            level += 1
+            at -= 1
+        if not level:
+            return None
+
+    end = len(text)
+    for mark in DISPLAY_MARK.finditer(text, match.end()):
+        token = mark.group()
+        if token in ("\r", "\n"):
+            end = mark.start()
+            break
+        if level and token[-1] in 'nr"':
+            # A literal backslash occupies two runs at this depth.
+            width = level - int(token[-1] == '"')
+            if (len(token) - 1) % (2 * level) == width:
+                end = mark.end() - width - 1
+                break
+
+    # A display line can end in the space between a scheme and its folded token.
+    word = end
+    while word > match.end() and text[word - 1] in " \t":
+        word -= 1
+    end = max(end, bearer_end(text, word))
+    if quote and text.startswith(quote, match.end()):
+        return end, quote + REDACTED + quote
+    return end, REDACTED
+
+
 def displayed_boundary(text, sep, header, display):
     at = sep.end()
     if display and (at == len(text) or text[at].isspace() or text.startswith(("--", "}", '"'), at)):
@@ -356,12 +409,17 @@ def redact_text(value):
             if inside and start == cursor and text[start - 1] == "=" and not complete_label(name):
                 if text[start : start + 1] in ('"', "'") and closes_string(text, start + 1):
                     continue
+            arrow = None
+            if not inside and match.re is ASSIGNMENT and match.group(4):
+                arrow = arrow_value(text, match, name, display)
             quoted = quoted_span(text, start)
             if quoted:
                 end, replacement = quoted
                 if end < cursor:
                     continue
-                if linked or text[start] == "\\" or (end < len(text) and text[end].isalnum()):
+                if not (arrow and display) and (
+                    linked or text[start] == "\\" or (end < len(text) and text[end].isalnum())
+                ):
                     end = bare_value_end(text, end, True, display)
             else:
                 auth = key_kind(name) in ("authorization", "proxyauthorization")
@@ -372,11 +430,18 @@ def redact_text(value):
                     key_start = match.start(2) if match.re is ASSIGNMENT else match.start()
                     outer = text[key_start - 1] if key_start else ""
                     end, replacement = scheme_value(text, header, known, outer, display)
+                elif arrow:
+                    end, replacement = arrow
                 elif start < bare_end:
                     continue
                 else:
                     bare_end = end = bare_value_end(text, start, linked or auth, display)
                     replacement = REDACTED
+            if arrow:
+                # A wrapped credential or quoted value can span several display lines.
+                end = max(end, arrow[0])
+                replacement = arrow[1]
+                bare_end = end
         if end > start:
             if not inside:
                 pieces.extend((text[cursor:start], replacement))
