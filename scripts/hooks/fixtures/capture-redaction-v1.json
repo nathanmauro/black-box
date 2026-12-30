@@ -76,6 +76,10 @@
       ["{\"auths\":{\"r\":{\"auth\":\"x\",\"password\":\"", "%s", "\\\"b\\n", "%s", "\"}}}"],
       ["Authorization: Basic ", "%s", "==\\nX-Api-Key: ", "%s"],
       ["tool --api-key ", "argument", "7zY4", " --token=", "%s"],
+      ["tool --api-key ", "%s", " --profile logs"],
+      ["tool --api-key ", "'", "part ", "%s", "'", " --format table"],
+      ["tool --client-secret\t", "\"", "%s", "\""],
+      ["{\"cmd\":\"tool --api-key", "\\t", "\\\"", "%s", "\\\"\"}"],
       ["API_KEY=", "%s", "\\nDB_PASSWORD=", "%s"],
       ["Authorization: Basic ", "\n", "%s", "=="],
       ["authorization: basic ", "\r\n  ", "%s"],
@@ -185,8 +189,7 @@
     },
     {
       "input": ["--password Basic ", "Credential=", "Mark", "9Ad5"],
-      "expected": "--password [REDACTED] Credential=[REDACTED]",
-      "outboxExpected": "--password Basic Credential=[REDACTED]"
+      "expected": "--password [REDACTED] Credential=[REDACTED]"
     },
     {
       "input": ["Authorization: Basic\n", "' x-api-key\": \"", "Mark", "9Ad6\""],

@@ -46,7 +46,18 @@ ASSIGNMENT = re.compile(
     r"""(?:(?<![A-Za-z0-9_-])|(?<=\\[nrt])|(?<=\\u003[dDeE]))(\\{1,15}"|["']?)"""
     r"""([A-Za-z0-9_-]+)\1(\s*(?:(=>|=\\{1,15}u003[eE])|=|:|\\{0,15}"\s*:|\\{1,15}u003[dD])\s*)"""
 )
-FLAG = re.compile(r"(?<![A-Za-z0-9_-])(--[A-Za-z0-9_.-]{1,128})[ \t]+(?![ \t=:])")
+FLAG = re.compile(
+    r"(?:(?<![A-Za-z0-9_-])|(?<=\\[nrt]))(--[A-Za-z0-9_.-]{1,128})(?:[ \t]|\\+t)+(?![ \t=:])"
+)
+SECRET_FLAG = re.compile(
+    r"--(?:[a-z0-9]+[._-])*(?<!page[._-])(?<!next[._-])(?<!continuation[._-])"
+    r"(?<!starting[._-])(?<!sync[._-])"
+    r"(?:api[_-]?key|private[_-]?key|token|secret|passwd|password|passphrase|authorization)",
+    re.I,
+)
+FLAG_DESCRIPTION = re.compile(
+    r"(?:--|[<>|&;)#]|(?:flag|option|for|to|or|and|with|is|support|string|value)(?=\s|[.,;)]|$))"
+)
 BASIC_LINE = re.compile(r"""(?:\r\n?|\n)[ \t]*[A-Za-z0-9+/]+={0,2}(?=$|[\r\n\\"',}\]])""")
 AUTH_SCHEME = re.compile(r"(basic|bearer)[ \t]+", re.I)
 FOLDED_SCHEME = re.compile(
@@ -276,8 +287,6 @@ def redact_text(value):
                 ):
                     continue
             replacement = REDACTED
-        elif match.re is FLAG and not inside:
-            continue
         else:
             start = match.end()
             linked = inside or (
@@ -285,6 +294,10 @@ def redact_text(value):
             )
             if match.re is FLAG:
                 name = match.group(1)
+                if not inside and (
+                    not SECRET_FLAG.fullmatch(name) or FLAG_DESCRIPTION.match(text, start)
+                ):
+                    continue
             else:
                 previous = start
                 name = match.group(2)
