@@ -54,7 +54,7 @@ LIST_FLAG = re.compile(
     r"""(?:\s|\\+[nrt])*,(?:\s|\\+[nrt])*(?=\1(?!-))"""
 )
 SECRET_FLAG = re.compile(
-    r"--(?:[a-z0-9]+[._-])*(?<!page[._-])(?<!next[._-])(?<!continuation[._-])"
+    r"--(?!no-)(?:[a-z0-9]+[._-])*(?<!page[._-])(?<!next[._-])(?<!continuation[._-])"
     r"(?<!starting[._-])(?<!sync[._-])"
     r"(?:api[_-]?key|private[_-]?key|token|secret|passwd|password|passphrase|authorization)",
     re.I,
@@ -221,6 +221,47 @@ def displayed_boundary(text, sep, header, display):
     return value < len(text) and not text.startswith(("=", ",", "]", "}", "\\n", "\\r"), value)
 
 
+# Match a surrounding shell or display delimiter at its own JSON depth.
+COMMAND_MARK = re.compile(r"""\\+"?|["'`()\r\n]""")
+
+
+class CommandDelimiters:
+    def __init__(self):
+        self.scanned = 0
+        self.closers = []
+
+    def argument_end(self, text, flag, start, end):
+        at = end
+        if at > start and text[at - 1] in ".;:":
+            at -= 1
+        if at <= start or text[at - 1] not in "\"'`)":
+            return end
+
+        # Flags arrive in source order. Read each prefix only once.
+        for match in COMMAND_MARK.finditer(text, self.scanned, flag):
+            mark = match.group()
+            if mark in "\r\n":
+                self.closers.clear()
+            elif self.closers and mark == self.closers[-1]:
+                self.closers.pop()
+            elif mark != ")" and not mark.endswith("\\") and len(mark) <= 16:
+                self.closers.append(")" if mark == "(" else mark)
+        self.scanned = flag
+
+        # Only trim matching delimiters at the end of the entire masked word.
+        first = at
+        while first > start and text[first - 1] in "\\\"'`)":
+            first -= 1
+        pos = first
+        for closer in reversed(self.closers):
+            if not text.startswith(closer, pos):
+                break
+            pos += len(closer)
+            if pos == at:
+                return first
+        return end
+
+
 def bare_value_end(text, end, header, display):
     # Every marker is an atomic span, including ones introduced by provider
     # redaction inside this value. Its bracket must not expose an attached suffix.
@@ -377,6 +418,7 @@ def redact_text(value):
     tokens = BEARER.finditer(text)
     flags = FLAG.finditer(text)
     arguments = LIST_FLAG.finditer(text)
+    delimiters = CommandDelimiters()
     # At the same offset, mask the whole bearer value before extending any nested assignment.
     for match in heapq.merge(tokens, pairs, flags, arguments, key=lambda m: m.start(1)):
         inside = match.start(1) < cursor
@@ -451,6 +493,8 @@ def redact_text(value):
                     continue
                 else:
                     bare_end = end = bare_value_end(text, start, linked or auth, display)
+                    if match.re is FLAG and not inside:
+                        end = delimiters.argument_end(text, match.start(), start, end)
                     replacement = REDACTED
             if arrow:
                 # A wrapped credential or quoted value can span several display lines.

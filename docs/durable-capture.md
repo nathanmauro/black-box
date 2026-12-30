@@ -212,7 +212,8 @@ the local queue before delivery. The hook masks recognized credential arguments,
 wrapped Basic and Bearer values, and credential fields in nested JSON tool output. For environment
 and property list displays such as `launchctl print` and `plutil -p`, it masks a recognized field's
 value through the end of its displayed line, keeping the `=>` separator for the [server's redaction
-policy](operations.md#configuration). Queue privacy relies
+policy](operations.md#configuration). After a value without quotes, the first word behind a
+written line break (`\n`) can be masked too. Queue privacy relies
 on normal local filesystem ownership; it is not encryption or protection against another process
 already running as the same user. Host clients' own input files, operating-system swap, and
 external logging are outside this hook's storage boundary.

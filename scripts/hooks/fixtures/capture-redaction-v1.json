@@ -11,6 +11,27 @@
       "Basic %s",
       "Bearer %s"
     ],
+    "commands": [
+      ["sh -c 'tool --password ", "%s", "' && ls"],
+      ["sh -c \"tool --password ", "%s", "\"; ls"],
+      ["use `--token ", "%s", "` here"],
+      ["(--token ", "%s", ") next"],
+      ["[--token ", "%s", "] next"],
+      ["{--token ", "%s", "} next"],
+      ["{\"cmd\":\"tool --token ", "%s", "\",\"n\":1}"],
+      ["{\\\"cmd\\\": \\\"tool --token ", "%s", "\\\", \\\"n\\\": 1}"],
+      ["[\"--token\",\"", "%s", "\"]"],
+      ["[\"--api-key\", \"", "%s", "\", \"--port\", \"80\"]"],
+      ["tool --token ", "%s"],
+      ["sh -c 'tool --token ", "%s", "'"],
+      ["sh -c \"tool --token ", "%s", "\""],
+      ["(`--password ", "%s", "`) next"],
+      ["usage: `--api-key ", "%s", "`."],
+      ["use `--password ", "%s", "`,"],
+      ["[tool --token ", "%s", "]"],
+      ["tool --token ", "%s", " --password ", "%s"],
+      ["(tool --password ", "%s", "); ls"]
+    ],
     "records": [
       ["API_KEY=", "%s", "\\n", "%s", "\nPROFILE=", "%p"],
       ["export PROFILE='", "%p", "' DB_PASSWORD=", "%s"],

@@ -759,6 +759,31 @@ class OutboxTest(unittest.TestCase):
                 text = json.dumps({"log": text})
                 expected = json.dumps({"log": expected})
 
+    def test_masks_only_credential_arguments_in_mixed_option_lists(self):
+        value = "sample" + "6qP"
+        for switch in ("--no-password", "--no-api-key", "--password-stdin", "--token-file"):
+            args = ["tool", switch, "run", "--api-key", value]
+            for text in (" ".join(args), json.dumps(args)):
+                with self.subTest(text=text):
+                    self.assertEqual(
+                        outbox.redact_text(text), text.replace(value, "[REDACTED]")
+                    )
+            payload = {**event(), "toolInput": args}
+            queued = json.loads(outbox.sanitize_event(payload))
+            self.assertEqual(queued["toolInput"], [*args[:-1], "[REDACTED]"])
+
+    def test_masks_command_arguments_in_nested_text(self):
+        fixtures = json.loads((HERE / "fixtures" / "capture-redaction-v1.json").read_text())
+        marker = "sample" + "5qR"
+        for parts in fixtures["alwaysMasked"]["commands"]:
+            text = "".join(parts).replace("%s", marker)
+            for depth in range(4):
+                with self.subTest(text=text):
+                    expected = text.replace(marker, "[REDACTED]")
+                    self.assertEqual(outbox.redact_text(text), expected)
+                    self.assertEqual(outbox.redact_text(expected), expected)
+                text = json.dumps({"message": text})
+
     def test_masks_credential_fields_in_nested_tool_records(self):
         fixtures = json.loads((HERE / "fixtures" / "capture-redaction-v1.json").read_text())
         for parts in fixtures["alwaysMasked"]["records"]:

@@ -97,6 +97,57 @@ class RedactionServiceTest {
     }
 
     @Test
+    void masksOnlyCredentialArgumentsInMixedOptionLists() throws Exception {
+        var service = redactionService();
+        var mapper = new ObjectMapper();
+        String value = "sample" + "6qP";
+        for (String option : List.of("--no-password", "--no-api-key", "--password-stdin", "--token-file")) {
+            var args = List.of("tool", option, "run", "--api-key", value);
+            for (String text : List.of(String.join(" ", args), mapper.writeValueAsString(args))) {
+                assertThat(service.redact(text)).as(text).isEqualTo(text.replace(value, "[REDACTED]"));
+            }
+            assertThat(service.redactDeep(args))
+                    .isEqualTo(List.of("tool", option, "run", "--api-key", "[REDACTED]"));
+        }
+    }
+
+    @Test
+    void masksCommandArgumentsInNestedText() throws Exception {
+        var fixture = java.nio.file.Path.of("scripts/hooks/fixtures/capture-redaction-v1.json");
+        var mapper = new ObjectMapper();
+        var commands = mapper.readTree(fixture.toFile()).required("alwaysMasked").required("commands");
+        var service = redactionService();
+        String marker = "sample" + "5qR";
+        var checks = new SoftAssertions();
+        for (var parts : commands) {
+            String text = String.join("", mapper.treeToValue(parts, String[].class)).replace("%s", marker);
+            for (int depth = 0; depth <= 3; depth++) {
+                String expected = text.replace(marker, "[REDACTED]");
+                checks.assertThat(service.redact(text)).as(text).isEqualTo(expected);
+                checks.assertThat(service.redact(expected)).as(text).isEqualTo(expected);
+                text = mapper.writeValueAsString(Map.of("message", text));
+            }
+        }
+        checks.assertAll();
+    }
+
+    @Test
+    void masksCompleteQuotedArgumentsInNestedLists() throws Exception {
+        var mapper = new ObjectMapper();
+        var service = redactionService();
+        for (String suffix : List.of(" \"two words\"", "\\", "\", \"more")) {
+            String value = "sample" + "5qR" + suffix;
+            String text = mapper.writeValueAsString(List.of("tool", "--password", value, "--port", "80"));
+            String masked = mapper.writeValueAsString(List.of("tool", "--password", "[REDACTED]", "--port", "80"));
+            for (int depth = 0; depth <= 3; depth++) {
+                assertThat(service.redact(text)).as(text).isEqualTo(masked);
+                text = mapper.writeValueAsString(Map.of("log", text));
+                masked = mapper.writeValueAsString(Map.of("log", masked));
+            }
+        }
+    }
+
+    @Test
     void masksCredentialFieldsInNestedToolRecords() throws Exception {
         var fixture = java.nio.file.Path.of("scripts/hooks/fixtures/capture-redaction-v1.json");
         var mapper = new ObjectMapper();

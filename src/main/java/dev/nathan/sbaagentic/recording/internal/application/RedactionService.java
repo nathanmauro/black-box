@@ -14,7 +14,9 @@ import dev.nathan.sbaagentic.recording.IngestionProperties;
 import dev.nathan.sbaagentic.recording.IngestionRedactor;
 import dev.nathan.sbaagentic.recording.RedactionStatistics;
 import java.io.IOException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -150,7 +152,7 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
     // How much deeper than its flag a help description is indented, at least.
     private static final int MIN_DESCRIPTION_INDENT = 2;
     // Matched only against a flag of at most MAX_FLAG_CHARS, so its segment loop may backtrack.
-    private static final Pattern SECRET_FLAG_NAME = Pattern.compile("(?i)--(?:[a-z0-9]+[._-])*"
+    private static final Pattern SECRET_FLAG_NAME = Pattern.compile("(?i)--(?!no-)(?:[a-z0-9]+[._-])*"
             + "(?<!page[._-]|next[._-]|continuation[._-]|starting[._-]|sync[._-])"
             + "(?:api[_-]?key|private[_-]?key|token|secret|passwd|password|passphrase|authorization)");
     // The words a credential flag can end with: only a flag that ends with one is matched against the
@@ -843,13 +845,11 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
                     redacted.add(safe);
                 }
             }
-            if (storedJson) {
+            if (structured) {
                 redactAcrossElements(redacted);
-
-                return shared.result();
             }
 
-            return redacted;
+            return storedJson ? shared.result() : redacted;
         }
 
         return value;
@@ -1316,13 +1316,14 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
         int bareThrough = 0;
         Matcher gap = BETWEEN.matcher(text);
         FlagFinder flags = new FlagFinder(text);
+        CommandDelimiters delimiters = new CommandDelimiters();
         boolean flag = flags.find(0);
         // Merge flags and assignments in source order, including names inside another mask.
         while (true) {
             boolean assignment = findAssignment(matcher, text, searchFrom);
             while (flag && (!assignment || flags.start() < matcher.start())) {
                 if (isSecretFlag(text.substring(flags.start(), flags.end()))) {
-                    Span value = flagValue(text, flags.start(), flags.end(), lines);
+                    Span value = flagValue(text, flags.start(), flags.end(), lines, delimiters);
                     if (value != null) {
                         copiedThrough = mask(text, redacted, copiedThrough, flags.start() < copiedThrough, value);
                     }
@@ -2369,8 +2370,58 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
         }
     }
 
+    // Match a surrounding shell or display delimiter at its own JSON depth.
+    private static final class CommandDelimiters {
+        private static final Pattern MARK = Pattern.compile("\\\\++\"?|[\"'`()\\r\\n]");
+        private final Deque<String> closers = new ArrayDeque<>();
+        private int scanned;
+
+        int argumentEnd(String text, int flag, int start, int end) {
+            int at = end;
+            if (at > start && ".;:".indexOf(text.charAt(at - 1)) >= 0) {
+                at--;
+            }
+            if (at <= start || "\"'`)".indexOf(text.charAt(at - 1)) < 0) {
+                return end;
+            }
+
+            // Flags arrive in source order. Read each prefix only once.
+            Matcher marks = MARK.matcher(text).region(scanned, flag);
+            while (marks.find()) {
+                String mark = marks.group();
+                if (mark.equals("\r") || mark.equals("\n")) {
+                    closers.clear();
+                } else if (mark.equals(closers.peekFirst())) {
+                    closers.removeFirst();
+                } else if (!mark.equals(")") && !mark.endsWith("\\") && mark.length() <= MAX_ESCAPE_RUN + 1) {
+                    closers.addFirst(mark.equals("(") ? ")" : mark);
+                }
+            }
+            scanned = flag;
+
+            // Only trim matching delimiters at the end of the entire masked word.
+            int first = at;
+            while (first > start && "\\\"'`)".indexOf(text.charAt(first - 1)) >= 0) {
+                first--;
+            }
+            int pos = first;
+            for (String closer : closers) {
+                if (!text.startsWith(closer, pos)) {
+                    break;
+                }
+                pos += closer.length();
+                if (pos == at) {
+                    return first;
+                }
+            }
+
+            return end;
+        }
+    }
+
     // The argument of the flag in [flagStart, flagEnd), or null when none follows.
-    private static Span flagValue(String text, int flagStart, int flagEnd, Lines lines) {
+    private static Span flagValue(
+            String text, int flagStart, int flagEnd, Lines lines, CommandDelimiters delimiters) {
         if (flagEnd >= text.length()) {
 
             return null;
@@ -2405,7 +2456,13 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             return null;
         }
 
-        return shellWord(text, at);
+        Span word = shellWord(text, at);
+        if (word == null || quotedValue(text, at)) {
+            return word;
+        }
+        int end = delimiters.argumentEnd(text, flagStart, at, word.end());
+
+        return end == word.end() ? word : new Span(at, end, word.replacement());
     }
 
     // Whether a flag that opens a bracket is a usage synopsis entry: a metavar, then the bracket closes
@@ -2845,7 +2902,7 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             }
             int end = delimiter.length() == 1
                     ? quotedEnd(text, contentStart, delimiter.charAt(0))
-                    : escapedQuoteEnd(text, contentStart, delimiter.length() - 1);
+                    : listElementEnd(text, contentStart, delimiter.length() - 1);
 
             return end < 0
                     ? new Span(at, text.length(), delimiter + REDACTED)
@@ -2853,6 +2910,23 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
         }
 
         return null;
+    }
+
+    // The end of a list element at its own JSON depth. Backslashes that end the value stand in whole
+    // escaped pairs before the closing quote.
+    private static int listElementEnd(String text, int from, int slashes) {
+        for (int quote = text.indexOf('"', from); quote >= 0; quote = text.indexOf('"', quote + 1)) {
+            int run = 0;
+            while (quote - run - 1 >= from && text.charAt(quote - run - 1) == '\\') {
+                run++;
+            }
+            if (run % (2 * (slashes + 1)) == slashes) {
+
+                return quote + 1;
+            }
+        }
+
+        return -1;
     }
 
     // The end of a quoted value whose content starts here, with backslash escapes, else -1.

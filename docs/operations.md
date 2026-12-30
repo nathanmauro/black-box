@@ -354,7 +354,8 @@ Two weaker signals count only in configuration forms, because ordinary code uses
 Assignments accept `=`, `:` or `=>`, bare, matching single/double quoted, JSON-escaped quoted or
 unicode-escaped quoted (`\u0022`) keys, and values of any length. Quoted values can contain
 whitespace and backslash-escaped quotes; bare values end at whitespace, a JSON comma/closing
-bracket/brace, a JSON-escaped line break or tab at any encoding level (`\n`, `\t`, `\\n`), or a
+bracket/brace, a JSON-escaped line break or tab (`\n`, `\t`, `\\n`) that another recognized field
+or display line follows, or a
 quote, raw or backslash-escaped, that closes the string holding the value: one followed by
 whitespace, `,`, `}`, `]`, `)`, `;`, `:`, an escaped line break or tab, or the end of the text, or
 one directly after a `[REDACTED]` marker. So `{"cmd": "export DB_PASSWORD=…"}` keeps its closing
@@ -401,8 +402,9 @@ The same names also match displayed service configuration:
   matched like ordinary quotes, and a value ends at the matching escaped quote. A displayed line's
   encoding level is read from the escaped line break, tab or quote that starts it, so a quote or a
   literal backslash inside a value belongs to it, and the value ends at its own line's escaped line
-  break or at the quote that closes its string. Because an escaped line break ends a bare value,
-  each entry of an escaped `env` or `launchctl print` listing is matched on its own.
+  break or at the quote that closes its string. Each entry of an escaped `env` or
+  `launchctl print` listing is matched on its own. After any other escaped line break a bare value
+  can go on, so the first word of the next line can be masked with it.
 - Property-list XML: a `<key>` (closed by `</key>` or the slash-escaped `<\/key>`) whose name the
   structured policy above treats as secret keeps its tags but has the next `<string>`, `<data>`,
   `<integer>` or `<real>` value replaced, when only non-markup text of up to 1,024 characters and
