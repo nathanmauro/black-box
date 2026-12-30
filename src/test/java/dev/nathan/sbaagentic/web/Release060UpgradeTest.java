@@ -57,14 +57,28 @@ class Release060UpgradeTest {
     @Autowired
     MockMvc mvc;
 
+    private static Map<String, Object> upgradedEvent(Map<String, Object> event) {
+        // Both fixture sessions used this folder. Only these two entries saved a repo.
+        boolean recorded = List.of("Decision", "Handoff").contains(event.get("event_type"));
+        Map<String, Object> expected = new LinkedHashMap<>(event);
+        expected.put("recorded_project", recorded ? "/example/demo" : null);
+        expected.put("project_key", "/example/demo");
+
+        return expected;
+    }
+
     @Test
     void readsEveryReleaseRecordAndAccountsForTheOldLoopsOnTheFirstNewWrite() throws Exception {
         assertThat(jdbc.queryForObject("PRAGMA integrity_check", String.class)).isEqualTo("ok");
         assertThat(jdbc.queryForList("PRAGMA foreign_key_check")).isEmpty();
-        before.rows()
-                .forEach((table, rows) -> assertThat(jdbc.queryForList("SELECT * FROM " + table + " ORDER BY rowid"))
-                        .as(table)
-                        .isEqualTo(rows));
+        before.rows().forEach((table, rows) -> {
+            var expected = table.equals("agent_events")
+                    ? rows.stream().map(Release060UpgradeTest::upgradedEvent).toList()
+                    : rows;
+            assertThat(jdbc.queryForList("SELECT * FROM " + table + " ORDER BY rowid"))
+                    .as(table)
+                    .isEqualTo(expected);
+        });
 
         var events = before.rows().get("agent_events");
         assertThat(events).hasSize(5);

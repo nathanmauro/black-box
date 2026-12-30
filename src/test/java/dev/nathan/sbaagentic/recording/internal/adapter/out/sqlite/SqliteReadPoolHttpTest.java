@@ -331,10 +331,17 @@ class SqliteReadPoolHttpTest {
                 .isEqualTo(HttpStatus.OK);
         assertThat(fts.ready()).isTrue();
 
+        // Facets read events without joining sessions. Preserve their FTS rowid lookup
+        // while making the matching event rows slow to read.
         String table = endpoint.endsWith("/storage") ? "search_index_state" : "agent_sessions";
+        String columns = "s.*";
+        if (endpoint.contains("/facets")) {
+            table = "agent_events";
+            columns = "s.rowid AS rowid, s.*";
+        }
         jdbc.execute("ALTER TABLE " + table + " RENAME TO slow_fixture");
         try {
-            jdbc.execute("CREATE VIEW " + table + " AS SELECT s.* FROM slow_fixture s WHERE " + """
+            jdbc.execute("CREATE VIEW " + table + " AS SELECT " + columns + " FROM slow_fixture s WHERE " + """
                 (WITH RECURSIVE counts(n) AS (
                     VALUES(0) UNION ALL SELECT n + 1 FROM counts WHERE n < 50000000
                 ) SELECT max(n) FROM counts) IS NOT NULL

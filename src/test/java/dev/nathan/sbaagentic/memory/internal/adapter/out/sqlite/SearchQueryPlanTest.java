@@ -21,7 +21,7 @@ import org.springframework.jdbc.core.RowMapper;
 
 /**
  * Pins the SQLite plans behind search on a large ledger. Free text must walk the chronology index
- * and probe the FTS match set, and an exact project must resolve its sessions first. The
+ * and probe the FTS match set, and an exact project must seek its own events in order. The
  * alternatives sort every FTS match or walk every newer event, which took 13.7 s and 35 s cold on
  * a 20 GB copy of the live recorder.
  */
@@ -107,7 +107,7 @@ class SearchQueryPlanTest {
     }
 
     @Test
-    void exactProjectResolvesSessionsBeforeEvents() {
+    void exactProjectSeeksRecordedEventsInChronologicalOrder() {
         String project = "/tmp/plan-project-" + UUID.randomUUID().toString().substring(0, 8);
         seed(project, "project scoped event");
         CapturingJdbcTemplate jdbc = new CapturingJdbcTemplate(dataSource);
@@ -116,8 +116,9 @@ class SearchQueryPlanTest {
 
         assertThat(hits).hasSize(1);
         String plan = jdbc.lastPlan();
-        assertThat(plan).contains("SCAN s").contains("(session_id=?)");
-        assertThat(plan).doesNotContain("SCAN e USING INDEX idx_agent_events_chronology_v1");
+        assertThat(plan)
+                .contains("SEARCH e USING INDEX idx_agent_events_project_chronology_v1 (project_key=?)")
+                .doesNotContain("SCAN e", "SCAN s", "TEMP B-TREE");
     }
 
     /**

@@ -55,7 +55,8 @@ class SqlInstantTest {
             }
             connection.setAutoCommit(false);
             jdbc.batchUpdate(
-                    "INSERT INTO agent_events(id,session_id,source,client_session_id,observed_at,human_text,event_type) "
+                    "INSERT INTO"
+                            + " agent_events(id,session_id,source,client_session_id,observed_at,human_text,event_type) "
                             + "VALUES(?,'fixture','codex','fixture',?,?,?)",
                     rows);
             connection.commit();
@@ -63,7 +64,8 @@ class SqlInstantTest {
             // Existing durable stream migration is outside the measured chronological index build.
             StreamPositionStore.initialize(jdbc, new TransactionTemplate(new DataSourceTransactionManager(source)));
             jdbc.execute(
-                    "CREATE INDEX idx_agent_events_human ON agent_events(observed_at DESC,id DESC) WHERE human_text IS NOT NULL");
+                    "CREATE INDEX idx_agent_events_human ON agent_events(observed_at DESC,id DESC) WHERE human_text IS"
+                            + " NOT NULL");
             List<String> original = jdbc.queryForList("SELECT observed_at FROM agent_events ORDER BY id", String.class);
             long bytesBefore = jdbc.queryForObject("PRAGMA page_count", Long.class)
                     * jdbc.queryForObject("PRAGMA page_size", Long.class);
@@ -79,10 +81,15 @@ class SqlInstantTest {
             long restartMillis = (System.nanoTime() - restartStart) / 1_000_000;
             assertThat(jdbc.queryForList("SELECT observed_at FROM agent_events ORDER BY id", String.class))
                     .isEqualTo(original);
-            assertThat(jdbc.queryForObject(
-                            "SELECT count(*) FROM sqlite_master WHERE type='index' AND name LIKE 'idx_agent_events_%chronology_v1'",
-                            Integer.class))
-                    .isEqualTo(3);
+            assertThat(jdbc.queryForList(
+                            "SELECT name FROM sqlite_master WHERE type='index' AND name LIKE"
+                                    + " 'idx_agent_events_%chronology_v1'",
+                            String.class))
+                    .containsExactlyInAnyOrder(
+                            "idx_agent_events_chronology_v1",
+                            "idx_agent_events_session_chronology_v1",
+                            "idx_agent_events_human_chronology_v1",
+                            "idx_agent_events_project_chronology_v1");
             SqlInstant key = SqlInstant.column("e.observed_at", false);
             String cursor = SqlInstant.key(base.plusSeconds(250));
             String firstSql = "SELECT id FROM agent_events e ORDER BY " + key.descending("e.id") + " LIMIT 100";
@@ -110,7 +117,11 @@ class SqlInstantTest {
             System.out.printf(
                     "Chronology fixture: 1%% intent among hook rows, recall=%dus, plan=%s%n",
                     (System.nanoTime() - recallStart) / 1_000, recallPlan);
-            for (String filter : List.of("", " AND e.session_id = 'fixture'", " AND e.human_text IS NOT NULL")) {
+            for (String filter : List.of(
+                    "",
+                    " AND e.session_id = 'fixture'",
+                    " AND e.human_text IS NOT NULL",
+                    " AND e.project_key = '__no_project__'")) {
                 String sql = "SELECT id FROM agent_events e WHERE " + key.expression() + " <= ? AND "
                         + key.cursorTuple("e.id") + " < (?,?)" + filter + " ORDER BY " + key.descending("e.id")
                         + " LIMIT 100";
@@ -125,7 +136,8 @@ class SqlInstantTest {
                 long queryMicros = (System.nanoTime() - queryStart) / 1_000;
                 assertThat(result).hasSize(100).doesNotHaveDuplicates().allMatch(id -> id.compareTo("event-01000") < 0);
                 System.out.printf(
-                        "Chronology fixture 50000 rows: build=%dms, index bytes=%d, filter=%s, deep cursor=%dus, plan=%s%n",
+                        "Chronology fixture 50000 rows: build=%dms, migration bytes=%d, filter=%s, deep cursor=%dus,"
+                                + " plan=%s%n",
                         buildMillis, bytesAdded, filter, queryMicros, plan);
             }
         }
