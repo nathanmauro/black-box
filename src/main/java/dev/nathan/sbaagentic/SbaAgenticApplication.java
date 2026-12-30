@@ -1,6 +1,7 @@
 package dev.nathan.sbaagentic;
 
 import dev.nathan.sbaagentic.platform.CliCommands;
+import dev.nathan.sbaagentic.recording.SqliteServerStartup;
 import dev.nathan.sbaagentic.recording.ToolOutputMaintenance;
 import java.time.Clock;
 import java.util.HashMap;
@@ -55,6 +56,8 @@ public class SbaAgenticApplication {
             application.setWebApplicationType(WebApplicationType.NONE);
             defaults.put("spring.main.banner-mode", "off");
             defaults.put("logging.level.root", "ERROR");
+        } else {
+            application.addListeners(new SqliteServerStartup());
         }
         application.setDefaultProperties(defaults);
         var context = application.run(args);

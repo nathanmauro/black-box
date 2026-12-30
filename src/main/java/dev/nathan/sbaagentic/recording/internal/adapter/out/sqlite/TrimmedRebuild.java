@@ -10,7 +10,6 @@ import dev.nathan.sbaagentic.recording.internal.domain.ToolOutputTrimmer;
 import dev.nathan.sbaagentic.recording.internal.domain.TranscriptEvidence;
 import java.io.IOException;
 import java.io.PrintStream;
-import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -237,37 +236,10 @@ public final class TrimmedRebuild {
             paths.add(Path.of("sba-agentic.db"));
         } else if (!url.startsWith("jdbc:postgresql:")
                 && !url.equals("jdbc:sqlite:") && !url.equals("jdbc:sqlite::memory:")) {
-            paths.add(configuredFile(url));
+            paths.add(SqliteFiles.configuredFile(url));
         }
 
         return paths;
-    }
-
-    private static Path configuredFile(String url) {
-        try {
-            if (!url.startsWith("jdbc:sqlite:")) {
-                throw new IllegalArgumentException();
-            }
-            String file = url.substring("jdbc:sqlite:".length()).split("[?]", 2)[0];
-            if (file.startsWith("file:")) {
-                URI uri = URI.create(file.replace(" ", "%20"));
-                String authority = uri.getRawAuthority();
-                if (uri.getFragment() != null
-                        || (authority != null && !"localhost".equalsIgnoreCase(authority))) {
-                    throw new IllegalArgumentException();
-                }
-                file = uri.isOpaque() ? uri.getSchemeSpecificPart() : uri.getPath();
-            }
-            if (file == null || file.isBlank()) {
-                throw new IllegalArgumentException();
-            }
-
-            return Path.of(file);
-        } catch (IllegalArgumentException invalid) {
-            // Do not print the address or its query parameters in maintenance logs.
-            throw new IllegalArgumentException(
-                    "Cannot parse the configured SQLite database address. Check the datasource URL.");
-        }
     }
 
     private void preflight() throws IOException {

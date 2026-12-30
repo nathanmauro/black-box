@@ -1,6 +1,7 @@
 package dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite;
 
 import java.io.IOException;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -13,10 +14,37 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
-/** Plain JDBC helpers for the offline maintenance commands, which run without Spring. */
+/** SQLite file addresses and offline JDBC operations that run without Spring. */
 final class SqliteFiles {
 
     private SqliteFiles() {}
+
+    static Path configuredFile(String url) {
+        try {
+            if (!url.startsWith("jdbc:sqlite:")) {
+                throw new IllegalArgumentException();
+            }
+            String file = url.substring("jdbc:sqlite:".length()).split("[?]", 2)[0];
+            if (file.startsWith("file:")) {
+                URI uri = URI.create(file.replace(" ", "%20"));
+                String authority = uri.getRawAuthority();
+                if (uri.getFragment() != null
+                        || (authority != null && !"localhost".equalsIgnoreCase(authority))) {
+                    throw new IllegalArgumentException();
+                }
+                file = uri.isOpaque() ? uri.getSchemeSpecificPart() : uri.getPath();
+            }
+            if (file == null || file.isBlank()) {
+                throw new IllegalArgumentException();
+            }
+
+            return Path.of(file);
+        } catch (IllegalArgumentException invalid) {
+            // Do not print the address or its query parameters in maintenance logs.
+            throw new IllegalArgumentException(
+                    "Cannot parse the configured SQLite database address. Check the datasource URL.");
+        }
+    }
 
     /** A snapshot opened with no locks at all: valid only for a file nothing writes to. */
     static Connection openImmutable(Path file) throws SQLException {

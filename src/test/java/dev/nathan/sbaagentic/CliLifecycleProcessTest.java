@@ -129,18 +129,7 @@ class CliLifecycleProcessTest {
         Fixture fixture = fixture();
         Process process = start(fixture, List.of("--logging.level.root=INFO"));
         try (HttpClient client = HttpClient.newHttpClient()) {
-            var portPattern = Pattern.compile("Tomcat started on port (\\d+)");
-            int port = 0;
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
-            while (System.nanoTime() < deadline && process.isAlive()) {
-                var match = portPattern.matcher(Files.readString(fixture.output()));
-                if (match.find()) {
-                    port = Integer.parseInt(match.group(1));
-                    break;
-                }
-                Thread.sleep(50);
-            }
-            assertThat(port).as(Files.readString(fixture.output())).isPositive();
+            int port = awaitServer(process, fixture);
             var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/status"))
                     .timeout(Duration.ofSeconds(5))
                     .GET()
@@ -157,6 +146,94 @@ class CliLifecycleProcessTest {
         } finally {
             stop(process);
         }
+    }
+
+    @Test
+    void aSecondServerCannotInitializeTheSameDatabaseThroughAnotherName() throws Exception {
+        Fixture first = fixture();
+        Fixture second = fixture();
+        Process owner = start(first, List.of());
+        try {
+            awaitServer(owner, first);
+            Files.createLink(second.database(), first.database());
+            Path init = Files.writeString(second.directory().resolve("probe.sql"), "CREATE TABLE duplicate_start(id);");
+            Process contender = start(second, List.of("--spring.sql.init.data-locations=" + init.toUri()));
+            try {
+                assertThat(contender.waitFor(10, TimeUnit.SECONDS))
+                        .as("Second server should exit. Output: %s", Files.readString(second.output()))
+                        .isTrue();
+                assertThat(contender.exitValue()).isNotZero();
+                String message = Files.readString(second.output()).strip();
+                assertThat(message)
+                        .contains(
+                                second.database().getFileName().toString(), "PID " + owner.pid(), "SBA_DATASOURCE_URL")
+                        .doesNotContain("\n");
+                assertThat(scalar(first, "SELECT count(*) FROM sqlite_master WHERE name='duplicate_start'"))
+                        .isEqualTo("0");
+                assertThat(owner.isAlive()).isTrue();
+            } finally {
+                stop(contender);
+            }
+        } finally {
+            stop(owner);
+        }
+
+        Process restarted = start(first, List.of());
+        try {
+            awaitServer(restarted, first);
+        } finally {
+            restarted.destroy();
+            stopAfterGracePeriod(restarted);
+        }
+    }
+
+    @Test
+    void aSecondServerUsesTheServiceLogWhenTheConsoleIsOff() throws Exception {
+        Fixture first = fixture();
+        Fixture second = fixture();
+        Process owner = start(first, List.of());
+        try {
+            awaitServer(owner, first);
+            Path serviceLog = second.directory().resolve("service.log");
+            var denied = run(
+                    second,
+                    List.of(
+                            "--spring.datasource.hikari.jdbc-url=jdbc:sqlite:" + first.database(),
+                            "--logging.file.name=" + serviceLog,
+                            "--logging.threshold.console=OFF"));
+            assertThat(denied.exitCode()).isEqualTo(73);
+            assertThat(denied.output()).isBlank();
+            assertThat(Files.readString(serviceLog).strip())
+                    .contains("PID " + owner.pid())
+                    .doesNotContain("\n");
+            assertThat(second.database()).doesNotExist();
+        } finally {
+            owner.destroy();
+            stopAfterGracePeriod(owner);
+        }
+    }
+
+    private void stopAfterGracePeriod(Process process) throws Exception {
+        if (!process.waitFor(10, TimeUnit.SECONDS)) {
+            stop(process);
+        }
+    }
+
+    private int awaitServer(Process process, Fixture fixture) throws Exception {
+        var portPattern = Pattern.compile("Tomcat started on port (\\d+)");
+        int port = 0;
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+        while (System.nanoTime() < deadline && process.isAlive()) {
+            var match = portPattern.matcher(Files.readString(fixture.output()));
+            if (match.find()) {
+                port = Integer.parseInt(match.group(1));
+                break;
+            }
+            Thread.sleep(50);
+        }
+        assertThat(port).as(Files.readString(fixture.output())).isPositive();
+
+        return port;
     }
 
     private Result run(Fixture fixture, List<String> args) throws Exception {

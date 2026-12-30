@@ -74,7 +74,10 @@ class SqlitePoolConfiguration {
         if (name.isEmpty() || name.startsWith(":") || name.startsWith("file:")) {
             return;
         }
-        Path file = Path.of(name);
+        createPrivately(Path.of(name));
+    }
+
+    static void createPrivately(Path file) {
         if (Files.exists(file) || !Files.isDirectory(file.toAbsolutePath().getParent())) {
             return;
         }
