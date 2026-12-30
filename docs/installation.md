@@ -85,6 +85,20 @@ The release JAR does not include the repository's `scripts/` directory: no hooks
 or service templates. Clone the repository at the matching release tag if you want those to match
 the release.
 
+### SQLite cannot load its native library on Linux
+
+If startup ends with `UnsatisfiedLinkError` for `org.sqlite.core.NativeDB`, check whether the
+Java temporary directory is mounted with `noexec`. SQLite loads a native library there.
+Choose a private directory on a filesystem that permits this. For example, if your home
+directory permits it, run these commands from the directory with the JAR.
+
+```bash
+mkdir -m 700 "$HOME/black-box-tmp"
+java -Djava.io.tmpdir="$HOME/black-box-tmp" -jar black-box-0.6.0.jar --spring.profiles.active=offline
+```
+
+Create the directory once. Keep the Java option on subsequent starts.
+
 ### Windows (unverified)
 
 This is a manual, untested equivalent for PowerShell. Compare the printed hash with the line for the
