@@ -79,7 +79,13 @@
       ["Authorization: Bearer ", "\n", "client_secret: ", "%s"],
       ["Authorization: Basic ", "\n", "password: ", "%s"],
       ["Authorization: Bearer", "\n", "X-Api-Key: ", "%s"],
-      ["password: Bearer\t", "\n", "%s"]
+      ["password: Bearer\t", "\n", "%s"],
+      ["Authorization: Bearer ", "Bearer ", "%s", "9qA3aa91"],
+      ["Authorization: Basic ", "bearer", "\n  ", "%s"],
+      ["TOKEN=first", "\\tAuthorization:bEaReR", "\r\n", "%s"],
+      ["token=prefix:", "Bearer", " ", "%s"],
+      ["API_KEY=prefix:", "Bearer", " ", "Bearer\t", "%s"],
+      ["token=prefix:", "Bearer", "\n", "client_secret: ", "%s"]
     ]
   },
   "javaCases": [
@@ -416,8 +422,7 @@
     },
     {
       "input": ["Authorization: use ", "scheme=bearer for staging"],
-      "expected": "Authorization: [REDACTED] for staging",
-      "outboxExpected": "Authorization: [REDACTED] [REDACTED] staging"
+      "expected": "Authorization: [REDACTED] staging"
     },
     {
       "input": ["Authorization: unable ", "to validate"],

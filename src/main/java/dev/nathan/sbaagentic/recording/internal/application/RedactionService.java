@@ -76,6 +76,7 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             + "}+(?:\"|u00(?:22|27))|[\"']|)(" + NAME + ")\\1(\\s*+(?:=>|=\\\\{1," + MAX_ESCAPE_RUN
             + "}+u003e|\\\\{1," + MAX_ESCAPE_RUN + "}+u003d|[=:]|\\\\{0," + MAX_ESCAPE_RUN + "}+\"\\s*+:)\\s*+)");
     private static final Pattern BETWEEN = Pattern.compile("(?:[\\s,;&\"'}\\]]|\\\\[nrt\"'])*+\\\\?");
+    private static final Pattern BEARER_VALUE = Pattern.compile("\\s++([A-Za-z0-9._~+/=-]++)");
     private static final Pattern FOLDED_SCHEME = Pattern.compile(
             "(?i)(bearer|basic(?=[ \\t]|\\r?\\n[ \\t]))[ \\t]*[\\r\\n]\\s*+(?=[a-z0-9._~+/=-])");
     private static final Pattern HEADER_SCHEME =
@@ -1407,7 +1408,21 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             out.append(text, through, value.start()).append(value.replacement());
         }
 
-        return Math.max(through, value.end());
+        int end = value.end();
+        // Extend only the advancing edge. Each token in a chain is visited once.
+        while (end > through && text.regionMatches(true, end - 6, "bearer", 0, 6)) {
+            Matcher token = BEARER_VALUE.matcher(text).region(end, text.length());
+            if (!token.lookingAt()) {
+                break;
+            }
+            Matcher field = ASSIGNMENT.matcher(text).region(token.start(1), text.length());
+            if (field.lookingAt() && isSecretKey(field.group(2))) {
+                break;
+            }
+            end = token.end();
+        }
+
+        return Math.max(through, end);
     }
 
     // A name that only the weaker signals make a credential name: "credential" in any letter case, or

@@ -203,6 +203,19 @@ def scheme_value(text, header, known, outer):
         start, pair = comma.end(), None
 
 
+def bearer_end(text, end):
+    # A masked scheme still introduces a token. Keep a named field for its own mask.
+    while end >= 6 and text[end - 6 : end].lower() == "bearer":
+        token = BEARER.match(text, end - 6)
+        if not token:
+            break
+        field = ASSIGNMENT.match(text, token.start(1))
+        if field and header_secret(field.group(2)):
+            break
+        end = token.end()
+    return end
+
+
 def redact_text(value):
     # Drop the unscanned tail. Never truncate first and then persist that tail elsewhere.
     text = value[:MAX_SCAN_CHARS]
@@ -307,7 +320,8 @@ def redact_text(value):
         if end > start:
             if not inside:
                 pieces.extend((text[cursor:start], replacement))
-            cursor = max(cursor, end)
+            if end > cursor:
+                cursor = bearer_end(text, end)
     pieces.append(text[cursor:])
     return "".join(pieces) + (CLIPPED if clipped else "")
 
