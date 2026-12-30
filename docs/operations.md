@@ -71,6 +71,22 @@ running server from a **Control–Option–B** shortcut. It installs its own app
 [companion](companion.md)'s recall field is the embedded alternative. Both open the Recall page with
 `run=1`; the helper uses the legacy `scope` parameter, which the page still accepts.
 
+### SQLite server startup
+
+If another Black Box server has the file, startup waits up to two seconds for it to close.
+Then it exits with code 73 before opening SQLite. Use the running server or stop it first.
+If a cutover is running, let it finish. CLI commands and live backups still work.
+
+On macOS and Linux the server reserves the real path beside the database (`-server.lock`)
+and the device and inode in `/tmp`. This catches links to the same file and a replacement
+at the same path. The OS releases the locks on exit, even after a crash. Leave the labels
+alone. The next start reclaims them. Always stop the server before replacing a database.
+
+Both servers need the guard. Older builds, including 0.6.0 and `ac7aeb17`, and other
+SQLite clients ignore it. Keep the database on local storage. Separate hosts or containers
+may not share locks or the same `/tmp`. If a lock is unavailable, startup warns once and
+continues with any remaining protection. Check for another server yourself in that case.
+
 ### HTTP caching and compression
 
 The server enables HTTP compression for eligible responses when the client accepts it. The
@@ -239,6 +255,8 @@ Save the edited unit under `~/.config/systemd/user/`. Keep the quotes around the
 and database environment assignment so spaces are preserved. The default data file here is
 `~/.local/share/black-box/black-box.db`. Use that same path for backups and upgrades.
 Confirm that the user service can find Java 21 and check `/api/status` on its port.
+The template sets `RestartPreventExitStatus=73` to stop repeated starts on a busy SQLite
+file. After resolving the conflict, start the service again.
 
 To uninstall, follow the disable, removal and reload commands in the template. These leave
 the database, JAR and client settings in place. Remove configured hooks and MCP entries separately.
@@ -1371,8 +1389,10 @@ Swapping a rebuild in for the live database requires the owner's approval at the
    refuses to run without every one of those flags, a passing verification and a snapshot that
    had the dirty-row log. It tests hard-link support in the same directory before stopping
    the job. If the volume cannot create hard links, plan an offline migration that preserves
-   intervening writes. The command stops the job and waits for the database and its
-   sidecars to close. It checkpoints both databases, merges events added since the snapshot,
+   intervening writes. Cutover reserves the rebuild first. It stops the job, waits for the
+   database and its sidecars to close, then reserves the live file too. It releases both
+   [server locks](#sqlite-server-startup) before any restart, including after a failed swap.
+   It checkpoints both databases, merges events added since the snapshot,
    replays logged updates and deletes and copies all other ordinary tables, including tables
    added after the snapshot. It removes application triggers while copying and restores their
    definitions in creation order. It checks integrity and foreign keys, drains the rebuilt

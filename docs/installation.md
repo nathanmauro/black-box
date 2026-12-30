@@ -68,9 +68,13 @@ Leave the terminal open. Once the server starts, open <http://127.0.0.1:8766> an
 <http://127.0.0.1:8766/api/status>. The `storage` section gives event and session counts.
 Press Ctrl+C to stop the server. Start it from the same directory next time.
 
-If the port is in use, first check whether Black Box is already running. Run only one server
-per database. For a separate copy on macOS or Linux, use a different data directory and a free
-port, for example `SBA_PORT=8797 java -jar black-box-0.6.0.jar --spring.profiles.active=offline`.
+If the port is in use, check whether Black Box is already running. **Stop 0.6.0 before
+upgrading.** That release has no SQLite startup guard. With two current source builds on
+the same Mac or Linux host, a second server [checks the database file](operations.md#sqlite-server-startup)
+even on a different port. If it is busy, the message names the file and the process using it.
+
+To run a separate copy, use a different data directory and a free port, for example
+`SBA_PORT=8797 java -jar black-box-0.6.0.jar --spring.profiles.active=offline`.
 Use that same port in the browser, client setup and hooks.
 
 The `offline` profile makes no model or external calls. Sessions with

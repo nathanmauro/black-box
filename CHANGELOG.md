@@ -22,6 +22,10 @@ All notable changes to this project will be documented in this file.
 
 ### Changes
 
+- On macOS and Linux, a second server on the same local SQLite file now waits briefly,
+  then names the file and the process holding it and exits. Both servers need the
+  [startup guard](docs/operations.md#sqlite-server-startup). Stop older versions first.
+  Cutover holds both files until the swap finishes.
 - The server and its commands no longer read an `application.yml` or `application.properties` that
   happens to be in the working directory. If you keep settings in such a file, name it with
   `SPRING_CONFIG_ADDITIONAL_LOCATION=file:/path/to/application.yml`. A location you already set
