@@ -1238,19 +1238,30 @@ def supervise_hook(arguments):
     return 0
 
 
-def main(argv=None):
+def run_command(argv):
     os.umask(0o077)
     queue = None
     try:
         parser = Parser(description=__doc__)
         parser.add_argument("command", choices=("enqueue", "status", "drain"))
-        parser.add_argument("--url", default=os.environ.get("SBA_AGENTIC_URL", "http://127.0.0.1:8766"))
-        parser.add_argument("--directory", default=os.environ.get("SBA_CAPTURE_OUTBOX_DIR", str(Path.home() / ".blackbox" / "outbox")))
+        parser.add_argument(
+            "--url", default=os.environ.get("SBA_AGENTIC_URL", "http://127.0.0.1:8766")
+        )
+        parser.add_argument(
+            "--directory",
+            default=os.environ.get(
+                "SBA_CAPTURE_OUTBOX_DIR", str(Path.home() / ".blackbox" / "outbox")
+            ),
+        )
         parser.add_argument("--max-events", type=int, default=20)
         parser.add_argument("--max-seconds", type=float, default=3.0)
         parser.add_argument("--retry-paused", action="store_true")
         args = parser.parse_args(argv)
-        if not 1 <= args.max_events <= 1000 or not 0 < args.max_seconds <= 30 or not math.isfinite(args.max_seconds):
+        if (
+            not 1 <= args.max_events <= 1000
+            or not 0 < args.max_seconds <= 30
+            or not math.isfinite(args.max_seconds)
+        ):
             raise OutboxError("invalid_arguments")
         if args.retry_paused and args.command != "drain":
             raise OutboxError("invalid_arguments")
@@ -1297,6 +1308,19 @@ def main(argv=None):
             if outcome == "repaired":
                 print("Black Box outbox: corrupt_database_repaired.", file=sys.stderr)
             run()
+    finally:
+        # SQLite and the alarm share a deadline. Disarm before reporting an error
+        # so a late alarm cannot interrupt its own diagnostic.
+        try:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+        finally:
+            if queue is not None:
+                queue.close()
+
+
+def main(argv=None):
+    try:
+        run_command(argv)
     except OutboxError as error:
         # OutboxError values are fixed internal codes. Never include exception text from other
         # libraries: URLs, paths, SQL, requests, responses, and secrets can occur in those messages.
@@ -1306,10 +1330,6 @@ def main(argv=None):
         print("Black Box outbox: " + code + ".", file=sys.stderr)
     except (Exception, KeyboardInterrupt):
         print("Black Box outbox: operation_deferred.", file=sys.stderr)
-    finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        if queue is not None:
-            queue.close()
     return 0
 
 

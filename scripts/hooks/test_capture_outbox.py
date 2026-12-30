@@ -631,6 +631,22 @@ class OutboxTest(unittest.TestCase):
                 self.assertEqual(result.stderr, b"")
                 self.assertEqual(json.loads(self.rows()[-1]["event_bytes"])["observedAt"], observed)
 
+    def test_alarm_cannot_interrupt_the_deadline_diagnostic(self):
+        # The SQLite deadline can expire just before the process timer fires.
+        def write_diagnostic(*args, **kwargs):
+            if signal.getitimer(signal.ITIMER_REAL)[0] > 0:
+                signal.raise_signal(signal.SIGALRM)
+            print(*args, **kwargs)
+
+        with (
+            patch.object(outbox.Queue, "drain", side_effect=outbox.OutboxError("deadline")),
+            patch.object(outbox, "print", write_diagnostic, create=True),
+        ):
+            _, errors, _ = self.https_command("enqueue", "https://example.invalid")
+
+        self.assertEqual(errors, "Black Box outbox: deadline.\n")
+        self.assertEqual(len(self.rows()), 1)
+
     def test_nanosecond_outage_and_lost_ack_retry_keep_identity_bytes_and_time(self):
         observed = "2026-10-03T12:00:00.123456789Z"
         payload = event("nanosecond-replay")
@@ -640,7 +656,7 @@ class OutboxTest(unittest.TestCase):
             port = unavailable.getsockname()[1]
             origin = "http://127.0.0.1:" + str(port)
             result = self.cli("enqueue", payload, origin)
-            self.assertEqual(result.returncode, 0)
+            self.assertEqual(result.returncode, 0, result.stderr)
         before = self.rows()[0]
         server = self.server(port)
         server.mode = "drop"
