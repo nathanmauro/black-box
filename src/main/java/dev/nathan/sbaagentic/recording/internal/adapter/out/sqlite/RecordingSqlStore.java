@@ -7,9 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
 import dev.nathan.sbaagentic.query.EventQuery;
 import dev.nathan.sbaagentic.query.EventQuery.Field;
-import dev.nathan.sbaagentic.query.ProjectEventScan;
 import dev.nathan.sbaagentic.query.SqlInstant;
-import dev.nathan.sbaagentic.query.SqlLike;
 import dev.nathan.sbaagentic.recording.AgentEvent;
 import dev.nathan.sbaagentic.recording.AgentSession;
 import dev.nathan.sbaagentic.recording.BranchHandoffs;
@@ -20,6 +18,7 @@ import dev.nathan.sbaagentic.recording.EventFeedItem;
 import dev.nathan.sbaagentic.recording.EventFeedResponse;
 import dev.nathan.sbaagentic.recording.EventIngestRequest;
 import dev.nathan.sbaagentic.recording.EventProject;
+import dev.nathan.sbaagentic.recording.EventProjectFilter;
 import dev.nathan.sbaagentic.recording.EventTextExcerpt;
 import dev.nathan.sbaagentic.recording.EventTextIndex;
 import dev.nathan.sbaagentic.recording.EventTypes;
@@ -86,14 +85,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
           OR lower(coalesce(e.metadata_json, '')) LIKE '%"kind":"decision"%'
           OR lower(coalesce(e.metadata_json, '')) LIKE '%"kind":"handoff"%'
         )
-        """;
-
-    private static final String SESSION_CANONICAL_CWD_SQL = """
-        CASE
-          WHEN s.cwd IS NULL OR trim(s.cwd) = '' THEN '__no_project__'
-          WHEN rtrim(trim(s.cwd), '/') = '' THEN '/'
-          ELSE rtrim(trim(s.cwd), '/')
-        END
         """;
 
     private final JdbcTemplate jdbcTemplate;
@@ -947,20 +938,21 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
         Instant sinceInstant = parseSince(since);
 
         List<Object> args = new ArrayList<>();
-        StringBuilder sql = new StringBuilder()
-                .append("SELECT e.id, e.session_id, e.source, e.client_session_id, e.turn_id, e.event_type, ")
-                .append("e.role, e.text, e.tool_name, e.tool_input_json, e.tool_output_json, e.metadata_json, ")
-                .append("e.observed_at, e.human_text, s.cwd AS cwd, s.title AS session_title\n")
-                .append("  FROM agent_events e\n")
-                .append("  JOIN agent_sessions s ON s.id = e.session_id\n")
-                .append(" WHERE 1=1\n");
+        String from = """
+                SELECT e.id, e.session_id, e.source, e.client_session_id, e.turn_id, e.event_type,
+                       e.role, e.text, e.tool_name, e.tool_input_json, e.tool_output_json, e.metadata_json,
+                       e.observed_at, e.human_text, %s AS cwd, s.title AS session_title
+                  FROM agent_events e
+                  JOIN agent_sessions s ON s.id = e.session_id
+                """.formatted(EventProject.DIRECTORY);
+        StringBuilder sql = new StringBuilder(" WHERE 1=1\n");
         if (hardSessionId != null) {
             sql.append("   AND e.session_id = ?\n");
             args.add(hardSessionId);
         }
         QueryShape shape = hardSessionId == null ? QueryShape.FEED : QueryShape.SESSION_FEED;
-        boolean usedFts = appendQueryPredicates(
-                sql, args, facets, meaningfulOnly, humanOnly, projectScopes, null, shape, limit + 1);
+        boolean usedFts =
+                appendQueryPredicates(sql, args, facets, meaningfulOnly, humanOnly, projectScopes, null, shape);
         if (sinceInstant != null) {
             sql.append("   AND ").append(observedTime.expression()).append(" >= ?\n");
             SqlInstant.bind(args, sinceInstant);
@@ -976,13 +968,12 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
             SqlInstant.bind(args, beforeCursor.observedAt());
             args.add(beforeCursor.id());
         }
-        sql.append(" ORDER BY ").append(observedTime.descending("e.id")).append("\n LIMIT ?");
+        String page = EventProjectFilter.page(from, sql, facets, projectScopes, postgres);
         args.add(limit + 1);
 
         List<EventFeedItem> fetched;
         try {
-            fetched =
-                    boundedRead(feedDeadline, reads -> reads.query(sql.toString(), this::mapFeedItem, args.toArray()));
+            fetched = boundedRead(feedDeadline, reads -> reads.query(page, this::mapFeedItem, args.toArray()));
         } catch (org.springframework.dao.DataAccessException ex) {
             if (SqliteReadInterrupt.causedBy(ex)) {
                 throw new QueryTimeoutException("Stream feed read exceeded " + feedDeadline, ex);
@@ -1096,7 +1087,8 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
                         "e.tool_name IS NOT NULL")
                 : shared.fields().tool();
         var project = shared == null || includes.contains(Field.PROJECT)
-                ? projectCounts(reads, facets, meaningfulOnly, humanOnly, projectScopes)
+                ? groupCounts(
+                        reads, facets, meaningfulOnly, humanOnly, projectScopes, Field.PROJECT, "e.project_key", null)
                 : shared.fields().project();
 
         return new EventFacetCounts(
@@ -1160,7 +1152,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
     }
 
     /**
-     * Counts the whole corpus off the source/kind, tool and session indexes, never reading an
+     * Counts the whole corpus off the source/kind, tool and project indexes, never reading an
      * event row: the row scan took longer than the 5 s count deadline on a cold 20 GB ledger.
      * The meaningful view subtracts the no-tool rows the predicate drops, since tool events
      * always qualify and the remainder is a small fraction of the ledger.
@@ -1178,17 +1170,14 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
             UNION ALL
             SELECT 'tool', tool_name, COUNT(*) FROM agent_events WHERE tool_name IS NOT NULL GROUP BY tool_name
             UNION ALL
-            SELECT 'project', %s, SUM(t.cnt)
-              FROM (SELECT session_id, COUNT(*) AS cnt FROM agent_events GROUP BY session_id) t
-              JOIN agent_sessions s ON s.id = t.session_id
-             GROUP BY 2
-            """.formatted(SESSION_CANONICAL_CWD_SQL);
+            SELECT 'project', project_key, COUNT(*) FROM agent_events GROUP BY project_key
+            """;
         if (meaningfulOnly) {
             // Subtract before ranking so an exclusion can promote a formerly 26th value. IS keeps
             // a NULL source or kind matched to its own excluded bucket.
             String excluded = """
                 SELECT e.source AS source, e.event_type AS event_type, e.tool_name AS tool_name,
-                       e.session_id AS session_id
+                       e.project_key AS project_key
                   FROM agent_events e
                  WHERE e.tool_name IS NULL AND NOT
                 """ + MEANINGFUL_EVENT_PREDICATE;
@@ -1214,12 +1203,10 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
         List<Object> args = new ArrayList<>();
         StringBuilder matched = new StringBuilder()
                 .append("SELECT e.source AS source, e.event_type AS event_type, ")
-                .append("e.tool_name AS tool_name, e.session_id AS session_id\n")
+                .append("e.tool_name AS tool_name, e.project_key AS project_key\n")
                 .append("  FROM agent_events e\n");
-        appendSessionsJoinIfNeeded(matched, facets, null);
         matched.append(" WHERE 1=1\n");
-        appendQueryPredicates(
-                matched, args, facets, meaningfulOnly, humanOnly, projectScopes, null, QueryShape.FACETS, 0);
+        appendQueryPredicates(matched, args, facets, meaningfulOnly, humanOnly, projectScopes, null, QueryShape.FACETS);
 
         String sql = groupedFacetCounts(matched, omitted);
         if (!omitted.isEmpty()) {
@@ -1253,12 +1240,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
                     databaseRanked);
         }
         if (!omitted.contains(Field.PROJECT)) {
-            appendFacetGroup(sql, """
-                SELECT 'project', %s, SUM(t.cnt)
-                  FROM (SELECT session_id, COUNT(*) AS cnt FROM matched GROUP BY session_id) t
-                  JOIN agent_sessions s ON s.id = t.session_id
-                 GROUP BY 2
-                """.formatted(SESSION_CANONICAL_CWD_SQL), databaseRanked);
+            appendFacetGroup(sql, "SELECT 'project', project_key, COUNT(*) FROM matched GROUP BY 2", databaseRanked);
         }
 
         return sql.toString();
@@ -1332,9 +1314,8 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
             List<String> projectScopes) {
         List<Object> args = new ArrayList<>();
         StringBuilder sql = new StringBuilder().append("SELECT COUNT(*)\n").append("  FROM agent_events e\n");
-        appendSessionsJoinIfNeeded(sql, facets, null);
         sql.append(" WHERE 1=1\n");
-        appendQueryPredicates(sql, args, facets, meaningfulOnly, humanOnly, projectScopes, null, QueryShape.FACETS, 0);
+        appendQueryPredicates(sql, args, facets, meaningfulOnly, humanOnly, projectScopes, null, QueryShape.FACETS);
 
         return reads.queryForObject(sql.toString(), Long.class, args.toArray());
     }
@@ -1354,47 +1335,13 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
                 .append(valueExpr)
                 .append(" AS value, COUNT(*) AS cnt\n")
                 .append("  FROM agent_events e\n");
-        appendSessionsJoinIfNeeded(sql, facets, droppedInclude);
         sql.append(" WHERE 1=1\n");
         if (extraPredicate != null) {
             sql.append("   AND ").append(extraPredicate).append("\n");
         }
         appendQueryPredicates(
-                sql, args, facets, meaningfulOnly, humanOnly, projectScopes, droppedInclude, QueryShape.FACETS, 0);
+                sql, args, facets, meaningfulOnly, humanOnly, projectScopes, droppedInclude, QueryShape.FACETS);
         sql.append(" GROUP BY value\n")
-                .append(" ORDER BY cnt DESC, value ASC\n")
-                .append(" LIMIT ")
-                .append(EventFacetCounts.VALUE_LIMIT);
-
-        return reads.query(sql.toString(), this::mapValueCount, args.toArray());
-    }
-
-    /**
-     * Project counts group events by session first (riding idx_agent_events_session_observed's
-     * key column), then fold the small agent_sessions table over the per-session totals — the
-     * spec's §6.5 SQL sketch. Joining sessions per event row measured ~90ms slower on the live
-     * corpus for the same result.
-     */
-    private List<EventFacetCounts.ValueCount> projectCounts(
-            JdbcTemplate reads,
-            EventQuery facets,
-            boolean meaningfulOnly,
-            boolean humanOnly,
-            List<String> projectScopes) {
-        List<Object> args = new ArrayList<>();
-        StringBuilder sql = new StringBuilder()
-                .append("SELECT ")
-                .append(SESSION_CANONICAL_CWD_SQL)
-                .append(" AS value, SUM(t.cnt) AS cnt\n")
-                .append("  FROM (SELECT e.session_id AS session_id, COUNT(*) AS cnt\n")
-                .append("          FROM agent_events e\n");
-        appendSessionsJoinIfNeeded(sql, facets, Field.PROJECT);
-        sql.append("         WHERE 1=1\n");
-        appendQueryPredicates(
-                sql, args, facets, meaningfulOnly, humanOnly, projectScopes, Field.PROJECT, QueryShape.FACETS, 0);
-        sql.append("         GROUP BY e.session_id) t\n")
-                .append("  JOIN agent_sessions s ON s.id = t.session_id\n")
-                .append(" GROUP BY value\n")
                 .append(" ORDER BY cnt DESC, value ASC\n")
                 .append(" LIMIT ")
                 .append(EventFacetCounts.VALUE_LIMIT);
@@ -1404,22 +1351,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
 
     private EventFacetCounts.ValueCount mapValueCount(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {
         return new EventFacetCounts.ValueCount(rs.getString("value"), rs.getLong("cnt"));
-    }
-
-    /**
-     * The counts queries join agent_sessions only when some surviving predicate actually reads
-     * {@code s.*} — project substring/exact tokens. The common unfaceted query then scans
-     * agent_events alone, which measured ~30-90ms faster per GROUP BY on the live corpus.
-     */
-    private void appendSessionsJoinIfNeeded(StringBuilder sql, EventQuery facets, Field droppedInclude) {
-        boolean needsSessions = (droppedInclude != Field.PROJECT
-                        && !facets.values(Field.PROJECT).isEmpty())
-                || !facets.excluded(Field.PROJECT).isEmpty()
-                || !facets.values(Field.PROJECT_EXACT).isEmpty()
-                || !facets.excluded(Field.PROJECT_EXACT).isEmpty();
-        if (needsSessions) {
-            sql.append("  JOIN agent_sessions s ON s.id = e.session_id\n");
-        }
     }
 
     private enum QueryShape {
@@ -1442,8 +1373,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
             boolean humanOnly,
             List<String> projectScopes,
             Field droppedInclude,
-            QueryShape shape,
-            int pageLimit) {
+            QueryShape shape) {
         if (droppedInclude != Field.SOURCE) {
             appendInList(sql, args, "lower(e.source)", facets.values(Field.SOURCE), false);
         }
@@ -1453,30 +1383,10 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
         if (droppedInclude != Field.TOOL) {
             appendInList(sql, args, "lower(coalesce(e.tool_name, ''))", facets.values(Field.TOOL), false);
         }
-        if (droppedInclude != Field.PROJECT) {
-            appendCwdLikes(sql, args, facets.values(Field.PROJECT), false);
-        }
-        List<String> exactCwds = facets.values(Field.PROJECT_EXACT);
-        if (!exactCwds.isEmpty()) {
-            sql.append("   AND ")
-                    .append(projectPredicate(exactCwds, shape, pageLimit))
-                    .append("\n");
-            args.addAll(exactCwds);
-        }
-        appendProjectGroup(sql, args, facets.projectGroups(), projectScopes, shape, pageLimit);
+        EventProjectFilter.append(sql, args, facets, projectScopes, droppedInclude == Field.PROJECT);
         appendInList(sql, args, "lower(e.source)", facets.excluded(Field.SOURCE), true);
         appendInList(sql, args, "lower(e.event_type)", facets.excluded(Field.KIND), true);
         appendInList(sql, args, "lower(coalesce(e.tool_name, ''))", facets.excluded(Field.TOOL), true);
-        appendCwdLikes(sql, args, facets.excluded(Field.PROJECT), true);
-        List<String> excludedExactCwds = facets.excluded(Field.PROJECT_EXACT);
-        if (!excludedExactCwds.isEmpty()) {
-            sql.append("   AND ")
-                    .append(SESSION_CANONICAL_CWD_SQL)
-                    .append(" NOT IN (")
-                    .append(String.join(", ", Collections.nCopies(excludedExactCwds.size(), "?")))
-                    .append(")\n");
-            args.addAll(excludedExactCwds);
-        }
         if (shape != QueryShape.SESSION_FEED) {
             facets.sessionRef().ifPresent(ref -> {
                 // Resolve through agent_sessions (small, uniquely keyed) so the event scan rides
@@ -1630,53 +1540,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
                 sql, (rs, rowNum) -> new DashboardStats.DailyCount(rs.getString("day"), rs.getLong("count")), args);
     }
 
-    private void appendProjectGroup(
-            StringBuilder sql,
-            List<Object> args,
-            List<String> projectGroups,
-            List<String> projectScopes,
-            QueryShape shape,
-            int pageLimit) {
-        if (projectGroups.isEmpty()) {
-            return;
-        }
-        List<String> scopes = projectScopes == null ? List.of() : projectScopes;
-        if (scopes.isEmpty()) {
-            sql.append("   AND 1=0\n");
-
-            return;
-        }
-        sql.append("   AND ").append(projectPredicate(scopes, shape, pageLimit)).append("\n");
-        args.addAll(scopes);
-    }
-
-    /**
-     * Counts visit every project row, so they always resolve sessions first. A feed page picks
-     * whichever of the two plans {@link ProjectEventScan} estimates is cheaper for these projects.
-     */
-    private String projectPredicate(List<String> canonicalCwds, QueryShape shape, int pageLimit) {
-        boolean walk = shape == QueryShape.FEED
-                && ProjectEventScan.choose(jdbcTemplate, canonicalCwds, pageLimit, postgres)
-                        == ProjectEventScan.Plan.CHRONOLOGY;
-        if (!walk) {
-            return sessionsInProjects(canonicalCwds.size());
-        }
-        String placeholders = String.join(", ", Collections.nCopies(canonicalCwds.size(), "?"));
-
-        return SESSION_CANONICAL_CWD_SQL + " IN (" + placeholders + ")";
-    }
-
-    /** Scopes events to projects through their sessions; see {@link ProjectEventScan}. */
-    private static String sessionsInProjects(int projectCount) {
-        String placeholders = String.join(", ", Collections.nCopies(projectCount, "?"));
-
-        return "e.session_id IN (SELECT s.id FROM agent_sessions s WHERE "
-                + SESSION_CANONICAL_CWD_SQL
-                + " IN ("
-                + placeholders
-                + "))";
-    }
-
     /** A few matches are read directly; walking a cold time index for them took 2.8 s. */
     private boolean fewTextMatches(String match) {
         try {
@@ -1699,28 +1562,6 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
                 .append(String.join(", ", Collections.nCopies(values.size(), "lower(?)")))
                 .append(")\n");
         args.addAll(values);
-    }
-
-    private static void appendCwdLikes(StringBuilder sql, List<Object> args, List<String> values, boolean negated) {
-        if (values.isEmpty()) {
-            return;
-        }
-        if (negated) {
-            for (String value : values) {
-                sql.append("   AND lower(coalesce(s.cwd, '')) NOT LIKE lower(?) ESCAPE '\\'\n");
-                args.add(SqlLike.containsLiteral(value));
-            }
-
-            return;
-        }
-        sql.append("   AND (")
-                .append(String.join(
-                        " OR ",
-                        Collections.nCopies(values.size(), "lower(coalesce(s.cwd, '')) LIKE lower(?) ESCAPE '\\'")))
-                .append(")\n");
-        for (String value : values) {
-            args.add(SqlLike.containsLiteral(value));
-        }
     }
 
     private AgentSession mapSession(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {

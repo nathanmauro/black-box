@@ -201,9 +201,8 @@ session, Hybrid Storyline, and saved-meld reads resolve through the same identit
 worktree URLs continue to resolve to the primary project. The hidden `project_group:` Activity facet
 uses this grouped identity, while `project_exact:` remains a raw exact-path filter.
 
-Stream counts resolve the project's session IDs before counting matching events. A feed page
-picks between its chronological lookup, which stops as soon as the page is full, and a
-session-first read, from a bounded estimate of both costs (`ProjectEventScan`). Capture has its
+Stream, search and filter counts use the same project key stored with each event. Exact
+project pages on SQLite use an index ordered by project, observation time and ID. Capture has its
 own SQLite writer connection. On the reader pool SQLite runs one optional filter-count request
 and two feed pages at a time, so sessions, recall and replay keep a reader. Each takes its slot
 before its read-only transaction leases a reader, so a request waiting for a slot holds no

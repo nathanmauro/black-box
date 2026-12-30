@@ -31,6 +31,11 @@ a per-row `LIKE` used to read every event for a rare term and exceed the 2 s rea
 
 ## Exact projects
 
+These measurements predate event project keys. The current SQLite index orders each
+project's events by observation time and ID, so a single exact path needs one seek.
+
+### Earlier session lookup
+
 Walking the chronology index finds a page at once for a busy project but visits every newer event
 for a quiet one. `ProjectEventScan` estimates both costs from `agent_sessions` (event counts and
 last activity) plus a count of newer index entries bounded by the project's size, and picks the

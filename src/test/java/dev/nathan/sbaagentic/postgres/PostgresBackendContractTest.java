@@ -75,6 +75,11 @@ class PostgresBackendContractTest {
     }
 
     @Test
+    void countsAndSearchAgreeWithRecordedEventIds() {
+        dev.nathan.sbaagentic.event.RecordedFacetContract.verify(app, false);
+    }
+
+    @Test
     void projectPagesAndTotalsStayWithTheEvent() {
         dev.nathan.sbaagentic.project.RecordedProjectContract.verify(app);
     }

@@ -7,6 +7,9 @@ source, kind, tool and session, then sums those counts for each facet. Keep the 
 aggregation. The candidate adds a full grouping step for diverse events and materially
 increases p95 on both supported databases.
 
+The numbers below describe the earlier session-based lookup. The probe now groups both
+queries by the project key on each event.
+
 ## Method
 
 The probe calls `RecordingSqlStore.facetCounts` twice against the same database snapshot.

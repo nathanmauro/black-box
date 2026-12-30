@@ -22,6 +22,9 @@ All notable changes to this project will be documented in this file.
 
 ### Changes
 
+- Stream counts, search and exclusions use the same project as the event list. Exact paths
+  stay separate and a project group includes its aliases.
+
 - Project timelines, totals and graphs keep earlier entries when a session changes folders.
   The [first start](docs/project-continuity.md#which-project-keeps-an-entry) fills in project
   keys in batches. Allow extra disk space. You can restart after an interruption.

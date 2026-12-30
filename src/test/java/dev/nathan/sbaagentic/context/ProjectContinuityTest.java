@@ -78,6 +78,11 @@ class ProjectContinuityTest {
     }
 
     @Test
+    void countsAndSearchAgreeWithRecordedEventIds(@Autowired org.springframework.context.ApplicationContext app) {
+        dev.nathan.sbaagentic.event.RecordedFacetContract.verify(app, true);
+    }
+
+    @Test
     void projectPagesAndTotalsStayWithTheEvent(@Autowired org.springframework.context.ApplicationContext app) {
         dev.nathan.sbaagentic.project.RecordedProjectContract.verify(app);
     }

@@ -253,11 +253,11 @@ class EventFeedTest {
                 "Decision",
                 "assistant",
                 "Exact project blank cwd " + key,
-                "/tmp/" + key + "/placeholder",
+                "   ",
                 null,
                 Instant.parse("2026-07-01T12:03:00Z"));
         jdbcTemplate.update(
-                "UPDATE agent_sessions SET cwd = '   ' WHERE client_session_id = ?", key + "-blank-project");
+                "UPDATE agent_sessions SET cwd = '/later' WHERE client_session_id = ?", key + "-blank-project");
 
         assertThat(repository
                         .feed("source:" + source + " project_exact:/tmp/" + key + "/app", false, null, null, 10)

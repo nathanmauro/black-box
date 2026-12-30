@@ -76,7 +76,9 @@ class EventRelevanceSqlReaderTest {
         try {
             var fallback = new EventRelevanceSqlReader(jdbcTemplate, "sqlite", new NotReadyIndex());
             for (var leg : List.of(reader, fallback)) {
-                assertThat(leg.rank(List.of(term), 1)).extracting(EventMatch::id).containsExactly(current);
+                assertThat(leg.rank(List.of(term), 1))
+                        .extracting(EventMatch::id)
+                        .containsExactly(current);
                 assertThat(leg.events(List.of(old, current), 1))
                         .extracting(EventMatch::id)
                         .containsExactly(current);
@@ -144,7 +146,9 @@ class EventRelevanceSqlReaderTest {
                 if (sql.contains("LIKE")) {
                     jdbcTemplate.update(
                             "INSERT INTO decision_replacements VALUES (?, ?, ?)",
-                            winner, next, Instant.now().toString());
+                            winner,
+                            next,
+                            Instant.now().toString());
                 }
 
                 return rows;
@@ -173,13 +177,16 @@ class EventRelevanceSqlReaderTest {
 
             @Override
             public <T> List<T> query(String sql, RowMapper<T> mapper, Object... args) {
-                return super.query(sql, (rs, n) -> {
-                    if (rs.getString("text").length() > 4_000) {
-                        wideRows++;
-                    }
+                return super.query(
+                        sql,
+                        (rs, n) -> {
+                            if (rs.getString("text").length() > 4_000) {
+                                wideRows++;
+                            }
 
-                    return mapper.mapRow(rs, n);
-                }, args);
+                            return mapper.mapRow(rs, n);
+                        },
+                        args);
             }
         };
         var fallback = new EventRelevanceSqlReader(measured, "sqlite", new NotReadyIndex());
@@ -235,6 +242,18 @@ class EventRelevanceSqlReaderTest {
     }
 
     @Test
+    void anAskCitationKeepsTheEntryDirectoryAfterAMove() {
+        String term = uniqueTerm();
+        String id = capture("Decision", term);
+        jdbcTemplate.update(
+                "UPDATE agent_sessions SET cwd='/other' WHERE id = (SELECT session_id FROM agent_events WHERE id=?)",
+                id);
+
+        assertThat(reader.events(List.of(id), 1).getFirst().sessionCwd()).isEqualTo("/work/relevance");
+        assertThat(retrieval.lexical(term, 1).getFirst().sourcePath()).isEqualTo("/work/relevance");
+    }
+
+    @Test
     void eventsKeepTheRequestedOrderAndSkipUnknownIds() {
         String a = capture("Decision", "First " + uniqueTerm());
         String b = capture("Handoff", "Second " + uniqueTerm());
@@ -242,7 +261,9 @@ class EventRelevanceSqlReaderTest {
         assertThat(reader.events(List.of(b, "missing-id", a), 3))
                 .extracting(EventMatch::id)
                 .containsExactly(b, a);
-        assertThat(reader.events(List.of("missing-id", b, a), 1)).extracting(EventMatch::id).containsExactly(b);
+        assertThat(reader.events(List.of("missing-id", b, a), 1))
+                .extracting(EventMatch::id)
+                .containsExactly(b);
         assertThat(reader.events(List.of(), 3)).isEmpty();
         assertThat(reader.rank(List.of(), 5)).isEmpty();
     }

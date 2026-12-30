@@ -25,16 +25,14 @@ public class FacetTupleProbe {
 
     private static final String TUPLES = """
         WITH tuples AS MATERIALIZED (
-            SELECT u.source, u.event_type, u.tool_name, u.session_id, COUNT(*) AS n
-            FROM (%s) u GROUP BY u.source, u.event_type, u.tool_name, u.session_id
+            SELECT u.source, u.event_type, u.tool_name, u.project_key, COUNT(*) AS n
+            FROM (%s) u GROUP BY u.source, u.event_type, u.tool_name, u.project_key
         )
         SELECT 'total' AS field, '' AS value, COALESCE(SUM(n), 0) AS cnt FROM tuples
         UNION ALL SELECT 'source', source, SUM(n) FROM tuples GROUP BY 2
         UNION ALL SELECT 'kind', event_type, SUM(n) FROM tuples GROUP BY 2
         UNION ALL SELECT 'tool', tool_name, SUM(n) FROM tuples WHERE tool_name IS NOT NULL GROUP BY 2
-        UNION ALL SELECT 'project', %s, SUM(t.n)
-          FROM (SELECT session_id,SUM(n) AS n FROM tuples GROUP BY session_id) t
-          JOIN agent_sessions s ON s.id=t.session_id GROUP BY 2
+        UNION ALL SELECT 'project', project_key, SUM(n) FROM tuples GROUP BY 2
         """;
 
     private record Key(String field, String value) {}
@@ -46,7 +44,6 @@ public class FacetTupleProbe {
     private static final class CandidateJdbc extends JdbcTemplate {
         private final String prefix;
         private final String suffix;
-        private final String project;
         final Map<Key, Long> buckets = new LinkedHashMap<>();
         boolean candidate;
         boolean recognized;
@@ -59,9 +56,6 @@ public class FacetTupleProbe {
             int location = shipped.indexOf(MARKER);
             prefix = shipped.substring(0, location);
             suffix = shipped.substring(location + MARKER.length());
-            var cwd = RecordingSqlStore.class.getDeclaredField("SESSION_CANONICAL_CWD_SQL");
-            cwd.setAccessible(true);
-            project = (String) cwd.get(null);
         }
 
         @Override
@@ -69,7 +63,7 @@ public class FacetTupleProbe {
             recognized = sql.startsWith(prefix) && sql.endsWith(suffix);
             if (candidate && recognized) {
                 String matched = sql.substring(prefix.length(), sql.length() - suffix.length());
-                sql = TUPLES.formatted(matched, project);
+                sql = TUPLES.formatted(matched);
             }
             super.query(
                     sql,
@@ -259,7 +253,7 @@ public class FacetTupleProbe {
             s.execute("""
                 CREATE TABLE agent_events(id TEXT PRIMARY KEY, session_id TEXT, source TEXT, event_type TEXT,
                     text TEXT, tool_name TEXT, tool_input_json TEXT, tool_output_json TEXT,
-                    metadata_json TEXT, observed_at TEXT, human_text TEXT, role TEXT)
+                    metadata_json TEXT, observed_at TEXT, human_text TEXT, role TEXT, recorded_project TEXT, project_key TEXT)
                 """);
             s.execute("INSERT INTO agent_sessions VALUES('low','low','/fixture/low')");
             s.execute(series(20_000) + """
@@ -276,6 +270,11 @@ public class FacetTupleProbe {
                 SELECT 'hi-'||n,'s-'||(n%20000),'source-'||(n/20000),'evt-'||(n%17),
                        'bothfixture highfixture unique'||n,CASE WHEN n%7=0 THEN NULL ELSE 'tool-'||(n%71) END,
                        '2026-01-01T00:00:00Z','tool' FROM ns
+                """);
+            s.execute("""
+                UPDATE agent_events SET project_key = coalesce(nullif(rtrim(s.cwd, '/'), ''),
+                       CASE WHEN s.cwd IS NULL THEN '__no_project__' ELSE '/' END), recorded_project = s.cwd
+                FROM agent_sessions s WHERE s.id = agent_events.session_id
                 """);
             if (!pg) {
                 s.execute("CREATE VIRTUAL TABLE event_fts USING fts5(text)");

@@ -423,9 +423,8 @@ GET /api/search/compact?mode=canonical&term=backend&term=%22engine%20A%22&projec
   a quote inside a metadata value is matched in its JSON-escaped form. Control characters other
   than tab, LF and CR, and unpaired surrogates, are rejected. Other columns are not searched.
 - `projectExact` is canonicalized like project identity (trimmed, trailing `/` removed) and compared
-  with the session working directory exactly; `__no_project__` selects sessions without one. It is
-  not grouped project identity. `sessionId` matches one internal session ID only, never a client
-  session ID.
+  with each event's project key. `__no_project__` selects events without a known project.
+  Aliases stay separate. `sessionId` matches one internal session ID only.
 - `until` is an inclusive ISO-8601 instant compared at nanosecond precision. If omitted, the first
   page uses the request time. The effective value appears in `appliedFilters.until` and travels in
   the cursor, so later pages do not drift.

@@ -3,6 +3,7 @@ package dev.nathan.sbaagentic.memory.internal.adapter.out.sqlite;
 import dev.nathan.sbaagentic.memory.MemoryRetrievalUnavailable;
 import dev.nathan.sbaagentic.memory.internal.application.port.EventRelevanceReader;
 import dev.nathan.sbaagentic.query.SqlInstant;
+import dev.nathan.sbaagentic.recording.EventProject;
 import dev.nathan.sbaagentic.recording.EventTextIndex;
 import dev.nathan.sbaagentic.recording.SqliteReadInterrupt;
 import java.util.ArrayList;
@@ -62,8 +63,8 @@ public class EventRelevanceSqlReader implements EventRelevanceReader {
 
     private static final String COLUMNS = """
         e.id, e.session_id, e.client_session_id, e.source, e.event_type, e.observed_at,
-        substr(e.text, 1, %d) AS text, e.tool_name, s.title AS session_title, s.cwd AS session_cwd
-        """.formatted(SCAN_CHARS);
+        substr(e.text, 1, %d) AS text, e.tool_name, s.title AS session_title, %s AS session_cwd
+        """.formatted(SCAN_CHARS, EventProject.DIRECTORY);
 
     private final JdbcTemplate jdbcTemplate;
     private final boolean postgres;
@@ -266,8 +267,11 @@ public class EventRelevanceSqlReader implements EventRelevanceReader {
                  LIMIT ?
                 """.formatted(String.join("\n    OR ", predicates), recent, observedTime.descending("e.id"));
         record Candidate(String id, double score) {}
-        List<Candidate> candidates = jdbcTemplate.query(sql, (rs, row) -> new Candidate(
-                rs.getString("id"), termsPresent(rs.getString("text"), rs.getString("tool_name"), terms)), args.toArray());
+        List<Candidate> candidates = jdbcTemplate.query(
+                sql,
+                (rs, row) -> new Candidate(
+                        rs.getString("id"), termsPresent(rs.getString("text"), rs.getString("tool_name"), terms)),
+                args.toArray());
 
         // Candidates arrive newest first. A stable sort keeps recency as the tiebreak.
         Map<String, Double> scores = new LinkedHashMap<>();

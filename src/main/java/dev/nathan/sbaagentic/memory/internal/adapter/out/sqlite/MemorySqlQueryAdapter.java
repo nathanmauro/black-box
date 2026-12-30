@@ -11,10 +11,10 @@ import dev.nathan.sbaagentic.memory.internal.application.port.IdeaEventReader;
 import dev.nathan.sbaagentic.memory.internal.application.port.RankedRecallReader;
 import dev.nathan.sbaagentic.query.EventQuery;
 import dev.nathan.sbaagentic.query.EventQuery.Field;
-import dev.nathan.sbaagentic.query.ProjectEventScan;
 import dev.nathan.sbaagentic.query.SqlInstant;
-import dev.nathan.sbaagentic.query.SqlLike;
 import dev.nathan.sbaagentic.recording.AgentEvent;
+import dev.nathan.sbaagentic.recording.EventProject;
+import dev.nathan.sbaagentic.recording.EventProjectFilter;
 import dev.nathan.sbaagentic.recording.EventTextIndex;
 import dev.nathan.sbaagentic.recording.SqliteReadInterrupt;
 import java.sql.SQLException;
@@ -45,14 +45,6 @@ public class MemorySqlQueryAdapter
         implements MemoryEventReader, CompactEventReader, IdeaEventReader, RankedRecallReader {
 
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
-
-    private static final String SESSION_CANONICAL_CWD_SQL = """
-            CASE
-              WHEN s.cwd IS NULL OR trim(s.cwd) = '' THEN '__no_project__'
-              WHEN rtrim(trim(s.cwd), '/') = '' THEN '/'
-              ELSE rtrim(trim(s.cwd), '/')
-            END
-            """;
 
     private static final String FULL_SEARCH =
             "SELECT e.id, e.session_id, e.source, e.client_session_id, e.turn_id, e.event_type, "
@@ -194,10 +186,6 @@ public class MemorySqlQueryAdapter
                 .append(", ")
                 .append(observedTime.expression())
                 .append(" AS order_key, e.id AS cursor_id\n  FROM agent_events e\n");
-        boolean walkProject = query.projectExact() != null && walksChronology(List.of(query.projectExact()), limit);
-        if (walkProject) {
-            sql.append("  JOIN agent_sessions s ON s.id = e.session_id\n");
-        }
         sql.append(" WHERE ").append(observedTime.expression()).append(" <= ?\n");
         args.add(query.untilKey());
         if (query.sessionId() != null) {
@@ -205,8 +193,8 @@ public class MemorySqlQueryAdapter
             args.add(query.sessionId());
         }
         if (query.projectExact() != null) {
-            sql.append("   AND ").append(projectPredicate(1, walkProject)).append("\n");
-            args.add(query.projectExact());
+            sql.append("   AND e.project_key = ?\n");
+            args.add(EventProject.canonicalize(query.projectExact()));
         }
         // Position functions compare bound text exactly: no wildcard, escape, or case folding.
         String position = postgres ? "strpos" : "instr";
@@ -327,16 +315,7 @@ public class MemorySqlQueryAdapter
         }
 
         List<Object> args = new ArrayList<>();
-        StringBuilder sql = new StringBuilder().append(columns).append("  FROM agent_events e\n");
-        boolean joinSessions = !facets.values(Field.PROJECT).isEmpty()
-                || !facets.excluded(Field.PROJECT).isEmpty()
-                || !facets.values(Field.PROJECT_EXACT).isEmpty()
-                || !facets.excluded(Field.PROJECT_EXACT).isEmpty()
-                || !facets.projectGroups().isEmpty();
-        if (joinSessions) {
-            sql.append("  JOIN agent_sessions s ON s.id = e.session_id\n");
-        }
-        sql.append(" WHERE 1=1\n");
+        StringBuilder sql = new StringBuilder(" WHERE 1=1\n");
         if (humanOnly) {
             sql.append("   AND e.human_text IS NOT NULL\n");
         }
@@ -346,37 +325,7 @@ public class MemorySqlQueryAdapter
         appendInList(sql, args, "lower(e.source)", facets.excluded(Field.SOURCE), true);
         appendInList(sql, args, "lower(e.event_type)", facets.excluded(Field.KIND), true);
         appendInList(sql, args, "lower(coalesce(e.tool_name, ''))", facets.excluded(Field.TOOL), true);
-        List<String> cwds = facets.values(Field.PROJECT);
-        if (!cwds.isEmpty()) {
-            sql.append("   AND (")
-                    .append(String.join(
-                            " OR ", Collections.nCopies(cwds.size(), "lower(coalesce(s.cwd, '')) LIKE lower(?) ESCAPE '\\'")))
-                    .append(")\n");
-            for (String cwd : cwds) {
-                args.add(SqlLike.containsLiteral(cwd));
-            }
-        }
-        List<String> exactCwds = facets.values(Field.PROJECT_EXACT);
-        if (!exactCwds.isEmpty()) {
-            sql.append("   AND ")
-                    .append(projectPredicate(exactCwds.size(), walksChronology(exactCwds, limit)))
-                    .append("\n");
-            args.addAll(exactCwds);
-        }
-        List<String> excludedExactCwds = facets.excluded(Field.PROJECT_EXACT);
-        if (!excludedExactCwds.isEmpty()) {
-            sql.append("   AND ")
-                    .append(SESSION_CANONICAL_CWD_SQL)
-                    .append(" NOT IN (")
-                    .append(String.join(", ", Collections.nCopies(excludedExactCwds.size(), "?")))
-                    .append(")\n");
-            args.addAll(excludedExactCwds);
-        }
-        appendProjectGroup(sql, args, facets.projectGroups(), projectScopes, limit);
-        for (String cwd : facets.excluded(Field.PROJECT)) {
-            sql.append("   AND lower(coalesce(s.cwd, '')) NOT LIKE lower(?) ESCAPE '\\'\n");
-            args.add(SqlLike.containsLiteral(cwd));
-        }
+        EventProjectFilter.append(sql, args, facets, projectScopes, false);
         facets.sessionRef().ifPresent(ref -> {
             sql.append(
                     "   AND e.session_id IN (SELECT id FROM agent_sessions WHERE id = ? OR client_session_id = ?)\n");
@@ -407,10 +356,10 @@ public class MemorySqlQueryAdapter
             args.add(like);
         }
         appendExcludedSession(sql, args, excludeSession);
-        sql.append(" ORDER BY ").append(observedTime.descending("e.id")).append("\n LIMIT ?");
+        String page = EventProjectFilter.page(columns + " FROM agent_events e", sql, facets, projectScopes, postgres);
         args.add(limit);
 
-        return jdbcTemplate.query(sql.toString(), mapper, args.toArray());
+        return jdbcTemplate.query(page, mapper, args.toArray());
     }
 
     /**
@@ -540,20 +489,8 @@ public class MemorySqlQueryAdapter
 
     @Override
     public List<String> lexicalRecallIds(
-            List<String> kinds,
-            String topicLike,
-            Instant since,
-            int limit,
-            RecallFilter filter) {
-        return lexicalRecall(
-                kinds,
-                topicLike,
-                since,
-                limit,
-                filter,
-                true,
-                "e.id",
-                (rs, row) -> rs.getString(1));
+            List<String> kinds, String topicLike, Instant since, int limit, RecallFilter filter) {
+        return lexicalRecall(kinds, topicLike, since, limit, filter, true, "e.id", (rs, row) -> rs.getString(1));
     }
 
     private <T> List<T> lexicalRecall(
@@ -582,7 +519,11 @@ public class MemorySqlQueryAdapter
                 sql.append(" OR ").append(lower).append("(coalesce(s.cwd, ''))").append(like);
                 args.add(scopeLike);
             }
-            sql.append(" OR ").append(lower).append("(coalesce(e.text, ''))").append(like).append(")");
+            sql.append(" OR ")
+                    .append(lower)
+                    .append("(coalesce(e.text, ''))")
+                    .append(like)
+                    .append(")");
             args.add(scopeLike);
         }
         sql.append(" ORDER BY ").append(observedTime.descending("e.id")).append(" LIMIT ?");
@@ -652,8 +593,12 @@ public class MemorySqlQueryAdapter
     }
 
     @Override
-    public void scanRecallTexts(List<String> kinds, Instant since, List<String> scopes, boolean includeSuperseded,
-                                Consumer<RecallText> visitor) {
+    public void scanRecallTexts(
+            List<String> kinds,
+            Instant since,
+            List<String> scopes,
+            boolean includeSuperseded,
+            Consumer<RecallText> visitor) {
         if (kinds.isEmpty()) {
             return;
         }
@@ -662,26 +607,25 @@ public class MemorySqlQueryAdapter
         StringBuilder sql = recallSql(kinds, "e.id, e.text");
         appendRecallFilters(sql, args, scopes, includeSuperseded);
         sql.append(" ORDER BY ").append(observedTime.descending("e.id"));
-        jdbcTemplate.query(sql.toString(), statement -> {
-            // PostgreSQL needs a fetch size inside the read transaction to use a cursor.
-            if (postgres) {
-                statement.setFetchSize(128);
-            }
-            for (int i = 0; i < args.size(); i++) {
-                statement.setObject(i + 1, args.get(i));
-            }
-        }, row -> {
-            visitor.accept(new RecallText(row.getString(1), row.getString(2)));
-        });
+        jdbcTemplate.query(
+                sql.toString(),
+                statement -> {
+                    // PostgreSQL needs a fetch size inside the read transaction to use a cursor.
+                    if (postgres) {
+                        statement.setFetchSize(128);
+                    }
+                    for (int i = 0; i < args.size(); i++) {
+                        statement.setObject(i + 1, args.get(i));
+                    }
+                },
+                row -> {
+                    visitor.accept(new RecallText(row.getString(1), row.getString(2)));
+                });
     }
 
     @Override
     public List<AgentEvent> recallPageEvents(
-            List<String> ids,
-            int limit,
-            List<String> kinds,
-            Instant since,
-            RecallFilter filter) {
+            List<String> ids, int limit, List<String> kinds, Instant since, RecallFilter filter) {
         if (limit <= 0 || ids.isEmpty() || kinds.isEmpty()) return List.of();
         List<Object> args = new ArrayList<>(kinds);
         SqlInstant.bind(args, since);
@@ -840,49 +784,6 @@ public class MemorySqlQueryAdapter
                 .append(String.join(", ", Collections.nCopies(values.size(), "lower(?)")))
                 .append(")\n");
         args.addAll(values);
-    }
-
-    private void appendProjectGroup(
-            StringBuilder sql, List<Object> args, List<String> groups, List<String> projectScopes, int limit) {
-        if (groups.isEmpty()) {
-            return;
-        }
-        List<String> scopes = projectScopes == null ? List.of() : projectScopes;
-        if (scopes.isEmpty()) {
-            sql.append("   AND 1=0\n");
-
-            return;
-        }
-        sql.append("   AND ")
-                .append(projectPredicate(scopes.size(), walksChronology(scopes, limit)))
-                .append("\n");
-        args.addAll(scopes);
-    }
-
-    /** Whether a limited read of these projects should walk the chronology index; see {@link ProjectEventScan}. */
-    private boolean walksChronology(List<String> canonicalCwds, int limit) {
-        return ProjectEventScan.choose(jdbcTemplate, canonicalCwds, limit, postgres)
-                == ProjectEventScan.Plan.CHRONOLOGY;
-    }
-
-    /** The walk filters on the joined {@code agent_sessions s}; the session form needs no join. */
-    private static String projectPredicate(int projectCount, boolean walkChronology) {
-        if (!walkChronology) {
-            return sessionsInProjects(projectCount);
-        }
-
-        return SESSION_CANONICAL_CWD_SQL + " IN (" + String.join(", ", Collections.nCopies(projectCount, "?")) + ")";
-    }
-
-    /** Scopes events to projects by resolving their sessions first. */
-    private static String sessionsInProjects(int projectCount) {
-        String placeholders = String.join(", ", Collections.nCopies(projectCount, "?"));
-
-        return "e.session_id IN (SELECT s.id FROM agent_sessions s WHERE "
-                + SESSION_CANONICAL_CWD_SQL
-                + " IN ("
-                + placeholders
-                + "))";
     }
 
     private AgentEvent mapEvent(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {
