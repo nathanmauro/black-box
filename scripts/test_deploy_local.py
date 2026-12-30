@@ -99,6 +99,11 @@ def archive(path, marker):
 
 
 class ServiceTemplateTests(unittest.TestCase):
+    def test_systemd_does_not_retry_a_duplicate_sqlite_server(self):
+        unit = (ROOT / "scripts/black-box.service").read_text().splitlines()
+        self.assertIn("Restart=on-failure", unit)
+        self.assertIn("RestartPreventExitStatus=73", unit)
+
     def test_systemd_paths_with_spaces_stay_single_arguments(self):
         unit = (ROOT / 'scripts/black-box.service').read_text()
         jar = '/example/source tree/target/black-box-0.6.0.jar'
