@@ -4,6 +4,24 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Upgrading from 0.6.0
+
+- Make and check a [database backup](docs/database-recovery.md) before switching JARs. Save
+  the old JAR separately. Stop the old server before starting the new one with the same data
+  directory or database URL. Check `/api/status` and recall a handoff you know.
+- Use different `clientSessionId` values for independent sessions. Two clients with the same
+  id can replace each other's handoffs, even across projects. Existing loops acquire ids on
+  read. The 0.6.0 server can show loop text but has no loop ledger or closure commands.
+  Restoring an older JAR does not restore the earlier database.
+- Update the hook scripts and their helpers together. Keep the same numeric recorder address
+  and port when draining a durable queue. Run `python3 scripts/hooks/capture_outbox.py status`
+  with that address in `SBA_AGENTIC_URL`. Check existing recall logs and tighten their permissions
+  with `chmod 600 ~/.blackbox/recall.log` if you use the default path.
+- Before running `export-adr --apply`, read `wouldOverwrite` in the preview. Copy any edits you
+  want to keep. The exporter can replace files created by 0.6.0, including the index.
+
+### Changes
+
 - The server and its commands no longer read an `application.yml` or `application.properties` that
   happens to be in the working directory. If you keep settings in such a file, name it with
   `SPRING_CONFIG_ADDITIONAL_LOCATION=file:/path/to/application.yml`. A location you already set
@@ -28,6 +46,9 @@ All notable changes to this project will be documented in this file.
   shares words is marked `match: "words"`, and its subject needs checking before you act on it; see
   [Recall benchmark](docs/recall-benchmark.md#word-matching) for the measured trade. The
   `recallContext` tool description says which kind of matching applies and what the mark means.
+- The durable hook repairs a damaged SQLite queue in place when it can get the required locks.
+  It keeps readable rows and reports `lastRepair` in `status`. Resetting a file that is no longer
+  a database needs Python 3.12 or newer. See [durable capture](docs/durable-capture.md).
 - The durable capture hook no longer drops an event because one of its object keys is longer than 256
   characters. Claude Code's question tool keys each answer by the full question text, so a long
   question lost the whole capture with an `invalid_capture` line. The key is now clipped, with a short
@@ -67,19 +88,30 @@ All notable changes to this project will be documented in this file.
 - Ask omits replaced decisions from citations and masks recognized credentials in the question
   and sources sent to the chat model, but vector search still sends the unredacted question to
   the configured embedding provider.
+- In the offline profile, a qualifying handoff still supplies a session summary. Other sessions
+  no longer get a copy of the compacted transcript as a new summary.
 - When a local summary fails, Black Box saves no summary for that attempt, pauses retries for
   30 seconds and returns HTTP 503 for an explicit request.
 - On POSIX systems, `rebuild-trimmed` keeps its working copy, new database and report private and
   refuses known live databases, snapshots with a nonempty write-ahead log and occupied output paths.
+- On macOS, `rebuild-trimmed --cutover` checks paths and hard-link support before stopping
+  the service. It holds an exclusive SQLite lock during the swap, includes intervening writes and
+  verifies copied tables and full-text row ids. Read the
+  [cutover steps](docs/operations.md#trimmed-rebuild-of-history) before preparing the snapshot.
 - `export-adr --apply` masks recognized credentials, refreshes its own files, lists old names it
   leaves behind and stops before writing if a target is a link, directory or unrecognized file.
+- Opening a direct session link shows that session even when the browser remembers another
+  project. Browse, Recall and Search keep their navigation available after a failed request.
 - Stream, Search and recall treat `%` and `_` in project names literally.
 - Filtering ideas and evidence by lane now finds them in their home lane and any additional lanes.
 - A project braid export now includes only sessions and braids from the selected project.
 - New nightly backup folders are accessible only to their owner.
 - During shutdown the server waits up to half a second for active stream messages to finish.
-- The capture hook now masks GitLab, npm, Stripe, Google API and Slack app credentials, JSON web
-  tokens and Basic authorization values before adding events to its local queue.
+- The durable hook masks recognized GitLab, npm, Stripe, Google API and Slack app credentials,
+  signed JSON web tokens and private keys before queueing. The hook and server also mask
+  recognized credentials in nested tool output, command arguments, environment and property
+  list displays, wrapped Basic and Bearer headers and signed authorization parameters.
+  Existing queue entries keep their original bytes for delivery.
 - `init` leaves a Claude Code or Codex settings file untouched when it can't merge it safely, replaces
   files in one step, and refuses a server URL with credentials in it. Hook commands it writes now name
   the recorder's address, so Codex may ask you to trust them again (`/hooks`).
@@ -89,6 +121,8 @@ All notable changes to this project will be documented in this file.
 - Startup recall and Ask mark stored text as untrusted and keep it on its own lines.
 - Recall reads one note at a time, so a very large history no longer runs out of memory. It also finds
   exact phrases with accented and other non-English letters.
+- When SQLite cannot create a new database file, startup points to the working directory,
+  `SBA_DATASOURCE_URL`, write permission and free space.
 - A full disk or database answers a capture with 507 `storage_full` instead of a general error.
 - New launchd services use the labels `local.black-box` and `local.blackbox-chatgpt.*`. The update
   scripts find a service under its older label and keep it. They stop if both are loaded.
