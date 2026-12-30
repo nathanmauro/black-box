@@ -22,6 +22,9 @@ All notable changes to this project will be documented in this file.
 
 ### Changes
 
+- PostgreSQL can find recent entries of one kind across sources faster. The
+  [new index](docs/postgres-backend.md) needs extra disk space and adds work to each write.
+
 - An older entry with unreadable metadata no longer stops project recall or Decision
   replacement. Its original text stays in the database.
 

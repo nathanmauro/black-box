@@ -3,7 +3,7 @@
 Black Box computes a total and four sets of counts for a filtered event stream. When the
 four predicates match, the shipped SQL materializes the matching event rows once, then counts
 sources, kinds, tools and normalized project directories. The candidate first groups by
-source, kind, tool and session, then sums those counts for each facet. Keep the shipped
+source, kind, tool and project, then sums those counts for each facet. Keep the shipped
 aggregation. The candidate adds a full grouping step for diverse events and materially
 increases p95 on both supported databases.
 
@@ -13,6 +13,8 @@ queries by the project key on each event.
 ## Method
 
 The probe calls `RecordingSqlStore.facetCounts` twice against the same database snapshot.
+It observes SQL on a dedicated fixture connection outside the server's reader pool and
+SQLite request deadline.
 For the candidate it replaces only the outer aggregation. Both paths use the same parser,
 filter SQL, parameters, project-directory normalization, result mapper and top-25 ordering.
 Each pair must agree on the expected total, every raw SQL bucket and the entire returned

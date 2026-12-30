@@ -24,7 +24,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
- * Storyline counts for the first timeline page, built from per-session counts.
+ * Storyline counts for the first timeline page. PostgreSQL can count the indexed storyline
+ * directly. SQLite uses per-session counts to stay within its read budget.
  *
  * <p>One whole-project count reads every project row: 3.3 s cold for a 64,000-event project on a
  * 20 GB ledger, past the 2 s read budget. A count here is instead a sum of small reads: a batch
@@ -164,7 +165,15 @@ public class TimelineCountSnapshots {
 
     private long countNow(String canonicalKey) {
         Instant startedAt = clock.instant();
-        Instant quietBefore = startedAt.minus(QUIET_AFTER);
+        long total = store.supportsDirectTimelineCount()
+                ? store.countTimelineBlocks(canonicalKey)
+                : countBySession(canonicalKey, startedAt.minus(QUIET_AFTER));
+        snapshots.put(canonicalKey, new Snapshot(total, startedAt));
+
+        return total;
+    }
+
+    private long countBySession(String canonicalKey, Instant quietBefore) {
         List<String> scopes = List.copyOf(store.timelineScopes(canonicalKey));
         long total = store.countSavedMelds(canonicalKey);
         List<CountedSession> chunk = new ArrayList<>();
@@ -180,7 +189,6 @@ public class TimelineCountSnapshots {
             chunkEvents += session.eventCount();
         }
         total += countChunk(chunk, quietBefore, scopes);
-        snapshots.put(canonicalKey, new Snapshot(total, startedAt));
 
         return total;
     }

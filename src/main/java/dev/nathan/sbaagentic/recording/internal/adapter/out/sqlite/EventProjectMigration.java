@@ -49,18 +49,35 @@ final class EventProjectMigration {
             // A full path can exceed the maximum size of a PostgreSQL B-tree entry.
             jdbc.execute("CREATE INDEX IF NOT EXISTS idx_agent_events_project ON agent_events USING hash(project_key)");
         } else {
-            jdbc.execute(
-                    "CREATE INDEX IF NOT EXISTS idx_agent_events_project_session ON agent_events(project_key, session_id)");
+            jdbc.execute("CREATE INDEX IF NOT EXISTS idx_agent_events_project_session ON agent_events(project_key,"
+                    + " session_id)");
             jdbc.execute(
                     "CREATE INDEX IF NOT EXISTS idx_agent_events_project_chronology_v1 ON agent_events(project_key, "
                             + SqlInstant.column("observed_at", false).indexColumns() + ")");
+            analyzeProjectIndexes();
+        }
+    }
+
+    // Without statistics SQLite estimates that a project has only a few rows. It then
+    // scans thousands of events to hydrate ten IDs or find a handful of milestones.
+    private void analyzeProjectIndexes() {
+        boolean hasStats = Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE name='sqlite_stat1')", Boolean.class));
+        List<String> analyzed = hasStats
+                ? jdbc.queryForList("SELECT idx FROM sqlite_stat1 WHERE tbl='agent_events'", String.class)
+                : List.of();
+        for (String name : List.of("idx_agent_events_project_session", "idx_agent_events_project_chronology_v1")) {
+            if (!analyzed.contains(name)) {
+                jdbc.execute("ANALYZE " + name);
+            }
         }
     }
 
     private void ensureColumns() {
         if (postgres) {
             jdbc.execute(
-                    "ALTER TABLE agent_events ADD COLUMN IF NOT EXISTS recorded_project TEXT, ADD COLUMN IF NOT EXISTS project_key TEXT");
+                    "ALTER TABLE agent_events ADD COLUMN IF NOT EXISTS recorded_project TEXT, ADD COLUMN IF NOT EXISTS"
+                            + " project_key TEXT");
 
             return;
         }
@@ -75,11 +92,11 @@ final class EventProjectMigration {
     private Object fillBatch(Object after) {
         String key = "e." + identity;
         String query = """
-                SELECT %s, e.metadata_json, s.cwd FROM agent_events e
-                  LEFT JOIN agent_sessions s ON s.id = e.session_id
-                 WHERE e.project_key IS NULL %s
-                 ORDER BY %s LIMIT ?
-                """.formatted(key, after == null ? "" : "AND " + key + " > ?", key);
+            SELECT %s, e.metadata_json, s.cwd FROM agent_events e
+              LEFT JOIN agent_sessions s ON s.id = e.session_id
+             WHERE e.project_key IS NULL %s
+             ORDER BY %s LIMIT ?
+            """.formatted(key, after == null ? "" : "AND " + key + " > ?", key);
         List<Object[]> rows = jdbc.query(
                 connection -> {
                     var statement = connection.prepareStatement(query);

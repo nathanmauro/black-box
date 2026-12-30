@@ -27,6 +27,9 @@ public interface ProjectCatalogStore {
 
     long countTimelineBlocks(String canonicalKey);
 
+    /** Whether a whole-project count can run as one read within this backend's read budget. */
+    boolean supportsDirectTimelineCount();
+
     /** A project session with the event count its session row records. */
     record CountedSession(String id, Instant lastSeenAt, long eventCount) {}
 

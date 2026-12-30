@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
 import dev.nathan.sbaagentic.query.EventQuery;
 import dev.nathan.sbaagentic.query.EventQuery.Field;
+import dev.nathan.sbaagentic.query.SqlEventType;
 import dev.nathan.sbaagentic.query.SqlInstant;
 import dev.nathan.sbaagentic.recording.AgentEvent;
 import dev.nathan.sbaagentic.recording.AgentSession;
@@ -266,6 +267,12 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
         String columns = SqlInstant.column("observed_at", postgres).indexColumns();
         // Additive derived indexes: canonical timestamps and the existing raw-time indexes stay
         // intact. SQLite requires index expressions to match the querying expressions exactly.
+        if (postgres) {
+            // The existing source-first index cannot seek directly to a kind across sources.
+            jdbcTemplate.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_agent_events_type_chronology_v1 ON agent_events (event_type, "
+                            + columns + ") WHERE " + SqlEventType.INDEX_PREDICATE);
+        }
         jdbcTemplate.execute(
                 "CREATE INDEX IF NOT EXISTS idx_agent_events_chronology_v1 ON agent_events (" + columns + ")");
         jdbcTemplate.execute(
@@ -719,10 +726,10 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
 
         return jdbcTemplate.query(
                 """
-                        SELECT id, source, client_session_id, title, cwd, %s AS summary, started_at, last_seen_at, event_count, spawned_by,
-                                   first_human_turn
-                          FROM agent_sessions
-                        """.formatted(includeSummary ? "summary" : "NULL")
+                SELECT id, source, client_session_id, title, cwd, %s AS summary, started_at, last_seen_at, event_count, spawned_by,
+                           first_human_turn
+                  FROM agent_sessions
+                """.formatted(includeSummary ? "summary" : "NULL")
                         + filter
                         + """
                          ORDER BY %s
@@ -934,12 +941,12 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
 
         List<Object> args = new ArrayList<>();
         String from = """
-                SELECT e.id, e.session_id, e.source, e.client_session_id, e.turn_id, e.event_type,
-                       e.role, e.text, e.tool_name, e.tool_input_json, e.tool_output_json, e.metadata_json,
-                       e.observed_at, e.human_text, %s AS cwd, s.title AS session_title
-                  FROM agent_events e
-                  JOIN agent_sessions s ON s.id = e.session_id
-                """.formatted(EventProject.DIRECTORY);
+            SELECT e.id, e.session_id, e.source, e.client_session_id, e.turn_id, e.event_type,
+                   e.role, e.text, e.tool_name, e.tool_input_json, e.tool_output_json, e.metadata_json,
+                   e.observed_at, e.human_text, %s AS cwd, s.title AS session_title
+              FROM agent_events e
+              JOIN agent_sessions s ON s.id = e.session_id
+            """.formatted(EventProject.DIRECTORY);
         StringBuilder sql = new StringBuilder(" WHERE 1=1\n");
         if (hardSessionId != null) {
             sql.append("   AND e.session_id = ?\n");

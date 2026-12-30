@@ -42,14 +42,17 @@ public class FacetTupleProbe {
     private record Scenario(String name, String query, int count) {}
 
     private static final class CandidateJdbc extends JdbcTemplate {
+        private final JdbcTemplate fixture;
         private final String prefix;
         private final String suffix;
         final Map<Key, Long> buckets = new LinkedHashMap<>();
         boolean candidate;
         boolean recognized;
 
-        CandidateJdbc(Connection cx) throws Exception {
-            super(new SingleConnectionDataSource(cx, true));
+        CandidateJdbc(JdbcTemplate fixture) throws Exception {
+            // The server binds a fresh template to a pooled SQLite reader. Keep the
+            // fixture connection on the delegate so every query reaches this observer.
+            this.fixture = fixture;
             var method = RecordingSqlStore.class.getDeclaredMethod("groupedFacetCounts", CharSequence.class);
             method.setAccessible(true);
             String shipped = (String) method.invoke(null, MARKER);
@@ -65,7 +68,7 @@ public class FacetTupleProbe {
                 String matched = sql.substring(prefix.length(), sql.length() - suffix.length());
                 sql = TUPLES.formatted(matched);
             }
-            super.query(
+            fixture.query(
                     sql,
                     rs -> {
                         var key = new Key(rs.getString("field"), rs.getString("value"));
@@ -94,11 +97,13 @@ public class FacetTupleProbe {
         try (Connection cx = open(folder, pg);
                 var fixture = isolate(cx, pg)) {
             seed(cx, pg);
-            var jdbc = new CandidateJdbc(cx);
+            var connection = new JdbcTemplate(new SingleConnectionDataSource(cx, true));
+            var jdbc = new CandidateJdbc(connection);
             var clock = Clock.systemUTC();
-            var fts = new EventFtsIndex(jdbc, clock) {
+            var fts = new EventFtsIndex(connection, clock) {
                 @Override
                 public boolean ready() {
+
                     return !pg;
                 }
             };
@@ -128,9 +133,10 @@ public class FacetTupleProbe {
                     throw new IllegalStateException("Unexpected free-text facet result with FTS unavailable");
                 }
                 report.put("freeTextReason", skipped.reason());
-                report.put("workMem", jdbc.queryForObject("SHOW work_mem", String.class));
+                report.put("workMem", connection.queryForObject("SHOW work_mem", String.class));
                 report.put(
-                        "parallelWorkers", jdbc.queryForObject("SHOW max_parallel_workers_per_gather", String.class));
+                        "parallelWorkers",
+                        connection.queryForObject("SHOW max_parallel_workers_per_gather", String.class));
             }
             for (var item : cases) {
                 var a = new ArrayList<Double>();
@@ -183,6 +189,7 @@ public class FacetTupleProbe {
 
     static Connection open(Path folder, boolean pg) throws Exception {
         if (!pg) {
+
             return DriverManager.getConnection(
                     "jdbc:sqlite:" + folder.resolve("fixture.db").toAbsolutePath());
         }
@@ -214,6 +221,7 @@ public class FacetTupleProbe {
 
     static AutoCloseable isolate(Connection cx, boolean pg) throws Exception {
         if (!pg) {
+
             return () -> {};
         }
         String schema = "facet_tuple_" + UUID.randomUUID().toString().replace("-", "");
@@ -299,6 +307,7 @@ public class FacetTupleProbe {
     }
 
     private static String series(int count) {
+
         return "WITH RECURSIVE ns(n) AS (VALUES(0) UNION ALL SELECT n+1 FROM ns WHERE n+1<" + count + ") ";
     }
 }

@@ -59,21 +59,21 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
      * share an input_order, which saves never write.
      */
     private static final String MELD_INPUTS_SQL = """
-            SELECT i.meld_id, i.session_id, i.metadata_json AS input_metadata, s.id AS existing_id,
-                   s.source, s.client_session_id, s.title, s.cwd, s.started_at, s.last_seen_at, s.event_count
-              FROM session_meld_inputs i
-              LEFT JOIN agent_sessions s ON s.id = i.session_id
-             WHERE i.meld_id IN (%s)
-             ORDER BY i.meld_id, i.input_order, i.session_id
-            """;
+        SELECT i.meld_id, i.session_id, i.metadata_json AS input_metadata, s.id AS existing_id,
+               s.source, s.client_session_id, s.title, s.cwd, s.started_at, s.last_seen_at, s.event_count
+          FROM session_meld_inputs i
+          LEFT JOIN agent_sessions s ON s.id = i.session_id
+         WHERE i.meld_id IN (%s)
+         ORDER BY i.meld_id, i.input_order, i.session_id
+        """;
 
     private static final String SESSION_CANONICAL_KEY_SQL = """
-            CASE
-              WHEN s.cwd IS NULL OR trim(s.cwd) = '' THEN '__no_project__'
-              WHEN rtrim(trim(s.cwd), '/') = '' THEN '/'
-              ELSE rtrim(trim(s.cwd), '/')
-            END
-            """;
+        CASE
+          WHEN s.cwd IS NULL OR trim(s.cwd) = '' THEN '__no_project__'
+          WHEN rtrim(trim(s.cwd), '/') = '' THEN '/'
+          ELSE rtrim(trim(s.cwd), '/')
+        END
+        """;
 
     static final String PROJECT_FILTER = "e.project_key IN (%s)";
 
@@ -84,54 +84,54 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
      * last so a guard match without a full marker can fall through only after every other match.
      */
     static final String STORYLINE_PREDICATE = """
-            (
-              CASE
-                WHEN lower(coalesce(e.event_type, '')) IN ('decision', 'handoff') THEN 1
-                WHEN lower(coalesce(e.role, '')) = 'assistant'
-                     AND trim(coalesce(e.text, '')) <> '' THEN 1
-                WHEN e.tool_name IS NOT NULL THEN 1
-                WHEN lower(coalesce(e.event_type, '')) LIKE '%tool%'
-                  OR lower(coalesce(e.event_type, '')) LIKE '%error%'
-                  OR lower(coalesce(e.event_type, '')) LIKE '%fail%' THEN 1
-                WHEN e.metadata_json LIKE '%"kind":"%' THEN (
-                  lower(coalesce(e.metadata_json, '')) LIKE '%"kind":"decision"%'
-                  OR lower(coalesce(e.metadata_json, '')) LIKE '%"kind":"handoff"%'
-                )
-                ELSE 0
-              END
+        (
+          CASE
+            WHEN lower(coalesce(e.event_type, '')) IN ('decision', 'handoff') THEN 1
+            WHEN lower(coalesce(e.role, '')) = 'assistant'
+                 AND trim(coalesce(e.text, '')) <> '' THEN 1
+            WHEN e.tool_name IS NOT NULL THEN 1
+            WHEN lower(coalesce(e.event_type, '')) LIKE '%tool%'
+              OR lower(coalesce(e.event_type, '')) LIKE '%error%'
+              OR lower(coalesce(e.event_type, '')) LIKE '%fail%' THEN 1
+            WHEN e.metadata_json LIKE '%"kind":"%' THEN (
+              lower(coalesce(e.metadata_json, '')) LIKE '%"kind":"decision"%'
+              OR lower(coalesce(e.metadata_json, '')) LIKE '%"kind":"handoff"%'
             )
-            """;
+            ELSE 0
+          END
+        )
+        """;
 
     /**
      * Events per session that match a predicate. With the trivial predicate SQLite reads only a
      * session index. The first %s is the session id placeholder list, the second the predicate.
      */
     static final String SESSION_EVENTS_SQL = """
-            SELECT e.session_id, COUNT(*) AS events
-              FROM agent_events e
-             WHERE e.session_id IN (%s)
-               AND %s
-             GROUP BY e.session_id
-            """;
+        SELECT e.session_id, COUNT(*) AS events
+          FROM agent_events e
+         WHERE e.session_id IN (%s)
+           AND %s
+         GROUP BY e.session_id
+        """;
 
     /**
      * One slice of a session's storyline count: the next events in rowid order, keyed from the
      * session index alone. Without INDEXED BY, SQLite may walk the whole table in rowid order.
      */
     static final String STORYLINE_SLICE_SQL = """
-            SELECT COUNT(*) AS examined,
-                   COALESCE(SUM(CASE WHEN e.project_key IN (%s) THEN %s ELSE 0 END), 0) AS storyline,
-                   MAX(c.rid) AS last_rid
-              FROM (
-                SELECT e.rowid AS rid
-                  FROM agent_events e INDEXED BY idx_agent_events_session_observed
-                 WHERE e.session_id = ?
-                   AND e.rowid > ?
-                 ORDER BY e.rowid
-                 LIMIT ?
-              ) c
-              JOIN agent_events e ON e.rowid = c.rid
-            """;
+        SELECT COUNT(*) AS examined,
+               COALESCE(SUM(CASE WHEN e.project_key IN (%s) THEN %s ELSE 0 END), 0) AS storyline,
+               MAX(c.rid) AS last_rid
+          FROM (
+            SELECT e.rowid AS rid
+              FROM agent_events e INDEXED BY idx_agent_events_session_observed
+             WHERE e.session_id = ?
+               AND e.rowid > ?
+             ORDER BY e.rowid
+             LIMIT ?
+          ) c
+          JOIN agent_events e ON e.rowid = c.rid
+        """;
 
     /**
      * SQLite lazily evaluates CASE branches. The bare LIKE guard is ASCII-case-insensitive under
@@ -139,20 +139,20 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
      * would incorrectly reject mixed-case metadata keys.
      */
     static final String MILESTONE_PREDICATE = """
-            (
-              CASE
-                WHEN lower(coalesce(e.event_type, '')) IN ('decision', 'handoff', 'observation', 'projection')
-                  THEN 1
-                WHEN e.metadata_json LIKE '%"kind":"%' THEN (
-                  lower(coalesce(e.metadata_json, '')) LIKE '%"kind":"decision"%'
-                  OR lower(coalesce(e.metadata_json, '')) LIKE '%"kind":"handoff"%'
-                  OR lower(coalesce(e.metadata_json, '')) LIKE '%"kind":"observation"%'
-                  OR lower(coalesce(e.metadata_json, '')) LIKE '%"kind":"projection"%'
-                )
-                ELSE 0
-              END
+        (
+          CASE
+            WHEN lower(coalesce(e.event_type, '')) IN ('decision', 'handoff', 'observation', 'projection')
+              THEN 1
+            WHEN e.metadata_json LIKE '%"kind":"%' THEN (
+              lower(coalesce(e.metadata_json, '')) LIKE '%"kind":"decision"%'
+              OR lower(coalesce(e.metadata_json, '')) LIKE '%"kind":"handoff"%'
+              OR lower(coalesce(e.metadata_json, '')) LIKE '%"kind":"observation"%'
+              OR lower(coalesce(e.metadata_json, '')) LIKE '%"kind":"projection"%'
             )
-            """;
+            ELSE 0
+          END
+        )
+        """;
 
     private final JdbcTemplate jdbcTemplate;
     private final ProjectSqlDialect dialect;
@@ -217,13 +217,13 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
         String order = SqlInstant.column("e.observed_at", dialect == ProjectSqlDialect.POSTGRES)
                 .expression();
         String activity = """
-                SELECT totals.project_key, totals.events,
-                       (SELECT e.observed_at FROM agent_events e WHERE e.project_key = totals.project_key
-                         ORDER BY %1$s, e.id LIMIT 1) AS first_event,
-                       (SELECT e.observed_at FROM agent_events e WHERE e.project_key = totals.project_key
-                         ORDER BY %1$s DESC, e.id DESC LIMIT 1) AS last_event
-                  FROM (SELECT project_key, COUNT(*) AS events FROM agent_events GROUP BY project_key) totals
-                """.formatted(order);
+            SELECT totals.project_key, totals.events,
+                   (SELECT e.observed_at FROM agent_events e WHERE e.project_key = totals.project_key
+                     ORDER BY %1$s, e.id LIMIT 1) AS first_event,
+                   (SELECT e.observed_at FROM agent_events e WHERE e.project_key = totals.project_key
+                     ORDER BY %1$s DESC, e.id DESC LIMIT 1) AS last_event
+              FROM (SELECT project_key, COUNT(*) AS events FROM agent_events GROUP BY project_key) totals
+            """.formatted(order);
         jdbcTemplate.query(activity, rs -> {
             String canonical = aliases.resolve(rs.getString("project_key"));
             MutableSummary summary = grouped.computeIfAbsent(canonical, MutableSummary::new);
@@ -333,36 +333,44 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                 sessionIds.toArray());
     }
 
+    public boolean supportsDirectTimelineCount() {
+        return dialect == ProjectSqlDialect.POSTGRES;
+    }
+
     public long countTimelineBlocks(String canonicalKey) {
         List<String> scopes = aliasService.scopesFor(canonicalKey);
         List<Object> args = new ArrayList<>(scopes);
         args.addAll(scopes);
-        Long count =
-                jdbcTemplate.queryForObject(countTimelineBlocksSql(scopes.size(), dialect), Long.class, args.toArray());
+        boolean indexed = dialect == ProjectSqlDialect.POSTGRES
+                && scopes.stream().allMatch(path -> path.length() <= ProjectEventIndexes.MAX_INDEXED_CHARACTERS);
+        Long count = jdbcTemplate.queryForObject(
+                countTimelineBlocksSql(scopes.size(), dialect, indexed), Long.class, args.toArray());
 
         return count == null ? 0 : count;
     }
 
     static String countTimelineBlocksSql(int scopeCount) {
-        return countTimelineBlocksSql(scopeCount, ProjectSqlDialect.SQLITE);
+        return countTimelineBlocksSql(scopeCount, ProjectSqlDialect.SQLITE, false);
     }
 
-    private static String countTimelineBlocksSql(int scopeCount, ProjectSqlDialect dialect) {
+    private static String countTimelineBlocksSql(int scopeCount, ProjectSqlDialect dialect, boolean indexed) {
+        String filter = PROJECT_FILTER.formatted(placeholders(scopeCount));
+        if (indexed) {
+            filter += " AND " + ProjectEventIndexes.SHORT_PATH;
+        }
+
         return """
-                SELECT (
-                    SELECT COUNT(*)
-                      FROM agent_events e
-                     WHERE %s
-                       AND %s
-                ) + (
-                    SELECT COUNT(*)
-                      FROM session_melds m
-                     WHERE m.project_key IN (%s)
-                )
-                """.formatted(
-                        PROJECT_FILTER.formatted(placeholders(scopeCount)),
-                        dialect.predicate(STORYLINE_PREDICATE),
-                        placeholders(scopeCount));
+            SELECT (
+                SELECT COUNT(*)
+                  FROM agent_events e
+                 WHERE %s
+                   AND %s
+            ) + (
+                SELECT COUNT(*)
+                  FROM session_melds m
+                 WHERE m.project_key IN (%s)
+            )
+            """.formatted(filter, dialect.predicate(STORYLINE_PREDICATE), placeholders(scopeCount));
     }
 
     public List<String> timelineScopes(String canonicalKey) {
@@ -529,6 +537,7 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                 sql,
                 (rs, row) -> {
                     if (rs.getInt(2) < budget) return null;
+
                     try {
                         return wholeSecond(Instant.parse(rs.getString(1)));
                     } catch (java.time.format.DateTimeParseException invalidLegacyTime) {
@@ -585,61 +594,61 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
     private static String timelineBlocksSelect(
             int scopeCount, ProjectSqlDialect dialect, String eventBounds, String meldBounds, boolean includeSeekId) {
         return """
-                SELECT *
-                  FROM (
-                        SELECT e.id, %s
-                               'raw_event' AS source_type,
-                               e.session_id,
-                               e.source,
-                               e.client_session_id,
-                               e.turn_id,
-                               e.event_type,
-                               e.role,
-                               e.text,
-                               e.tool_name,
-                               e.tool_input_json,
-                               e.tool_output_json,
-                               e.metadata_json,
-                               e.observed_at,
-                               s.title AS session_title,
-                               %s AS cwd,
-                               NULL AS meld_title,
-                               NULL AS meld_provider,
-                               NULL AS meld_model,
-                               NULL AS meld_prompt_version,
-                               NULL AS meld_execution_mode,
-                               NULL AS meld_saved_from_preview
-                          FROM agent_events e
-                          JOIN agent_sessions s ON e.session_id = s.id
-                         WHERE %s
-                           AND %s %s
-                        UNION ALL
-                        SELECT m.id, %s
-                               'saved_meld' AS source_type,
-                               NULL AS session_id,
-                               'meld' AS source,
-                               NULL AS client_session_id,
-                               NULL AS turn_id,
-                               'SavedMeld' AS event_type,
-                               'synthesis' AS role,
-                               m.body AS text,
-                               NULL AS tool_name,
-                               NULL AS tool_input_json,
-                               NULL AS tool_output_json,
-                               m.metadata_json,
-                               m.created_at AS observed_at,
-                               NULL AS session_title,
-                               NULL AS cwd,
-                               m.title AS meld_title,
-                               m.provider AS meld_provider,
-                               m.model AS meld_model,
-                               m.prompt_version AS meld_prompt_version,
-                               m.execution_mode AS meld_execution_mode,
-                               m.saved_from_preview AS meld_saved_from_preview
-                          FROM session_melds m
-                         WHERE m.project_key IN (%s) %s
-                       ) blocks
-                """.formatted(
+            SELECT *
+              FROM (
+                    SELECT e.id, %s
+                           'raw_event' AS source_type,
+                           e.session_id,
+                           e.source,
+                           e.client_session_id,
+                           e.turn_id,
+                           e.event_type,
+                           e.role,
+                           e.text,
+                           e.tool_name,
+                           e.tool_input_json,
+                           e.tool_output_json,
+                           e.metadata_json,
+                           e.observed_at,
+                           s.title AS session_title,
+                           %s AS cwd,
+                           NULL AS meld_title,
+                           NULL AS meld_provider,
+                           NULL AS meld_model,
+                           NULL AS meld_prompt_version,
+                           NULL AS meld_execution_mode,
+                           NULL AS meld_saved_from_preview
+                      FROM agent_events e
+                      JOIN agent_sessions s ON e.session_id = s.id
+                     WHERE %s
+                       AND %s %s
+                    UNION ALL
+                    SELECT m.id, %s
+                           'saved_meld' AS source_type,
+                           NULL AS session_id,
+                           'meld' AS source,
+                           NULL AS client_session_id,
+                           NULL AS turn_id,
+                           'SavedMeld' AS event_type,
+                           'synthesis' AS role,
+                           m.body AS text,
+                           NULL AS tool_name,
+                           NULL AS tool_input_json,
+                           NULL AS tool_output_json,
+                           m.metadata_json,
+                           m.created_at AS observed_at,
+                           NULL AS session_title,
+                           NULL AS cwd,
+                           m.title AS meld_title,
+                           m.provider AS meld_provider,
+                           m.model AS meld_model,
+                           m.prompt_version AS meld_prompt_version,
+                           m.execution_mode AS meld_execution_mode,
+                           m.saved_from_preview AS meld_saved_from_preview
+                      FROM session_melds m
+                     WHERE m.project_key IN (%s) %s
+                   ) blocks
+            """.formatted(
                         includeSeekId ? seekIdColumn(dialect, "e") : "",
                         EventProject.DIRECTORY,
                         PROJECT_FILTER.formatted(placeholders(scopeCount)),
@@ -680,24 +689,24 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
 
     private static String timelineBlocksForSessionSql(int scopeCount, ProjectSqlDialect dialect) {
         return """
-                SELECT e.id, 'raw_event' AS source_type,
-                       e.session_id, e.source, e.client_session_id, e.turn_id, e.event_type,
-                       e.role, e.text, e.tool_name, e.tool_input_json, e.tool_output_json,
-                       e.metadata_json, e.observed_at, s.title AS session_title, %s AS cwd,
-                       NULL AS meld_title,
-                       NULL AS meld_provider,
-                       NULL AS meld_model,
-                       NULL AS meld_prompt_version,
-                       NULL AS meld_execution_mode,
-                       NULL AS meld_saved_from_preview
-                  FROM agent_events e
-                  JOIN agent_sessions s ON e.session_id = s.id
-                 WHERE %s
-                   AND e.session_id = ?
-                   AND %s
-                 ORDER BY %s ASC
-                 LIMIT ?
-                """.formatted(
+            SELECT e.id, 'raw_event' AS source_type,
+                   e.session_id, e.source, e.client_session_id, e.turn_id, e.event_type,
+                   e.role, e.text, e.tool_name, e.tool_input_json, e.tool_output_json,
+                   e.metadata_json, e.observed_at, s.title AS session_title, %s AS cwd,
+                   NULL AS meld_title,
+                   NULL AS meld_provider,
+                   NULL AS meld_model,
+                   NULL AS meld_prompt_version,
+                   NULL AS meld_execution_mode,
+                   NULL AS meld_saved_from_preview
+              FROM agent_events e
+              JOIN agent_sessions s ON e.session_id = s.id
+             WHERE %s
+               AND e.session_id = ?
+               AND %s
+             ORDER BY %s ASC
+             LIMIT ?
+            """.formatted(
                         EventProject.DIRECTORY,
                         PROJECT_FILTER.formatted(placeholders(scopeCount)),
                         dialect.predicate(STORYLINE_PREDICATE),
@@ -709,10 +718,10 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
         List<CaptureRow> captures = new ArrayList<>(recentEventCaptures(scopes, safeLimit));
         captures.addAll(
                 jdbcTemplate.query("""
-                SELECT id, title, body, metadata_json, created_at
-                  FROM session_melds
-                 WHERE project_key IN (%s)
-                """.formatted(placeholders(scopes.size())), this::mapMeldCapture, scopes.toArray()));
+                    SELECT id, title, body, metadata_json, created_at
+                      FROM session_melds
+                     WHERE project_key IN (%s)
+                    """.formatted(placeholders(scopes.size())), this::mapMeldCapture, scopes.toArray()));
 
         return captures.stream()
                 .sorted(Comparator.comparing(CaptureRow::observedAt, Comparator.nullsLast(Comparator.reverseOrder()))
@@ -740,17 +749,17 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
 
     private static String totalCapturesSql(int scopeCount, ProjectSqlDialect dialect) {
         return """
-                SELECT (
-                    SELECT COUNT(*)
-                      FROM agent_events e
-                     WHERE %s
-                       AND %s
-                ) + (
-                    SELECT COUNT(*)
-                      FROM session_melds m
-                     WHERE m.project_key IN (%s)
-                )
-                """.formatted(
+            SELECT (
+                SELECT COUNT(*)
+                  FROM agent_events e
+                 WHERE %s
+                   AND %s
+            ) + (
+                SELECT COUNT(*)
+                  FROM session_melds m
+                 WHERE m.project_key IN (%s)
+            )
+            """.formatted(
                         PROJECT_FILTER.formatted(placeholders(scopeCount)),
                         dialect.predicate(MILESTONE_PREDICATE),
                         placeholders(scopeCount));
@@ -770,22 +779,22 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
 
     private static String recentEventCapturesSql(int scopeCount, ProjectSqlDialect dialect) {
         return """
-                SELECT e.id,
-                       e.event_type,
-                       e.session_id,
-                       s.title AS session_title,
-                       e.client_session_id,
-                       e.source,
-                       e.text,
-                       e.metadata_json,
-                       e.observed_at
-                  FROM agent_events e
-                  JOIN agent_sessions s ON e.session_id = s.id
-                 WHERE %s
-                   AND %s
-                 ORDER BY %s DESC, e.id DESC
-                 LIMIT ?
-                """.formatted(
+            SELECT e.id,
+                   e.event_type,
+                   e.session_id,
+                   s.title AS session_title,
+                   e.client_session_id,
+                   e.source,
+                   e.text,
+                   e.metadata_json,
+                   e.observed_at
+              FROM agent_events e
+              JOIN agent_sessions s ON e.session_id = s.id
+             WHERE %s
+               AND %s
+             ORDER BY %s DESC, e.id DESC
+             LIMIT ?
+            """.formatted(
                         PROJECT_FILTER.formatted(placeholders(scopeCount)),
                         dialect.predicate(MILESTONE_PREDICATE),
                         dialect.sortableInstant("e.observed_at"));
@@ -940,12 +949,12 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
         List<String> scopes = aliasService.scopesFor(canonicalKey);
 
         return savedMelds("""
-                SELECT id, project_key, title, body, provider, model, prompt_version,
-                       execution_mode, saved_from_preview, metadata_json, created_at
-                  FROM session_melds
-                 WHERE project_key IN (%s)
-                 ORDER BY created_at DESC
-                """.formatted(placeholders(scopes.size())), scopes.toArray());
+            SELECT id, project_key, title, body, provider, model, prompt_version,
+                   execution_mode, saved_from_preview, metadata_json, created_at
+              FROM session_melds
+             WHERE project_key IN (%s)
+             ORDER BY created_at DESC
+            """.formatted(placeholders(scopes.size())), scopes.toArray());
     }
 
     /**

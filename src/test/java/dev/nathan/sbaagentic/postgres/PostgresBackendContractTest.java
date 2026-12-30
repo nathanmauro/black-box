@@ -9,6 +9,7 @@ import dev.nathan.sbaagentic.SbaAgenticApplication;
 import dev.nathan.sbaagentic.memory.internal.adapter.out.sqlite.BruteForceVectorStore;
 import dev.nathan.sbaagentic.memory.internal.adapter.out.sqlite.SqliteVecVectorStore;
 import dev.nathan.sbaagentic.memory.internal.application.port.EmbeddingStore;
+import dev.nathan.sbaagentic.memory.internal.application.port.IdeaEventReader;
 import dev.nathan.sbaagentic.memory.internal.application.port.MemoryVectorStore;
 import dev.nathan.sbaagentic.memory.internal.domain.EmbeddingVector;
 import dev.nathan.sbaagentic.project.internal.application.port.ProjectCatalogStore;
@@ -72,6 +73,70 @@ class PostgresBackendContractTest {
             connection.createStatement().execute("CREATE SCHEMA " + schema);
         }
         startApp();
+    }
+
+    @Test
+    void typedReadsCanSeekByKindThenNanosecondTimeAndId() {
+        String index = jdbc.queryForObject("""
+            SELECT indexdef FROM pg_indexes
+             WHERE schemaname = current_schema() AND tablename = 'agent_events'
+               AND indexname = 'idx_agent_events_type_chronology_v1'
+            """, String.class);
+        assertThat(index)
+                .contains("USING btree (event_type,", "observed_at", "000000000")
+                .contains(" DESC, id DESC) WHERE", "char_length(event_type)");
+    }
+
+    @Test
+    void aLongCustomTypeStillFitsTheSourceIndexAndRemainsReadable() {
+        // This fits the existing source index. Adding the comparison key and UUID to
+        // the same uncompressible value would exceed PostgreSQL's B-tree entry limit.
+        var random = new java.util.Random(19);
+        var type = new StringBuilder();
+        for (int i = 0; i < 2630; i++) {
+            type.append((char) ('a' + random.nextInt(26)));
+        }
+        var body = Map.of(
+                "source",
+                "one",
+                "clientSessionId",
+                "custom-type",
+                "eventType",
+                type.toString(),
+                "observedAt",
+                "2026-01-02T03:04:05Z");
+        String id = post("/api/events", body).path("eventId").asText();
+        assertThat(app.getBean(IdeaEventReader.class).eventsOfType(type.toString(), null, 1))
+                .extracting(row -> row.event().id())
+                .containsExactly(id);
+    }
+
+    @Test
+    void timelineCountsIncludePathsTooLargeForOneIndexEntry() {
+        String shortPath = repo + "/short";
+        String longPath = repo + "/文".repeat(1000);
+        String shared = "both-" + UUID.randomUUID();
+        for (String client : List.of(shared, "long-" + UUID.randomUUID())) {
+            for (String path : client.equals(shared) ? List.of(shortPath, longPath) : List.of(longPath)) {
+                post(
+                        "/api/events",
+                        Map.of(
+                                "source",
+                                "codex",
+                                "clientSessionId",
+                                client,
+                                "eventType",
+                                "Decision",
+                                "cwd",
+                                shortPath,
+                                "metadata",
+                                Map.of("repo", path)));
+            }
+        }
+        var catalog = app.getBean(ProjectCatalogStore.class);
+        assertThat(catalog.supportsDirectTimelineCount()).isTrue();
+        assertThat(catalog.countTimelineBlocks(shortPath)).isOne();
+        assertThat(catalog.countTimelineBlocks(longPath)).isEqualTo(2);
     }
 
     @Test

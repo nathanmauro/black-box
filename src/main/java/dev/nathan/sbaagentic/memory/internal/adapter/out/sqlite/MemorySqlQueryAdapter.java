@@ -11,6 +11,7 @@ import dev.nathan.sbaagentic.memory.internal.application.port.IdeaEventReader;
 import dev.nathan.sbaagentic.memory.internal.application.port.RankedRecallReader;
 import dev.nathan.sbaagentic.query.EventQuery;
 import dev.nathan.sbaagentic.query.EventQuery.Field;
+import dev.nathan.sbaagentic.query.SqlEventType;
 import dev.nathan.sbaagentic.query.SqlInstant;
 import dev.nathan.sbaagentic.recording.AgentEvent;
 import dev.nathan.sbaagentic.recording.EventProject;
@@ -67,10 +68,10 @@ public class MemorySqlQueryAdapter
     private static final String TEXT_INDEX_MEMBER = "+e.rowid IN (SELECT rowid FROM event_fts WHERE event_fts MATCH ?)";
 
     private static final String RECALL_EVENT_COLUMNS = """
-            e.id, e.session_id, e.source, e.client_session_id, e.turn_id, e.event_type,
-            e.role, e.text, e.tool_name, e.tool_input_json, e.tool_output_json, e.metadata_json,
-            e.observed_at, s.cwd AS recall_cwd
-            """;
+        e.id, e.session_id, e.source, e.client_session_id, e.turn_id, e.event_type,
+        e.role, e.text, e.tool_name, e.tool_input_json, e.tool_output_json, e.metadata_json,
+        e.observed_at, s.cwd AS recall_cwd
+        """;
 
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
@@ -412,15 +413,15 @@ public class MemorySqlQueryAdapter
     /** Distinct values of an indexed column, found by seeking from one value to the next. */
     private List<String> matchingNames(String column, String needle) {
         String sql = """
-                WITH RECURSIVE names(name) AS (
-                  SELECT min(%1$s) FROM agent_events
-                  UNION ALL
-                  SELECT (SELECT min(%1$s) FROM agent_events WHERE %1$s > names.name)
-                    FROM names
-                   WHERE names.name IS NOT NULL
-                )
-                SELECT name FROM names WHERE name IS NOT NULL
-                """.formatted(column);
+            WITH RECURSIVE names(name) AS (
+              SELECT min(%1$s) FROM agent_events
+              UNION ALL
+              SELECT (SELECT min(%1$s) FROM agent_events WHERE %1$s > names.name)
+                FROM names
+               WHERE names.name IS NOT NULL
+            )
+            SELECT name FROM names WHERE name IS NOT NULL
+            """.formatted(column);
 
         return jdbcTemplate.queryForList(sql, String.class).stream()
                 .filter(name -> name.toLowerCase(Locale.ROOT).contains(needle))
@@ -584,6 +585,7 @@ public class MemorySqlQueryAdapter
     public List<String> eligibleRecallIds(
             List<String> kinds, Instant since, List<String> scopes, boolean includeSuperseded) {
         if (kinds.isEmpty()) return List.of();
+
         List<Object> args = new ArrayList<>(kinds);
         SqlInstant.bind(args, since);
         StringBuilder sql = recallSql(kinds, "e.id");
@@ -627,6 +629,7 @@ public class MemorySqlQueryAdapter
     public List<AgentEvent> recallPageEvents(
             List<String> ids, int limit, List<String> kinds, Instant since, RecallFilter filter) {
         if (limit <= 0 || ids.isEmpty() || kinds.isEmpty()) return List.of();
+
         List<Object> args = new ArrayList<>(kinds);
         SqlInstant.bind(args, since);
         StringBuilder sql = recallSql(kinds, RECALL_EVENT_COLUMNS);
@@ -649,12 +652,15 @@ public class MemorySqlQueryAdapter
     }
 
     private StringBuilder recallSql(List<String> eventTypes, String columns) {
-        return new StringBuilder("""
-                SELECT %s
-                  FROM agent_events e JOIN agent_sessions s ON e.session_id = s.id
-                 WHERE e.event_type IN (%s) AND %s >= ?
-                """.formatted(
+        StringBuilder sql = new StringBuilder("""
+            SELECT %s
+              FROM agent_events e JOIN agent_sessions s ON e.session_id = s.id
+             WHERE e.event_type IN (%s) AND %s >= ?
+            """.formatted(
                 columns, String.join(", ", Collections.nCopies(eventTypes.size(), "?")), observedTime.expression()));
+        SqlEventType.constrainIndex(sql, postgres, eventTypes);
+
+        return sql;
     }
 
     private void appendRecallFilters(
@@ -732,12 +738,13 @@ public class MemorySqlQueryAdapter
         List<Object> args = new ArrayList<>();
         args.add(eventType);
         StringBuilder sql = new StringBuilder("""
-                SELECT e.id, e.session_id, e.source, e.client_session_id, e.turn_id, e.event_type,
-                       e.role, e.text, e.tool_name, e.tool_input_json, e.tool_output_json, e.metadata_json,
-                       e.observed_at, %s AS typed_cwd
-                  FROM agent_events e
-                 WHERE e.event_type = ?
-                """.formatted(EventProject.DIRECTORY));
+            SELECT e.id, e.session_id, e.source, e.client_session_id, e.turn_id, e.event_type,
+                   e.role, e.text, e.tool_name, e.tool_input_json, e.tool_output_json, e.metadata_json,
+                   e.observed_at, %s AS typed_cwd
+              FROM agent_events e
+             WHERE e.event_type = ?
+            """.formatted(EventProject.DIRECTORY));
+        SqlEventType.constrainIndex(sql, postgres, List.of(eventType));
         if (textPrefix != null && !textPrefix.isEmpty()) {
             // substr keeps the prefix literal: '[', '%', and '_' are not pattern characters here.
             sql.append("   AND substr(e.text, 1, ?) = ?\n");

@@ -46,6 +46,8 @@ class RecordedProjectMigrationTest {
             assertThat(jdbc.queryForObject("SELECT COUNT(project_key) FROM agent_events", Long.class))
                     .isBetween(1L, 5999L);
             store.ensureSchema();
+            assertThat(jdbc.queryForList("SELECT idx FROM sqlite_stat1 WHERE tbl='agent_events'", String.class))
+                    .contains("idx_agent_events_project_session", "idx_agent_events_project_chronology_v1");
             jdbc.update("UPDATE agent_sessions SET cwd='/later'");
             store.ensureSchema();
             assertThat(jdbc.queryForObject("""

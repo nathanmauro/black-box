@@ -35,6 +35,17 @@ permission to alter and update `agent_events` for [event projects](project-conti
 `SBA_RETIRE_WORKFLOW=true` also requires permission to alter `session_links` and drop the retired task tables; see
 [retirement and upgrade notes](board-retirement.md).
 
+Schedule the first upgrade while other writers are stopped. PostgreSQL takes a share
+lock while building indexes. A project hash index handles paths of any length. A
+smaller index lets timeline counts skip entries that never appear on the timeline.
+
+The index on event type, observation time and ID covers type names up to 512 characters.
+Longer custom names still work. On 300,000 synthetic events, the index took 1.1 seconds
+and 32 MiB to build. Finding the latest 50 Decisions took 0.04 ms instead of 0.56 ms.
+Inserting 10,000 rows took 363 ms instead of 298 ms. Read and write times
+are medians from four trials on PostgreSQL 16. After rolling back to an older server,
+you can reclaim this index's space with `DROP INDEX IF EXISTS idx_agent_events_type_chronology_v1`.
+
 For a core deployment without model services, set `SBA_LOCAL_AI_ENABLED=false`,
 `SBA_MEMORY_EMBEDDING_ENABLED=false`, and `SBA_SUMMARY_BACKEND=none`; Ask then stays lexical.
 PostgreSQL has no FTS5 index, so search and Ask's lexical leg use per-term LIKE scans over the
