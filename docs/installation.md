@@ -40,6 +40,19 @@ The manual Windows JAR command below is a starting point that still needs verifi
 The shell scripts and hooks assume a POSIX shell, and the durable outbox uses Python `fcntl` file
 locking, which Windows Python does not provide.
 
+## Check Java
+
+Run `java -version` in the terminal where you will start Black Box. Use Java 21 or newer.
+If the command is missing or the JAR reports `UnsupportedClassVersionError`, check which
+Java that terminal uses with `command -v java`.
+
+On Ubuntu 24.04, run `apt-get update` as an administrator, then install one of these.
+
+- For the JAR, run `apt-get install openjdk-21-jre-headless`.
+- For source, run `apt-get install openjdk-21-jdk-headless git curl unzip`.
+
+Check `java -version` again. For a source build check `javac -version` too.
+
 ## Run the release JAR
 
 Download `black-box-0.6.0.jar` and `SHA256SUMS` from the
