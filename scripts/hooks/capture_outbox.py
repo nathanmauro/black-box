@@ -49,6 +49,10 @@ ASSIGNMENT = re.compile(
 FLAG = re.compile(
     r"(?:(?<![A-Za-z0-9_-])|(?<=\\[nrt]))(--[A-Za-z0-9_.-]{1,128})(?:[ \t]|\\+t)+(?![ \t=:])"
 )
+LIST_FLAG = re.compile(
+    r"""(?<!\\)(\\{0,15}"|')(--[A-Za-z0-9_.-]{1,128})\1"""
+    r"""(?:\s|\\+[nrt])*,(?:\s|\\+[nrt])*(?=\1(?!-))"""
+)
 SECRET_FLAG = re.compile(
     r"--(?:[a-z0-9]+[._-])*(?<!page[._-])(?<!next[._-])(?<!continuation[._-])"
     r"(?<!starting[._-])(?<!sync[._-])"
@@ -121,7 +125,11 @@ def header_secret(name):
             or re.fullmatch(r"(?:[A-Z0-9]+_)+KEY", name) is not None)
 
 
-def quoted_span(text, start, in_scheme=False):
+def secret_flag(name):
+    return isinstance(name, str) and len(name) <= 130 and SECRET_FLAG.fullmatch(name) is not None
+
+
+def quoted_span(text, start, in_scheme=False, in_list=False):
     opening = QUOTES.match(text, start)
     if not opening or opening.group()[-1] not in "\"'":
         return None
@@ -132,8 +140,11 @@ def quoted_span(text, start, in_scheme=False):
     for mark in QUOTES.finditer(text, opening.end()):
         if in_scheme and mark.group() in ("\r", "\n"):
             return mark.start(), REDACTED
+        # An argument can end in escaped backslashes just before the closing quote.
         if mark.group() == quote or (
-            len(quote) == 1 and mark.group()[-1] == quote and len(mark.group()) % 2
+            (in_list or len(quote) == 1)
+            and mark.group()[-1] == quote[-1]
+            and len(mark.group()) % (2 * len(quote)) == len(quote)
         ):
             return mark.end(), quote + REDACTED + quote
     return len(text), quote + REDACTED
@@ -365,10 +376,16 @@ def redact_text(value):
     pairs = ASSIGNMENT.finditer(text)
     tokens = BEARER.finditer(text)
     flags = FLAG.finditer(text)
+    arguments = LIST_FLAG.finditer(text)
     # At the same offset, mask the whole bearer value before extending any nested assignment.
-    for match in heapq.merge(tokens, pairs, flags, key=lambda m: m.start(1)):
+    for match in heapq.merge(tokens, pairs, flags, arguments, key=lambda m: m.start(1)):
         inside = match.start(1) < cursor
-        if match.re is BEARER:
+        if match.re is LIST_FLAG:
+            if not secret_flag(match.group(2)):
+                continue
+            start = match.end()
+            end, replacement = quoted_span(text, start, in_list=True)
+        elif match.re is BEARER:
             start, end = match.span(1)
             if match.start() < cursor <= start:
                 pair = ASSIGNMENT.match(text, start)
@@ -384,9 +401,7 @@ def redact_text(value):
             )
             if match.re is FLAG:
                 name = match.group(1)
-                if not inside and (
-                    not SECRET_FLAG.fullmatch(name) or FLAG_DESCRIPTION.match(text, start)
-                ):
+                if not inside and (not secret_flag(name) or FLAG_DESCRIPTION.match(text, start)):
                     continue
             else:
                 previous = start
@@ -497,7 +512,14 @@ def sanitize_event(event):
         if isinstance(value, str):
             return redact_text(value)
         if isinstance(value, list):
-            return [walk(item, depth + 1) for item in value]
+            items = [walk(item, depth + 1) for item in value]
+            for index in range(1, len(items)):
+                if not secret_flag(items[index - 1]):
+                    continue
+                item = items[index]
+                if isinstance(item, str) and item and not item.startswith("-"):
+                    items[index] = REDACTED
+            return items
         if isinstance(value, dict):
             result = {}
             for key, item in value.items():

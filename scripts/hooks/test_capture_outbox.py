@@ -725,6 +725,40 @@ class OutboxTest(unittest.TestCase):
                 self.assertNotIn("segment7zY4", result)
                 self.assertNotIn("argument7zY4", result)
 
+    def test_masks_credential_arguments_in_lists(self):
+        value = "sample" + "5qR"
+        for arguments in (
+            ["--api-key", value, "--port", "80"],
+            ["--token", value],
+            ["--token", "--password", value],
+            ["tool", "--token", value, "--secret", value],
+        ):
+            masked = ["[REDACTED]" if arg == value else arg for arg in arguments]
+            payload = {**event(), "toolInput": {"argv": arguments}}
+            with self.subTest(arguments=arguments):
+                queued = json.loads(outbox.sanitize_event(payload))
+                self.assertEqual(queued["toolInput"]["argv"], masked)
+
+            for render in (json.dumps, lambda args: json.dumps(args, separators=(",", ":")), repr):
+                text = render(arguments)
+                for depth in range(4):
+                    with self.subTest(text=text):
+                        self.assertEqual(
+                            outbox.redact_text(text), text.replace(value, "[REDACTED]")
+                        )
+                    text = json.dumps({"log": text})
+
+    def test_masks_quoted_credential_arguments_at_each_json_depth(self):
+        for tail in (' "two words"', "\\", '", "more'):
+            value = "sample" + "5qR" + tail
+            text = json.dumps(["tool", "--password", value, "--port", "80"], indent=2)
+            expected = json.dumps(["tool", "--password", "[REDACTED]", "--port", "80"], indent=2)
+            for depth in range(4):
+                with self.subTest(text=text):
+                    self.assertEqual(outbox.redact_text(text), expected)
+                text = json.dumps({"log": text})
+                expected = json.dumps({"log": expected})
+
     def test_masks_credential_fields_in_nested_tool_records(self):
         fixtures = json.loads((HERE / "fixtures" / "capture-redaction-v1.json").read_text())
         for parts in fixtures["alwaysMasked"]["records"]:
