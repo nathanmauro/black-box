@@ -91,7 +91,7 @@ class RedactionServiceTest {
             checks.assertThat(service.redact(input))
                     .as(input)
                     .contains("[REDACTED]")
-                    .doesNotContain(marker, "argument7zY4");
+                    .doesNotContain(marker, "argument7zY4", "segment7zY4");
         }
         checks.assertAll();
     }

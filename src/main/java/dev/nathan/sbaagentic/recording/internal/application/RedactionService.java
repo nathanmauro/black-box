@@ -1378,6 +1378,7 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             boolean wholeLine = line.starts() && (spaced || bareKey || isEnvironmentName(name));
             // Revisit a bare word only when a quote, a scheme or a displayed line can extend it.
             if (valueStart < bareThrough && !wholeLine && !quotedValue(text, valueStart)
+                    && !FOLDED_SCHEME.matcher(text).region(valueStart, text.length()).lookingAt()
                     && !HEADER_SCHEME.matcher(text).region(valueStart, text.length()).lookingAt()) {
                 continue;
             }
@@ -1871,11 +1872,11 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
                 }
                 end++;
             } else if (current == '\\') {
-                // A displayed line break ends a value. A tab can also separate entries in an
-                // environment listing, or belong to an opaque authorization parameter.
                 int run = backslashRun(text, end);
                 char escaped = end + run < text.length() ? text.charAt(end + run) : 0;
-                if ("nr".indexOf(escaped) >= 0 || escaped == 't' && (!authorization || afterMarker)
+                boolean tabColumn = escaped == 't' && start >= 2 && text.startsWith("\\t", start - 2);
+                boolean separator = "nr".indexOf(escaped) >= 0 || escaped == 't' && (!authorization || afterMarker);
+                if (separator && (tabColumn || displayedBoundary(text, end + run + 1))
                         || escaped == '"' && closesValue(text, end + run + 1, authorization, afterMarker)) {
                     break;
                 }
@@ -1887,6 +1888,27 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
         }
 
         return end;
+    }
+
+    // A written break can be part of an opaque value. End it at the next displayed
+    // field or command, keeping the rest of a tool listing available to its own rules.
+    private static boolean displayedBoundary(String text, int next) {
+        if (next == text.length() || Character.isWhitespace(text.charAt(next))
+                || text.startsWith("--", next) || text.startsWith("\\t", next)
+                || "{}[\"#".indexOf(text.charAt(next)) >= 0) {
+
+            return true;
+        }
+        Matcher field = ASSIGNMENT.matcher(text).region(next, text.length());
+        if (field.lookingAt()) {
+            int value = field.end();
+
+            return value < text.length() && text.charAt(value) != '='
+                    && !text.startsWith("\\n", value) && !text.startsWith("\\r", value);
+        }
+
+        return WRITE_COMMAND.matcher(text).region(next, text.length()).lookingAt()
+                || text.startsWith("security ", next) && securityCommandEnd(text, next + "security ".length()) > 0;
     }
 
     private static boolean closesValue(String text, int after, boolean header, boolean afterMarker) {
