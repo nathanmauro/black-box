@@ -80,6 +80,8 @@
       ["Authorization: Basic ", "%s", "==\\nX-Api-Key: ", "%s"],
       ["tool --api-key ", "argument", "7zY4", " --token=", "%s"],
       ["tool --api-key ", "%s", " --profile logs"],
+      ["\t\tDB_PASSWORD => ", "%s", "\n"],
+      ["  \"private_key\" => \"", "%s", "\"\n"],
       ["tool --profile \"example\" --api-key ", "\"", "%s", "\""],
       ["tool --api-key ", "'", "part ", "%s", "'", " --format table"],
       ["tool --client-secret\t", "\"", "%s", "\""],

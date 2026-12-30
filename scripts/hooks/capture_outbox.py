@@ -303,7 +303,7 @@ def redact_text(value):
                 name = match.group(2)
                 if match.start(2) and text[match.start(2) - 1] == "\\" and name[0] in "nrt":
                     name = name[1:]
-                if match.group(4) and not cursor:
+                if match.group(4) and not cursor and not (match.group(1) or name.isupper()):
                     continue
                 if (
                     not linked
