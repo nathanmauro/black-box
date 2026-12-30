@@ -2382,7 +2382,7 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             return null;
         }
         int at = blankEnd(text, flagEnd);
-        if (mayEndLine(text, at)) {
+        if (mayEndLine(text, at) && !(at > flagEnd && at < text.length() && quotedValue(text, at))) {
             // Alone on its line, the flag takes the next line, as launchctl print and PlistBuddy show,
             // unless that line is a description indented under the flag, as help output shows.
             LineStart line = lineStart(text, flagStart, lines);
