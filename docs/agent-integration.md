@@ -799,6 +799,73 @@ counts the service result before that clamp; see [Recall observability](recall-o
 
 ## Optional capture and recall hooks
 
+### What setup registers
+
+From the checkout, preview the files and check the recorder address before applying them.
+For a local recorder on port 8797, use these commands.
+
+```bash
+./scripts/blackbox init --url=http://127.0.0.1:8797 --dry-run
+./scripts/blackbox init --url=http://127.0.0.1:8797 --apply
+```
+
+Check each target in the report. Setup adds startup recall to Claude Code and Codex, and
+subagent start and stop capture to Claude Code. Prompt capture is a separate choice.
+
+### Queue prompts during an outage
+
+This sends prompts to your recorder and stores a sanitized copy locally until delivery.
+Read [durable capture](durable-capture.md) first. You need Bash, jq 1.6 or newer and Python
+3.9 or newer. Keep the checkout in place.
+
+In `~/.claude/settings.json`, add this entry inside the existing `hooks` object. If
+`UserPromptSubmit` already exists, append the new group to its array. Preserve your other
+entries. Replace the path and port. For `~/.codex/hooks.json`, use the same group with
+`codex` as the last argument.
+
+```json
+{
+  "UserPromptSubmit": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "SBA_CAPTURE_DURABLE=1 SBA_AGENTIC_URL=http://127.0.0.1:8797 bash '/path/to/black-box/scripts/hooks/sba-agent-hook.sh' claude",
+          "timeout": 5
+        }
+      ]
+    }
+  ]
+}
+```
+
+Restart the client and review its hook permissions. Use a made-up prompt, then search for
+it in Black Box. An exit code of zero alone does not confirm delivery.
+
+### Drain and remove hooks
+
+After the recorder returns, a later capture can retry queued prompts. To check and drain
+them now, run these commands from the checkout with the same numeric address and port
+used by the hook.
+
+```bash
+export SBA_AGENTIC_URL=http://127.0.0.1:8797
+python3 scripts/hooks/capture_outbox.py status
+python3 scripts/hooks/capture_outbox.py drain --max-events 100 --max-seconds 10
+python3 scripts/hooks/capture_outbox.py status
+```
+
+Check `count` for each address you used. If rows remain, follow the
+[retry instructions](durable-capture.md#acceptance-and-retry-behavior) before removing files.
+
+To disconnect, stop the clients and remove just the commands for this checkout from both
+settings files. Remove any empty groups they leave. Remove the checkout's
+`.claude/skills/black-box/SKILL.md` if setup created it and you no longer need it.
+Remove any MCP registration separately. The recorder database, `~/.blackbox/recall.log`
+and `~/.blackbox/outbox` remain. An empty queue can still have a database and a sender lock file.
+
+### How the bridges work
+
 The bundled capture hooks do not record sessions until registered. Capture and recall are
 independent choices. Registering a write hook does not enable SessionStart recall.
 Keep `recorder-curl.sh` beside both hook scripts. They ignore curl startup files and bypass
