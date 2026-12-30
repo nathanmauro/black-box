@@ -75,7 +75,7 @@ public class TimelineCountSnapshots {
     private final Executor counter;
     private final Map<String, Snapshot> snapshots = new ConcurrentHashMap<>();
     private final Map<String, CompletableFuture<Long>> running = new ConcurrentHashMap<>();
-    private final Map<String, SessionCount> quietSessions = new ConcurrentHashMap<>();
+    private final Map<SessionScope, SessionCount> quietSessions = new ConcurrentHashMap<>();
 
     @Autowired
     public TimelineCountSnapshots(ProjectCatalogStore store, Clock clock) {
@@ -165,20 +165,21 @@ public class TimelineCountSnapshots {
     private long countNow(String canonicalKey) {
         Instant startedAt = clock.instant();
         Instant quietBefore = startedAt.minus(QUIET_AFTER);
+        List<String> scopes = List.copyOf(store.timelineScopes(canonicalKey));
         long total = store.countSavedMelds(canonicalKey);
         List<CountedSession> chunk = new ArrayList<>();
         long chunkEvents = 0;
-        for (CountedSession session : store.timelineCountSessions(canonicalKey)) {
+        for (CountedSession session : store.timelineCountSessions(scopes)) {
             if (!chunk.isEmpty()
                     && (chunkEvents + session.eventCount() > STAMP_EVENTS || chunk.size() == MAX_BATCH_SESSIONS)) {
-                total += countChunk(chunk, quietBefore);
+                total += countChunk(chunk, quietBefore, scopes);
                 chunk.clear();
                 chunkEvents = 0;
             }
             chunk.add(session);
             chunkEvents += session.eventCount();
         }
-        total += countChunk(chunk, quietBefore);
+        total += countChunk(chunk, quietBefore, scopes);
         snapshots.put(canonicalKey, new Snapshot(total, startedAt));
 
         return total;
@@ -188,7 +189,7 @@ public class TimelineCountSnapshots {
      * Stamps a chunk of sessions with their indexed event counts, answers what the cache can, and
      * counts the rest: small sessions in batches, long ones in slices.
      */
-    private long countChunk(List<CountedSession> recorded, Instant quietBefore) {
+    private long countChunk(List<CountedSession> recorded, Instant quietBefore, List<String> scopes) {
         if (recorded.isEmpty()) {
             return 0;
         }
@@ -199,14 +200,14 @@ public class TimelineCountSnapshots {
         for (CountedSession row : recorded) {
             long events = indexed.getOrDefault(row.id(), 0L);
             CountedSession session = new CountedSession(row.id(), row.lastSeenAt(), events);
-            SessionCount known = quietSessions.get(session.id());
+            SessionCount known = quietSessions.get(new SessionScope(session.id(), scopes));
             if (known != null && known.matches(session)) {
                 total += known.storyline();
             } else if (events > BATCH_EVENTS) {
-                total += remember(session, countSliced(session.id()), quietBefore);
+                total += remember(session, countSliced(session.id(), scopes), quietBefore, scopes);
             } else {
                 if (batchEvents + events > BATCH_EVENTS || batch.size() == MAX_BATCH_SESSIONS) {
-                    total += countBatch(batch, quietBefore);
+                    total += countBatch(batch, quietBefore, scopes);
                     batch.clear();
                     batchEvents = 0;
                 }
@@ -214,29 +215,29 @@ public class TimelineCountSnapshots {
                 batchEvents += events;
             }
         }
-        total += countBatch(batch, quietBefore);
+        total += countBatch(batch, quietBefore, scopes);
 
         return total;
     }
 
-    private long countBatch(List<CountedSession> batch, Instant quietBefore) {
+    private long countBatch(List<CountedSession> batch, Instant quietBefore, List<String> scopes) {
         if (batch.isEmpty()) {
             return 0;
         }
-        Map<String, Long> counts = store.countStorylineEvents(ids(batch));
+        Map<String, Long> counts = store.countStorylineEvents(ids(batch), scopes);
         long total = 0;
         for (CountedSession session : batch) {
-            total += remember(session, counts.getOrDefault(session.id(), 0L), quietBefore);
+            total += remember(session, counts.getOrDefault(session.id(), 0L), quietBefore, scopes);
         }
 
         return total;
     }
 
-    private long countSliced(String sessionId) {
+    private long countSliced(String sessionId, List<String> scopes) {
         long storyline = 0;
         Long after = null;
         do {
-            StorylineSlice slice = store.countStorylineSlice(sessionId, after, SLICE_EVENTS);
+            StorylineSlice slice = store.countStorylineSlice(sessionId, after, SLICE_EVENTS, scopes);
             storyline += slice.storyline();
             after = slice.resumeAfter();
         } while (after != null);
@@ -249,11 +250,12 @@ public class TimelineCountSnapshots {
      * counting. An event stored or removed after that read changes the indexed count, so the next
      * count rereads the session; the recorded count on the session row is only a size hint.
      */
-    private long remember(CountedSession session, long storyline, Instant quietBefore) {
+    private long remember(CountedSession session, long storyline, Instant quietBefore, List<String> scopes) {
+        SessionScope key = new SessionScope(session.id(), scopes);
         if (session.lastSeenAt().isBefore(quietBefore)) {
-            quietSessions.put(session.id(), new SessionCount(session.lastSeenAt(), session.eventCount(), storyline));
+            quietSessions.put(key, new SessionCount(session.lastSeenAt(), session.eventCount(), storyline));
         } else {
-            quietSessions.remove(session.id());
+            quietSessions.remove(key);
         }
 
         return storyline;
@@ -285,6 +287,9 @@ public class TimelineCountSnapshots {
             return Duration.between(countedAt, now);
         }
     }
+
+    // A single session can contribute different totals under different aliases.
+    private record SessionScope(String id, List<String> scopes) {}
 
     private record SessionCount(Instant lastSeenAt, long eventCount, long storyline) {
 

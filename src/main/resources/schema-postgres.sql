@@ -49,6 +49,8 @@ CREATE TABLE IF NOT EXISTS agent_events (
     metadata_json TEXT,
     observed_at TEXT NOT NULL,
     human_text TEXT,
+    recorded_project TEXT,
+    project_key TEXT,
     FOREIGN KEY (session_id) REFERENCES agent_sessions(id)
 );
 

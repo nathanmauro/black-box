@@ -5,6 +5,7 @@ import dev.nathan.sbaagentic.project.internal.adapter.out.sqlite.ProjectReposito
 import dev.nathan.sbaagentic.project.internal.adapter.out.sqlite.ProjectRepository.TimelineWindow;
 import dev.nathan.sbaagentic.project.internal.domain.ProjectTimelineCursor;
 import dev.nathan.sbaagentic.query.SqlInstant;
+import dev.nathan.sbaagentic.recording.EventProject;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -21,7 +22,7 @@ import org.springframework.jdbc.core.RowMapper;
  * <p>agent_events stores observed_at after its large JSON columns, so sorting candidate rows that
  * carry their payloads walks overflow pages for every row of the project: over two seconds cold for
  * a 64,000-row project on a 20 GB ledger. A page instead orders the project's events by keys that
- * idx_agent_events_session_chronology_v1 holds, tests the storyline predicate on a batch of the
+ * idx_agent_events_project_chronology_v1 holds, tests the storyline predicate on a batch of the
  * newest keys, widens the batch until a page plus one survives, merges saved melds, and only then
  * reads the payloads of the rows it returns.
  */
@@ -130,13 +131,13 @@ final class DeferredTimelinePage {
     }
 
     /**
-     * Reads only idx_agent_events_session_chronology_v1, which holds each event's session, time key
+     * Reads only idx_agent_events_project_chronology_v1, which holds each event's project, time key
      * and id, so ordering every event of a large project never touches the table.
      */
     static String candidateKeysSql(int scopeCount, boolean bounded) {
         String bound = "";
         if (bounded) {
-            // The plain time bound narrows each session's index range; the tuple orders ties.
+            // The plain time bound narrows each project's index range; the tuple orders ties.
             bound = """
                     AND %1$s <= ?
                     AND (%1$s, '%2$s', %3$s) < (?, ?, ?)
@@ -147,7 +148,7 @@ final class DeferredTimelinePage {
                 SELECT e.rowid AS rid,
                        %s AS time_key,
                        %s AS seek_id
-                  FROM agent_events e INDEXED BY idx_agent_events_session_chronology_v1
+                  FROM agent_events e INDEXED BY idx_agent_events_project_chronology_v1
                  WHERE %s
                  %s
                  ORDER BY time_key DESC, seek_id DESC
@@ -155,7 +156,7 @@ final class DeferredTimelinePage {
                 """.formatted(
                         EVENT_TIME,
                         ProjectRepository.seekId("e"),
-                        ProjectRepository.SESSION_SCOPED_EVENT_FILTER.formatted(placeholders(scopeCount)),
+                        ProjectRepository.PROJECT_FILTER.formatted(placeholders(scopeCount)),
                         bound);
     }
 
@@ -247,11 +248,11 @@ final class DeferredTimelinePage {
                    e.metadata_json,
                    e.observed_at,
                    s.title AS session_title,
-                   s.cwd
+                   %s AS cwd
               FROM agent_events e
               JOIN agent_sessions s ON e.session_id = s.id
              WHERE e.rowid IN (%s)
-            """.formatted(RAW_EVENT, placeholders(count));
+            """.formatted(RAW_EVENT, EventProject.DIRECTORY, placeholders(count));
     }
 
     /** SQLite's BINARY collation compares UTF-8 bytes, which order like Unicode code points. */

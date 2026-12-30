@@ -78,6 +78,11 @@ class ProjectContinuityTest {
     }
 
     @Test
+    void projectPagesAndTotalsStayWithTheEvent(@Autowired org.springframework.context.ApplicationContext app) {
+        dev.nathan.sbaagentic.project.RecordedProjectContract.verify(app);
+    }
+
+    @Test
     void exactProjectAndAliasesConstrainLexicalAndSemanticBeforeTopK() {
         String chosen = decision("/fixture/chosen", "Storage design", null).eventId();
         String alias = decision("/fixture/worktree/", "Storage synonym", null).eventId();
@@ -127,16 +132,26 @@ class ProjectContinuityTest {
         assertThat(ids(recall.recall("%", 24, List.of("decision"), 10))).isEmpty();
         String percent = decision("/fixture/a%b", "Percent", null).eventId();
         assertThat(ids(recall.recall("_", 24, List.of("decision"), 10))).containsExactly(underscore);
-        assertThat(ids(recall.recall("/fixture/a%b", 24, List.of("decision"), 10))).containsExactly(percent);
+        assertThat(ids(recall.recall("/fixture/a%b", 24, List.of("decision"), 10)))
+                .containsExactly(percent);
 
         for (String view : List.of("/api/events", "/api/search")) {
             for (var entry : Map.of("a_b", underscore, "a%b", percent).entrySet()) {
                 String q = "project:" + entry.getKey();
                 String included = http.perform(get(view).param("q", q))
-                        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-                assertThat(included).as(view + " " + q).contains(entry.getValue()).doesNotContain(plain);
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+                assertThat(included)
+                        .as(view + " " + q)
+                        .contains(entry.getValue())
+                        .doesNotContain(plain);
                 String excluded = http.perform(get(view).param("q", "-" + q))
-                        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
                 assertThat(excluded).as(view + " -" + q).contains(plain).doesNotContain(entry.getValue());
             }
         }

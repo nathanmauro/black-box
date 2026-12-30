@@ -6,6 +6,7 @@ import dev.nathan.sbaagentic.platform.internal.application.StreamEventSnapshot;
 import dev.nathan.sbaagentic.platform.internal.application.port.StreamReplay;
 import dev.nathan.sbaagentic.recording.AgentEvent;
 import dev.nathan.sbaagentic.recording.AgentSession;
+import dev.nathan.sbaagentic.recording.EventProject;
 import dev.nathan.sbaagentic.recording.RecordingCatalog;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -30,6 +31,9 @@ public class StreamPayloadFactory {
     }
 
     public StreamEvents.EventAppended eventAppended(AgentSession session, AgentEvent event) {
+        Object repo = event.metadata() == null ? null : event.metadata().get("repo");
+        EventProject project = EventProject.of(repo, session.cwd(), null);
+
         return new StreamEvents.EventAppended(
                 event.sessionId(),
                 event.source(),
@@ -38,7 +42,7 @@ public class StreamPayloadFactory {
                 session.title(),
                 event.observedAt() == null ? null : event.observedAt().toString(),
                 event.id(),
-                session.cwd(),
+                project.recorded(),
                 event.role(),
                 preview(event.text()),
                 parentSessionIdFromSpawnedBy(session.source(), session.spawnedBy()));

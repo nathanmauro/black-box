@@ -59,7 +59,8 @@ class TimelineCountSnapshotsTest {
     @BeforeEach
     void fakeStore() {
         when(store.countSavedMelds(PROJECT)).thenReturn(1L);
-        when(store.timelineCountSessions(PROJECT)).thenAnswer(call -> List.copyOf(sessions.values()));
+        when(store.timelineScopes(PROJECT)).thenReturn(List.of(PROJECT));
+        when(store.timelineCountSessions(List.of(PROJECT))).thenAnswer(call -> List.copyOf(sessions.values()));
         when(store.countSessionEvents(anyList())).thenAnswer(call -> {
             List<String> ids = call.getArgument(0);
             stamps.add(List.copyOf(ids));
@@ -68,7 +69,7 @@ class TimelineCountSnapshotsTest {
 
             return counts;
         });
-        when(store.countStorylineEvents(anyList())).thenAnswer(call -> {
+        when(store.countStorylineEvents(anyList(), anyList())).thenAnswer(call -> {
             if (failNextBatch != null) {
                 RuntimeException failure = failNextBatch;
                 failNextBatch = null;
@@ -81,7 +82,7 @@ class TimelineCountSnapshotsTest {
 
             return counts;
         });
-        when(store.countStorylineSlice(anyString(), any(), anyInt())).thenAnswer(call -> {
+        when(store.countStorylineSlice(anyString(), any(), anyInt(), anyList())).thenAnswer(call -> {
             String id = call.getArgument(0);
             Long after = call.getArgument(1);
             reads.add("slice:" + id + ":" + after);

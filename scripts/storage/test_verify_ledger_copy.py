@@ -83,6 +83,19 @@ class CopyOracleTest(unittest.TestCase):
         self.assertEqual(before, [oracle.signature(p) for p in (self.source, self.candidate)])
         self.assertNotIn("private", json.dumps(result))
 
+    def test_project_columns_are_compared_even_for_ordinary_events(self):
+        for db in (self.source, self.candidate):
+            self.mutate(
+                "ALTER TABLE agent_events ADD COLUMN recorded_project TEXT;"
+                "ALTER TABLE agent_events ADD COLUMN project_key TEXT;",
+                db,
+            )
+        self.assertTrue(self.verify()["passed"])
+        for column in ("recorded_project", "project_key"):
+            self.mutate(f"UPDATE agent_events SET {column}='/elsewhere' WHERE id='later'")
+            self.assertFalse(self.verify()["passed"])
+            self.mutate(f"UPDATE agent_events SET {column}=NULL")
+
     def test_same_event_counts_and_positions_do_not_prove_payload_or_generation(self):
         for sql, check in (
             ("UPDATE event_stream_state SET generation='new'", "generation_high_water"),

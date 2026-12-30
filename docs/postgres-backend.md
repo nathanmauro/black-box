@@ -30,7 +30,8 @@ or container:
 The PostgreSQL profile excludes SQLite connection properties, SQLite-specific migrations, FTS5
 creation, and native extension loading. Startup creates the canonical tables and indexes if absent. It does not import
 history or change an existing SQLite database. Database credentials need permission to create the
-schema's tables and indexes on first startup. Opting into legacy data retirement with
+schema's tables and indexes on first startup. Upgrading an existing database also requires
+permission to alter and update `agent_events` for [event projects](project-continuity.md#which-project-keeps-an-entry). Opting into legacy data retirement with
 `SBA_RETIRE_WORKFLOW=true` also requires permission to alter `session_links` and drop the retired task tables; see
 [retirement and upgrade notes](board-retirement.md).
 

@@ -5,13 +5,14 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.nathan.sbaagentic.project.ProjectAliasSnapshot;
 import dev.nathan.sbaagentic.project.internal.application.port.ContinuityStore.CaptureRow;
 import dev.nathan.sbaagentic.project.internal.domain.ProjectKeyCodec;
+import dev.nathan.sbaagentic.recording.EventProject;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
  * A structured capture with its metadata parsed and its project resolved. The project is the
- * capture's own {@code repo} when it names one, else its session's working directory, resolved
+ * capture's own {@code repo} when it names one, else its saved directory, resolved
  * through project aliases.
  */
 record ContinuityCapture(
@@ -31,8 +32,11 @@ record ContinuityCapture(
         List<ContinuityCapture> captures = new ArrayList<>(rows.size());
         for (CaptureRow row : rows) {
             JsonNode metadata = parse(json, row.metadataJson());
-            String repo = metadata.path("repo").asText("");
-            String scope = repo.isBlank() ? row.sessionCwd() : repo;
+            String scope = row.projectKey();
+            if (scope == null) {
+                scope = EventProject.of(metadata.path("repo").textValue(), null, row.sessionCwd())
+                        .key();
+            }
             captures.add(new ContinuityCapture(
                     row.eventId(),
                     row.sessionId(),
@@ -49,7 +53,6 @@ record ContinuityCapture(
     static String projectOf(String scope, ProjectAliasSnapshot aliases) {
         String canonical = ProjectKeyCodec.canonicalize(scope);
         if (ProjectKeyCodec.NO_PROJECT_KEY.equals(canonical)) {
-
             return canonical;
         }
 
@@ -57,12 +60,10 @@ record ContinuityCapture(
     }
 
     boolean is(String type) {
-
         return type.equals(eventType);
     }
 
     boolean scoped() {
-
         return !ProjectKeyCodec.NO_PROJECT_KEY.equals(project);
     }
 
@@ -76,7 +77,6 @@ record ContinuityCapture(
     List<String> list(String name) {
         JsonNode value = metadata.path(name);
         if (!value.isArray()) {
-
             return List.of();
         }
         List<String> items = new ArrayList<>();
@@ -92,7 +92,6 @@ record ContinuityCapture(
 
     private static JsonNode parse(ObjectMapper json, String metadataJson) {
         if (metadataJson == null || metadataJson.isBlank()) {
-
             return json.createObjectNode();
         }
         try {
@@ -100,7 +99,6 @@ record ContinuityCapture(
 
             return node != null && node.isObject() ? node : json.createObjectNode();
         } catch (com.fasterxml.jackson.core.JsonProcessingException malformed) {
-
             // A malformed row is linted as if it carried no metadata rather than failing the scan.
             return json.createObjectNode();
         }

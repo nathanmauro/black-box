@@ -51,6 +51,34 @@ class StreamReplayOrderingTest {
     }
 
     @Test
+    void liveAndReplayedEntriesKeepTheCapturedDirectoryAfterAMove() {
+        var f = fixture();
+        String cursor = f.replay.start(null, null).cursor();
+        Instant time = Instant.parse("2026-10-02T12:00:00Z");
+        var event = new EventIngestRequest(
+                "codex",
+                "moving",
+                null,
+                "Decision",
+                null,
+                "sample",
+                "/current",
+                null,
+                null,
+                null,
+                Map.of("repo", "/original/"),
+                time);
+        var saved = f.tx.execute(status -> f.store.persistEvent(event, time, "moving", 1));
+        var payloads = new StreamPayloadFactory(f.store, null);
+        f.capture("moving", "2026-10-02T12:01:00Z");
+
+        assertThat(payloads.eventAppended(saved.session(), saved.event()).cwd()).isEqualTo("/original/");
+        assertThat(f.replay.page(cursor, null, 10).entries())
+                .extracting(entry -> entry.event().cwd())
+                .containsExactly("/original/", "/fixture");
+    }
+
+    @Test
     void lateAndTiedCapturesReplayInCommitOrderWithoutChangingObservedTime() {
         var f = fixture();
         var first = f.capture("first", "2026-10-02T12:00:00Z");

@@ -160,7 +160,7 @@ class ProjectTrajectoryQueryPlanTest {
     @Test
     void addsAndAnalyzesBothIndexesOnPopulatedHistoryAndReusesThemOnRestart() {
         jdbcTemplate.execute("DROP INDEX idx_agent_events_type_chronology_v1");
-        jdbcTemplate.execute("DROP INDEX idx_agent_events_session_milestone_v2");
+        jdbcTemplate.execute("DROP INDEX idx_agent_events_project_milestone");
         jdbcTemplate.execute(
                 "CREATE INDEX idx_agent_events_session_milestone_v1 ON agent_events(session_id) WHERE metadata_json"
                         + " LIKE '%kind%'");
@@ -172,7 +172,7 @@ class ProjectTrajectoryQueryPlanTest {
                 .isZero();
 
         assertThat(jdbcTemplate.queryForList("SELECT idx FROM sqlite_stat1 WHERE tbl = 'agent_events'", String.class))
-                .contains("idx_agent_events_type_chronology_v1", "idx_agent_events_session_milestone_v2");
+                .contains("idx_agent_events_type_chronology_v1", "idx_agent_events_project_milestone");
         assertThat(repository.totalCaptures(List.of(ROOT, ALIAS))).isEqualTo(8);
         var time = SqlInstant.column("e.observed_at", false);
         String typedReads = "SELECT e.id FROM agent_events e WHERE e.event_type = ? AND " + time.expression()
@@ -252,8 +252,8 @@ class ProjectTrajectoryQueryPlanTest {
                 """
                 INSERT INTO agent_events
                        (id, session_id, source, client_session_id, event_type, role, text,
-                        tool_name, metadata_json, observed_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        tool_name, metadata_json, observed_at, project_key)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT cwd FROM agent_sessions WHERE id = ?))
                 """,
                 eventId,
                 sessionId,
@@ -264,7 +264,8 @@ class ProjectTrajectoryQueryPlanTest {
                 eventId,
                 toolName,
                 metadataJson,
-                observedAt);
+                observedAt,
+                sessionId);
     }
 
     private List<String> matchingIds(String predicate) {
@@ -279,8 +280,8 @@ class ProjectTrajectoryQueryPlanTest {
 
     private static void assertUsesMilestoneIndex(List<String> plan) {
         assertThat(plan)
-                .anyMatch(detail -> detail.contains("SEARCH e USING INDEX idx_agent_events_session_milestone_v2")
-                        && detail.contains("session_id=?"))
+                .anyMatch(detail -> detail.contains("SEARCH e USING INDEX idx_agent_events_project_milestone")
+                        && detail.contains("project_key=?"))
                 .noneMatch(detail -> detail.startsWith("SCAN e"));
     }
 

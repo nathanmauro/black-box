@@ -19,6 +19,7 @@ import dev.nathan.sbaagentic.recording.EventFacetCounts;
 import dev.nathan.sbaagentic.recording.EventFeedItem;
 import dev.nathan.sbaagentic.recording.EventFeedResponse;
 import dev.nathan.sbaagentic.recording.EventIngestRequest;
+import dev.nathan.sbaagentic.recording.EventProject;
 import dev.nathan.sbaagentic.recording.EventTextExcerpt;
 import dev.nathan.sbaagentic.recording.EventTextIndex;
 import dev.nathan.sbaagentic.recording.EventTypes;
@@ -196,6 +197,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
         StreamPositionStore.initialize(jdbcTemplate, writes);
         ensureSessionTimeIndex();
         if (postgres) {
+            new EventProjectMigration(jdbcTemplate, objectMapper, true).initialize(writes);
             ensureTimeIndexes();
 
             return;
@@ -265,6 +267,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
             CREATE INDEX IF NOT EXISTS idx_agent_events_human
                 ON agent_events (observed_at DESC, id DESC) WHERE human_text IS NOT NULL
             """);
+        new EventProjectMigration(jdbcTemplate, objectMapper, false).initialize(writes);
         ensureTimeIndexes();
     }
 
@@ -303,7 +306,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
         String humanText = HumanTurns.extract(request.eventType(), blankToNull(request.text()))
                 .orElse(null);
         SessionForAppend session = findOrCreateSession(request, observedAt, title, titleRank, humanText);
-        AgentEvent event = saveEvent(request, session.id(), observedAt, humanText);
+        AgentEvent event = saveEvent(request, session, observedAt, humanText);
         AgentSession updated = advanceSession(session, observedAt);
         if (archive != null && !commandPayloads.retainPrepared(event.id(), archive)) {
             throw new IllegalStateException("New event could not retain its prepared command output");
@@ -440,7 +443,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
         return persisted;
     }
 
-    private record SessionForAppend(String id, Instant lastSeenAt) {}
+    private record SessionForAppend(String id, Instant lastSeenAt, String cwd) {}
 
     private SessionForAppend findOrCreateSession(
             EventIngestRequest request, Instant observedAt, String title, int titleRank, String humanText) {
@@ -469,10 +472,10 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
                                  THEN excluded.title ELSE agent_sessions.title END,
                     title_rank = CASE WHEN excluded.title_rank > agent_sessions.title_rank
                                       THEN excluded.title_rank ELSE agent_sessions.title_rank END
-                RETURNING id, last_seen_at
+                RETURNING id, last_seen_at, cwd
                 """,
-                (row, rowNum) ->
-                        new SessionForAppend(row.getString("id"), Instant.parse(row.getString("last_seen_at"))),
+                (row, rowNum) -> new SessionForAppend(
+                        row.getString("id"), Instant.parse(row.getString("last_seen_at")), row.getString("cwd")),
                 id,
                 request.source(),
                 request.clientSessionId(),
@@ -503,7 +506,9 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
         return null;
     }
 
-    private AgentEvent saveEvent(EventIngestRequest request, String sessionId, Instant observedAt, String humanText) {
+    private AgentEvent saveEvent(
+            EventIngestRequest request, SessionForAppend session, Instant observedAt, String humanText) {
+        String sessionId = session.id();
         long position = StreamPositionStore.allocate(jdbcTemplate);
         AgentEvent event = new AgentEvent(
                 UUID.randomUUID().toString(),
@@ -521,13 +526,15 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
                 observedAt,
                 humanText);
 
+        EventProject project = EventProject.of(event.metadata().get("repo"), request.cwd(), session.cwd());
         jdbcTemplate.update(
                 """
                 INSERT INTO agent_events (
                     id, session_id, source, client_session_id, turn_id, event_type, role, text,
-                    tool_name, tool_input_json, tool_output_json, metadata_json, observed_at, human_text
+                    tool_name, tool_input_json, tool_output_json, metadata_json, observed_at, human_text,
+                    recorded_project, project_key
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 event.id(),
                 event.sessionId(),
@@ -542,7 +549,9 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
                 event.toolOutputJson(),
                 toJson(event.metadata()),
                 event.observedAt().toString(),
-                event.humanText());
+                event.humanText(),
+                project.recorded(),
+                project.key());
 
         jdbcTemplate.update(
                 "INSERT INTO event_stream_positions(position, event_id) VALUES (?, ?)", position, event.id());
@@ -1706,7 +1715,8 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
         }
         sql.append("   AND (")
                 .append(String.join(
-                        " OR ", Collections.nCopies(values.size(), "lower(coalesce(s.cwd, '')) LIKE lower(?) ESCAPE '\\'")))
+                        " OR ",
+                        Collections.nCopies(values.size(), "lower(coalesce(s.cwd, '')) LIKE lower(?) ESCAPE '\\'")))
                 .append(")\n");
         for (String value : values) {
             args.add(SqlLike.containsLiteral(value));

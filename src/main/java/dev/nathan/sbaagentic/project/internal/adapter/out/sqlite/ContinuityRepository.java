@@ -43,7 +43,6 @@ public class ContinuityRepository implements ContinuityStore {
     @Override
     public List<CaptureRow> captures(Collection<String> eventTypes, int limit) {
         if (eventTypes.isEmpty() || limit <= 0) {
-
             return List.of();
         }
         SqlInstant observed = SqlInstant.column("e.observed_at", postgres);
@@ -51,7 +50,8 @@ public class ContinuityRepository implements ContinuityStore {
         args.add(limit);
         String sql = """
                 SELECT e.id, e.session_id, e.event_type, e.metadata_json,
-                       substr(e.text, 1, %d) AS text_prefix, e.observed_at, s.cwd
+                       substr(e.text, 1, %d) AS text_prefix, e.observed_at,
+                       e.project_key, s.cwd
                   FROM agent_events e
                   LEFT JOIN agent_sessions s ON s.id = e.session_id
                  WHERE e.event_type IN (%s)
@@ -68,14 +68,14 @@ public class ContinuityRepository implements ContinuityStore {
                         rs.getString("metadata_json"),
                         rs.getString("text_prefix"),
                         Instant.parse(rs.getString("observed_at")),
-                        rs.getString("cwd")),
+                        rs.getString("cwd"),
+                        rs.getString("project_key")),
                 args.toArray());
     }
 
     @Override
     public long countCaptures(Collection<String> eventTypes) {
         if (eventTypes.isEmpty()) {
-
             return 0;
         }
         String sql = "SELECT count(*) FROM agent_events WHERE event_type IN (" + placeholders(eventTypes.size()) + ")";
@@ -109,7 +109,6 @@ public class ContinuityRepository implements ContinuityStore {
     @Override
     public List<BraidRow> braids(int limit) {
         if (limit <= 0) {
-
             return List.of();
         }
         SqlInstant created = SqlInstant.column("created_at", postgres);
@@ -164,7 +163,6 @@ public class ContinuityRepository implements ContinuityStore {
     }
 
     private static String placeholders(int count) {
-
         return String.join(",", Collections.nCopies(count, "?"));
     }
 }

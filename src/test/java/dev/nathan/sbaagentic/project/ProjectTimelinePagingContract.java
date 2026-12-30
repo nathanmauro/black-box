@@ -130,8 +130,8 @@ public final class ProjectTimelinePagingContract {
 
     private void event(String session, String name, String time) {
         jdbc.update("""
-                INSERT INTO agent_events (id, session_id, source, client_session_id, event_type, role, text, observed_at)
-                VALUES (?, ?, 'codex', ?, 'Observation', 'assistant', 'Page fixture', ?)
-                """, prefix + name, prefix + session, prefix + session, time);
+                INSERT INTO agent_events (id, session_id, source, client_session_id, event_type, role, text, observed_at, project_key)
+                VALUES (?, ?, 'codex', ?, 'Observation', 'assistant', 'Page fixture', ?, (SELECT cwd FROM agent_sessions WHERE id = ?))
+                """, prefix + name, prefix + session, prefix + session, time, prefix + session);
     }
 }

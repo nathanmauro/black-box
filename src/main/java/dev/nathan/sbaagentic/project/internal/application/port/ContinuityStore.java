@@ -32,7 +32,8 @@ public interface ContinuityStore {
             String metadataJson,
             String text,
             Instant observedAt,
-            String sessionCwd) {}
+            String sessionCwd,
+            String projectKey) {}
 
     record SessionRow(String id, String source, String title, String cwd, Instant startedAt) {}
 

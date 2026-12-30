@@ -19,6 +19,7 @@ import dev.nathan.sbaagentic.project.internal.domain.ProjectKeyCodec;
 import dev.nathan.sbaagentic.project.internal.domain.ProjectTimelineCursor;
 import dev.nathan.sbaagentic.query.SqlInstant;
 import dev.nathan.sbaagentic.recording.AgentSession;
+import dev.nathan.sbaagentic.recording.EventProject;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -74,18 +75,7 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
             END
             """;
 
-    /**
-     * Filters agent_events to the project's sessions by probing idx_agent_events_session_observed
-     * with the session ids instead of evaluating the canonical-key CASE per event row; the live DB
-     * holds ~275k events and the per-row shape costs seconds. %s is the scope placeholder list.
-     */
-    static final String SESSION_SCOPED_EVENT_FILTER = """
-            e.session_id IN (
-              SELECT s.id
-                FROM agent_sessions s
-               WHERE %s IN (%%s)
-            )
-            """.formatted(SESSION_CANONICAL_KEY_SQL);
+    static final String PROJECT_FILTER = "e.project_key IN (%s)";
 
     /**
      * SQLite lazily evaluates CASE branches, so typed and cheap column matches avoid the lowered
@@ -130,7 +120,7 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
      */
     static final String STORYLINE_SLICE_SQL = """
             SELECT COUNT(*) AS examined,
-                   COALESCE(SUM(%s), 0) AS storyline,
+                   COALESCE(SUM(CASE WHEN e.project_key IN (%s) THEN %s ELSE 0 END), 0) AS storyline,
                    MAX(c.rid) AS last_rid
               FROM (
                 SELECT e.rowid AS rid
@@ -141,7 +131,7 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                  LIMIT ?
               ) c
               JOIN agent_events e ON e.rowid = c.rid
-            """.formatted(STORYLINE_PREDICATE);
+            """;
 
     /**
      * SQLite lazily evaluates CASE branches. The bare LIKE guard is ASCII-case-insensitive under
@@ -196,14 +186,13 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
         List<RawSessionSummary> sessions = jdbcTemplate.query(
                 """
                 WITH ranked_sessions AS (
-                    SELECT %1$s AS scope_key, event_count, started_at, last_seen_at,
+                    SELECT %1$s AS scope_key, started_at, last_seen_at,
                            ROW_NUMBER() OVER (PARTITION BY %1$s ORDER BY %2$s ASC, id ASC) AS first_rank,
                            ROW_NUMBER() OVER (PARTITION BY %1$s ORDER BY %3$s DESC, id DESC) AS last_rank
                       FROM agent_sessions s
                 )
                 SELECT scope_key,
                        COUNT(*) AS session_count,
-                       COALESCE(SUM(event_count), 0) AS event_count,
                        MIN(CASE WHEN first_rank = 1 THEN started_at END) AS first_seen_at,
                        MAX(CASE WHEN last_rank = 1 THEN last_seen_at END) AS last_seen_at
                   FROM ranked_sessions
@@ -217,13 +206,33 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                 (rs, rowNum) -> new RawSessionSummary(
                         rs.getString("scope_key"),
                         rs.getLong("session_count"),
-                        rs.getLong("event_count"),
                         parseInstant(rs.getString("first_seen_at")),
                         parseInstant(rs.getString("last_seen_at"))));
         for (RawSessionSummary raw : sessions) {
             String canonical = aliases.resolve(raw.scopeKey());
             grouped.computeIfAbsent(canonical, MutableSummary::new).include(raw);
         }
+
+        // Sessions have one current home. An event can be the only remaining trace of an old one.
+        String order = SqlInstant.column("e.observed_at", dialect == ProjectSqlDialect.POSTGRES)
+                .expression();
+        String activity = """
+                SELECT totals.project_key, totals.events,
+                       (SELECT e.observed_at FROM agent_events e WHERE e.project_key = totals.project_key
+                         ORDER BY %1$s, e.id LIMIT 1) AS first_event,
+                       (SELECT e.observed_at FROM agent_events e WHERE e.project_key = totals.project_key
+                         ORDER BY %1$s DESC, e.id DESC LIMIT 1) AS last_event
+                  FROM (SELECT project_key, COUNT(*) AS events FROM agent_events GROUP BY project_key) totals
+                """.formatted(order);
+        jdbcTemplate.query(activity, rs -> {
+            String canonical = aliases.resolve(rs.getString("project_key"));
+            MutableSummary summary = grouped.computeIfAbsent(canonical, MutableSummary::new);
+            summary.eventCount += rs.getLong("events");
+            if (summary.sessionCount == 0) {
+                summary.includeTime(
+                        parseInstant(rs.getString("first_event")), parseInstant(rs.getString("last_event")));
+            }
+        });
 
         List<RawMeldSummary> melds = jdbcTemplate.query(
                 """
@@ -351,20 +360,22 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                      WHERE m.project_key IN (%s)
                 )
                 """.formatted(
-                        SESSION_SCOPED_EVENT_FILTER.formatted(placeholders(scopeCount)),
+                        PROJECT_FILTER.formatted(placeholders(scopeCount)),
                         dialect.predicate(STORYLINE_PREDICATE),
                         placeholders(scopeCount));
     }
 
-    public List<CountedSession> timelineCountSessions(String canonicalKey) {
-        List<String> scopes = aliasService.scopesFor(canonicalKey);
+    public List<String> timelineScopes(String canonicalKey) {
+        return aliasService.scopesFor(canonicalKey);
+    }
 
+    public List<CountedSession> timelineCountSessions(List<String> scopes) {
         return jdbcTemplate.query(
                 """
                 SELECT s.id, s.last_seen_at, s.event_count
                   FROM agent_sessions s
-                 WHERE %s IN (%s)
-                """.formatted(SESSION_CANONICAL_KEY_SQL, placeholders(scopes.size())),
+                 WHERE s.id IN (SELECT session_id FROM agent_events WHERE project_key IN (%s))
+                """.formatted(placeholders(scopes.size())),
                 (rs, row) -> new CountedSession(
                         rs.getString("id"), Instant.parse(rs.getString("last_seen_at")), rs.getLong("event_count")),
                 scopes.toArray());
@@ -384,10 +395,16 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
         return count == null ? 0 : count;
     }
 
-    public Map<String, Long> countStorylineEvents(List<String> sessionIds) {
-        return countPerSession(
-                SESSION_EVENTS_SQL.formatted(placeholders(sessionIds.size()), dialect.predicate(STORYLINE_PREDICATE)),
-                sessionIds);
+    public Map<String, Long> countStorylineEvents(List<String> sessionIds, List<String> scopes) {
+        if (sessionIds.isEmpty()) {
+            return Map.of();
+        }
+        List<String> args = new ArrayList<>(sessionIds);
+        args.addAll(scopes);
+        String predicate = PROJECT_FILTER.formatted(placeholders(scopes.size())) + " AND "
+                + dialect.predicate(STORYLINE_PREDICATE);
+
+        return countPerSession(SESSION_EVENTS_SQL.formatted(placeholders(sessionIds.size()), predicate), args);
     }
 
     private Map<String, Long> countPerSession(String sql, List<String> sessionIds) {
@@ -410,28 +427,31 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
      * alone, so only the slice's rows are tested. PostgreSQL has no per-read budget and counts the
      * whole session in one read.
      */
-    public StorylineSlice countStorylineSlice(String sessionId, Long after, int size) {
+    public StorylineSlice countStorylineSlice(String sessionId, Long after, int size, List<String> scopes) {
+        List<Object> args = new ArrayList<>(scopes);
+        args.add(sessionId);
         if (dialect == ProjectSqlDialect.POSTGRES) {
             Long count = jdbcTemplate.queryForObject(
-                    "SELECT COUNT(*) FROM agent_events e WHERE e.session_id = ? AND "
-                            + dialect.predicate(STORYLINE_PREDICATE),
+                    "SELECT COUNT(*) FROM agent_events e WHERE " + PROJECT_FILTER.formatted(placeholders(scopes.size()))
+                            + " AND e.session_id = ? AND " + dialect.predicate(STORYLINE_PREDICATE),
                     Long.class,
-                    sessionId);
+                    args.toArray());
 
             return new StorylineSlice(count == null ? 0 : count, null);
         }
 
+        args.add(after == null ? Long.MIN_VALUE : after);
+        args.add(size);
+
         return jdbcTemplate.queryForObject(
-                STORYLINE_SLICE_SQL,
+                STORYLINE_SLICE_SQL.formatted(placeholders(scopes.size()), STORYLINE_PREDICATE),
                 (rs, row) -> {
                     long examined = rs.getLong("examined");
                     Long resumeAfter = examined < size ? null : rs.getLong("last_rid");
 
                     return new StorylineSlice(rs.getLong("storyline"), resumeAfter);
                 },
-                sessionId,
-                after == null ? Long.MIN_VALUE : after,
-                size);
+                args.toArray());
     }
 
     public List<ProjectTimelineBlock> timelineBlocks(String canonicalKey, int limit, int offset) {
@@ -582,7 +602,7 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                                e.metadata_json,
                                e.observed_at,
                                s.title AS session_title,
-                               s.cwd,
+                               %s AS cwd,
                                NULL AS meld_title,
                                NULL AS meld_provider,
                                NULL AS meld_model,
@@ -621,7 +641,8 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                        ) blocks
                 """.formatted(
                         includeSeekId ? seekIdColumn(dialect, "e") : "",
-                        SESSION_SCOPED_EVENT_FILTER.formatted(placeholders(scopeCount)),
+                        EventProject.DIRECTORY,
+                        PROJECT_FILTER.formatted(placeholders(scopeCount)),
                         dialect.predicate(STORYLINE_PREDICATE),
                         eventBounds,
                         includeSeekId ? seekIdColumn(dialect, "m") : "",
@@ -662,7 +683,7 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                 SELECT e.id, 'raw_event' AS source_type,
                        e.session_id, e.source, e.client_session_id, e.turn_id, e.event_type,
                        e.role, e.text, e.tool_name, e.tool_input_json, e.tool_output_json,
-                       e.metadata_json, e.observed_at, s.title AS session_title, s.cwd,
+                       e.metadata_json, e.observed_at, s.title AS session_title, %s AS cwd,
                        NULL AS meld_title,
                        NULL AS meld_provider,
                        NULL AS meld_model,
@@ -677,7 +698,8 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                  ORDER BY %s ASC
                  LIMIT ?
                 """.formatted(
-                        SESSION_SCOPED_EVENT_FILTER.formatted(placeholders(scopeCount)),
+                        EventProject.DIRECTORY,
+                        PROJECT_FILTER.formatted(placeholders(scopeCount)),
                         dialect.predicate(STORYLINE_PREDICATE),
                         dialect.sortableInstant("e.observed_at"));
     }
@@ -729,7 +751,7 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                      WHERE m.project_key IN (%s)
                 )
                 """.formatted(
-                        SESSION_SCOPED_EVENT_FILTER.formatted(placeholders(scopeCount)),
+                        PROJECT_FILTER.formatted(placeholders(scopeCount)),
                         dialect.predicate(MILESTONE_PREDICATE),
                         placeholders(scopeCount));
     }
@@ -764,7 +786,7 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                  ORDER BY %s DESC, e.id DESC
                  LIMIT ?
                 """.formatted(
-                        SESSION_SCOPED_EVENT_FILTER.formatted(placeholders(scopeCount)),
+                        PROJECT_FILTER.formatted(placeholders(scopeCount)),
                         dialect.predicate(MILESTONE_PREDICATE),
                         dialect.sortableInstant("e.observed_at"));
     }
@@ -1052,8 +1074,7 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
     private record BraidRow(
             String id, String storedKey, String title, String body, String provider, String model, Instant createdAt) {}
 
-    private record RawSessionSummary(
-            String scopeKey, long sessionCount, long eventCount, Instant firstSeenAt, Instant lastSeenAt) {}
+    private record RawSessionSummary(String scopeKey, long sessionCount, Instant firstSeenAt, Instant lastSeenAt) {}
 
     private record RawMeldSummary(String scopeKey, long savedMeldCount, Instant firstSeenAt, Instant lastSeenAt) {}
 
@@ -1071,7 +1092,6 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
 
         private void include(RawSessionSummary raw) {
             sessionCount += raw.sessionCount();
-            eventCount += raw.eventCount();
             includeTime(raw.firstSeenAt(), raw.lastSeenAt());
         }
 

@@ -2,6 +2,7 @@ package dev.nathan.sbaagentic.platform.internal.adapter.out.sqlite;
 
 import dev.nathan.sbaagentic.platform.internal.application.StreamEventSnapshot;
 import dev.nathan.sbaagentic.platform.internal.application.port.StreamReplay;
+import dev.nathan.sbaagentic.recording.EventProject;
 import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -21,7 +22,6 @@ public class StreamReplayRepository implements StreamReplay {
 
     private record Cursor(String generation, long position, String eventId) {
         String encode() {
-
             return "v2|" + generation + "|" + position + "|"
                     + (position == 0
                             ? "-"
@@ -45,9 +45,7 @@ public class StreamReplayRepository implements StreamReplay {
         State state = state();
         if (value != null && !value.isBlank()) {
             Cursor cursor = parse(value);
-            if (valid(cursor, state))
-
-                return new Start(cursor.encode(), false);
+            if (valid(cursor, state)) return new Start(cursor.encode(), false);
 
             return new Start(checkpoint(state), true);
         }
@@ -57,9 +55,7 @@ public class StreamReplayRepository implements StreamReplay {
 
     private String initialCheckpoint(State state, Instant since) {
         String second = since.truncatedTo(ChronoUnit.SECONDS).toString();
-        if (second.startsWith("+") || second.startsWith("-"))
-
-            return new Cursor(state.generation(), 0, "").encode();
+        if (second.startsWith("+") || second.startsWith("-")) return new Cursor(state.generation(), 0, "").encode();
 
         // Stored Instants are UTC ISO text. Removing Z makes this a conservative lower bound
         // for every fractional precision in that second; page() retains the exact time filter.
@@ -80,7 +76,6 @@ public class StreamReplayRepository implements StreamReplay {
     }
 
     private Long firstSqlitePosition(String lowerBound, long highWater) {
-
         // The first anchor settles a full-history seek with two point lookups. For a recent
         // cutoff, find candidate IDs in the timestamp index before joining their positions.
         return jdbc.queryForObject("""
@@ -101,23 +96,21 @@ public class StreamReplayRepository implements StreamReplay {
     public Page page(String value, Instant since, int limit) {
         State state = state();
         Cursor cursor = parse(value);
-        if (!valid(cursor, state))
-
-            return new Page(List.of(), false, checkpoint(state));
+        if (!valid(cursor, state)) return new Page(List.of(), false, checkpoint(state));
 
         // Limit raw positions, not matching payloads: deleted/filtered entries must also advance
         // the checkpoint so a stream can make bounded progress through any historical corpus.
         List<Entry> entries = jdbc.query(
                 """
                 SELECT p.position, p.event_id, e.id, e.session_id, e.source, e.event_type,
-                       e.role, e.text, e.tool_name, e.observed_at, s.title, s.cwd, s.spawned_by
+                       e.role, e.text, e.tool_name, e.observed_at, s.title, %s AS cwd, s.spawned_by
                   FROM event_stream_positions p
                   LEFT JOIN agent_events e ON e.id = p.event_id
                   LEFT JOIN agent_sessions s ON s.id = e.session_id
                  WHERE p.position > ?
                  ORDER BY p.position
                  LIMIT ?
-                """,
+                """.formatted(EventProject.DIRECTORY),
                 (rs, row) -> {
                     StreamEventSnapshot event = rs.getString("id") == null ? null : snapshot(rs);
                     if (event != null && since != null && event.observedAt().isBefore(since)) event = null;
@@ -133,7 +126,6 @@ public class StreamReplayRepository implements StreamReplay {
     }
 
     private State state() {
-
         return jdbc.queryForObject(
                 "SELECT generation, last_position FROM event_stream_state WHERE id = 1",
                 (rs, row) -> new State(rs.getString("generation"), rs.getLong("last_position")));
@@ -152,11 +144,8 @@ public class StreamReplayRepository implements StreamReplay {
 
     private boolean valid(Cursor cursor, State state) {
         if (cursor == null || !state.generation().equals(cursor.generation()) || cursor.position() > state.position())
-
             return false;
-        if (cursor.position() == 0)
-
-            return cursor.eventId().isEmpty();
+        if (cursor.position() == 0) return cursor.eventId().isEmpty();
 
         return Boolean.TRUE.equals(jdbc.queryForObject(
                 "SELECT EXISTS(SELECT 1 FROM event_stream_positions WHERE position = ? AND event_id = ?)",
@@ -166,20 +155,14 @@ public class StreamReplayRepository implements StreamReplay {
     }
 
     private static Cursor parse(String value) {
-        if (value == null || value.length() > 2048)
-
-            return null;
+        if (value == null || value.length() > 2048) return null;
 
         try {
             String[] parts = value.split("\\|", -1);
-            if (parts.length != 4 || !parts[0].equals("v2"))
-
-                return null;
+            if (parts.length != 4 || !parts[0].equals("v2")) return null;
 
             long position = Long.parseLong(parts[2]);
-            if (position < 0)
-
-                return null;
+            if (position < 0) return null;
 
             String id = position == 0 && parts[3].equals("-")
                     ? ""
@@ -188,13 +171,11 @@ public class StreamReplayRepository implements StreamReplay {
 
             return result.encode().equals(value) ? result : null;
         } catch (IllegalArgumentException ex) {
-
             return null;
         }
     }
 
     private static StreamEventSnapshot snapshot(ResultSet rs) throws SQLException {
-
         return new StreamEventSnapshot(
                 rs.getString("id"),
                 rs.getString("session_id"),

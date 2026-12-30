@@ -251,8 +251,8 @@ class ProjectGraphApiTest {
             jdbcTemplate.update(
                     """
                     INSERT INTO agent_events
-                           (id, session_id, source, client_session_id, event_type, role, text, observed_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                           (id, session_id, source, client_session_id, event_type, role, text, observed_at, project_key)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     "fractional-%03d-%s".formatted(i, key),
                     sessionId,
@@ -261,14 +261,15 @@ class ProjectGraphApiTest {
                     "Observation",
                     "assistant",
                     "Fractional milestone " + i,
-                    "2026-08-05T10:00:00.999Z");
+                    "2026-08-05T10:00:00.999Z",
+                    cwd);
         }
         String zeroFractionId = "zero-fraction-" + key;
         jdbcTemplate.update(
                 """
                 INSERT INTO agent_events
-                       (id, session_id, source, client_session_id, event_type, role, text, observed_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                       (id, session_id, source, client_session_id, event_type, role, text, observed_at, project_key)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 zeroFractionId,
                 sessionId,
@@ -277,7 +278,8 @@ class ProjectGraphApiTest {
                 "Observation",
                 "assistant",
                 "Zero-fraction milestone",
-                "2026-08-05T10:00:00Z");
+                "2026-08-05T10:00:00Z",
+                cwd);
 
         JsonNode graph = objectMapper.readTree(mockMvc.perform(get(
                         "/api/projects/{projectKey}/graph", ProjectKey.of(cwd).encoded()))

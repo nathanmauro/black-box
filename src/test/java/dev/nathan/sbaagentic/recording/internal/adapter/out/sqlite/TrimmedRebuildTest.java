@@ -65,16 +65,20 @@ class TrimmedRebuildTest {
     private static void startRecorder(Path database, String extension, boolean optional) {
         // Only enable providers on a fresh, empty ledger. There is nothing to embed.
         try (var app = new SpringApplicationBuilder(SbaAgenticApplication.class)
-                .run("--server.port=0", "--server.address=127.0.0.1",
+                .run(
+                        "--server.port=0",
+                        "--server.address=127.0.0.1",
                         "--spring.datasource.url=jdbc:sqlite:" + database,
-                        "--sba.local-ai.enabled=false", "--sba.memory.embedding.enabled=" + optional,
+                        "--sba.local-ai.enabled=false",
+                        "--sba.memory.embedding.enabled=" + optional,
                         "--sba.memory.embedding.base-url=http://127.0.0.1:1",
                         "--sba.ingestion.command-retention.full.enabled=" + optional,
                         "--sba.broadcasts.local-ref.enabled=" + optional,
                         "--sba.retention.tool-output.enabled=" + optional,
                         "--sba.retention.tool-output.transcript-roots[0]=" + database.resolveSibling("empty"),
                         "--sba.memory.vector.sqlite-vec-path=" + extension,
-                        "--sba.editor.enabled=false", "--logging.level.root=ERROR")) {
+                        "--sba.editor.enabled=false",
+                        "--logging.level.root=ERROR")) {
             // Run the scheduled work now, including jobs whose first tick follows ApplicationReady.
             ReflectionTestUtils.invokeMethod(app.getBean("spawnedLinkRecovery"), "reconcilePage");
             ReflectionTestUtils.invokeMethod(app.getBean("eventBroadcaster"), "heartbeat");
@@ -221,8 +225,7 @@ class TrimmedRebuildTest {
                         .isInstanceOf(IllegalArgumentException.class)
                         .hasMessageContaining("Refusing the live recorder");
             }
-            assertThat(TrimmedRebuild.run(options(live, null, false), quiet()))
-                    .containsEntry("ok", true);
+            assertThat(TrimmedRebuild.run(options(live, null, false), quiet())).containsEntry("ok", true);
 
             for (String url : List.of(
                     "jdbc:sqlite:file:/bad%zz",
@@ -258,8 +261,7 @@ class TrimmedRebuildTest {
 
     @Test
     void blankOverridesDoNotHideTheConfiguredRecorder() throws Exception {
-        org.junit.jupiter.api.Assumptions.assumeTrue(
-                Files.getFileStore(dir).supportsFileAttributeView("posix"));
+        org.junit.jupiter.api.Assumptions.assumeTrue(Files.getFileStore(dir).supportsFileAttributeView("posix"));
         Path log = dir.resolve("refusal.log");
         for (List<String> flags : List.of(List.<String>of(), List.of("-Dspring.datasource.url= "))) {
             var args = new ArrayList<>(flags);
@@ -289,12 +291,14 @@ class TrimmedRebuildTest {
             public PrintStream printf(String format, Object... args) {
                 if (format.startsWith("trim:")) {
                     try {
-                        modes.set(PosixFilePermissions.toString(Files.getPosixFilePermissions(work))
-                                + " " + PosixFilePermissions.toString(Files.getPosixFilePermissions(work.resolve("work.db"))));
+                        modes.set(PosixFilePermissions.toString(Files.getPosixFilePermissions(work)) + " "
+                                + PosixFilePermissions.toString(
+                                        Files.getPosixFilePermissions(work.resolve("work.db"))));
                     } catch (IOException ex) {
                         throw new java.io.UncheckedIOException(ex);
                     }
                 }
+
                 return this;
             }
         };
@@ -308,8 +312,7 @@ class TrimmedRebuildTest {
 
     @Test
     void cloneIsPrivateEvenWithAPermissiveUmask() throws Exception {
-        org.junit.jupiter.api.Assumptions.assumeTrue(
-                Files.getFileStore(dir).supportsFileAttributeView("posix"));
+        org.junit.jupiter.api.Assumptions.assumeTrue(Files.getFileStore(dir).supportsFileAttributeView("posix"));
         Path snapshot = Files.copy(live, dir.resolve("snapshot.db"));
         Files.setPosixFilePermissions(snapshot, PosixFilePermissions.fromString("rw-r--r--"));
         Path target = dir.resolve("work.db");
@@ -337,10 +340,16 @@ class TrimmedRebuildTest {
                 .collect(Collectors.joining(File.pathSeparator));
         // Set the child's umask explicitly. A restrictive developer umask can hide a missing mode.
         var builder = new ProcessBuilder(
-                "/bin/sh", "-c", "umask 022; : > probe; exec \"$@\"", "fixture",
+                "/bin/sh",
+                "-c",
+                "umask 022; : > probe; exec \"$@\"",
+                "fixture",
                 Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                "-XX:ActiveProcessorCount=2", "-Duser.home=" + dir, "-Djava.io.tmpdir=" + dir,
-                "-cp", classpath);
+                "-XX:ActiveProcessorCount=2",
+                "-Duser.home=" + dir,
+                "-Djava.io.tmpdir=" + dir,
+                "-cp",
+                classpath);
         builder.command().addAll(List.of(args));
         builder.environment().clear();
         builder.environment().put("HOME", dir.toString());
@@ -372,9 +381,14 @@ class TrimmedRebuildTest {
         Path snapshot = Files.copy(live, dir.resolve("sba-agentic.db"));
         Path rebuilt = dir.resolve("output.db");
         Path log = dir.resolve("maintenance.log");
-        int exit = runChild(log, "dev.nathan.sbaagentic.SbaAgenticApplication",
-                "rebuild-trimmed", "--snapshot=" + snapshot.getFileName(),
-                "--output=" + rebuilt, "--apply", "--threads=2",
+        int exit = runChild(
+                log,
+                "dev.nathan.sbaagentic.SbaAgenticApplication",
+                "rebuild-trimmed",
+                "--snapshot=" + snapshot.getFileName(),
+                "--output=" + rebuilt,
+                "--apply",
+                "--threads=2",
                 "--transcript-root=" + dir.resolve("claude-projects"));
         assertThat(exit).as(Files.readString(log)).isZero();
         assertThat(dir.resolve("output.db.work")).doesNotExist();
@@ -392,12 +406,16 @@ class TrimmedRebuildTest {
 
     @Test
     void rebuildTrimsVerifiesAndCutsOverWithChangesSinceTheSnapshot() throws Exception {
+        try (Connection db = SqliteFiles.openWritable(live)) {
+            SqliteFiles.execute(db, "UPDATE agent_events SET recorded_project = '/first/', project_key = '/first'");
+        }
         TrimmedRebuildCutover.installDirtyLog(live);
         Path snapshot = dir.resolve("snapshot.db");
         Files.copy(live, snapshot);
         try (Connection connection = SqliteFiles.openWritable(live)) {
             insert(connection, "e5", "PostToolUse", "after the snapshot", null, null, "{}", "2026-12-13T11:00:00Z");
             SqliteFiles.execute(connection, "UPDATE agent_events SET text = 'edited later' WHERE id = 'e3'");
+            SqliteFiles.execute(connection, "UPDATE agent_events SET project_key = '/second' WHERE id = 'e5'");
             SqliteFiles.execute(connection, "DELETE FROM agent_events WHERE id = 'e4'");
             SqliteFiles.execute(connection, """
                 INSERT INTO project_aliases (id, alias_key, canonical_key, source, created_at)
@@ -426,6 +444,10 @@ class TrimmedRebuildTest {
         try (Connection connection = SqliteFiles.openWritable(live)) {
             assertThat(SqliteFiles.strings(connection, "SELECT id FROM agent_events ORDER BY rowid"))
                     .containsExactly("e1", "e2", "e3", "e5");
+            assertThat(SqliteFiles.strings(connection, "SELECT project_key FROM agent_events ORDER BY rowid"))
+                    .containsExactly("/first", "/first", "/first", "/second");
+            assertThat(SqliteFiles.stringValue(connection, "SELECT recorded_project FROM agent_events WHERE id = 'e1'"))
+                    .isEqualTo("/first/");
             assertThat(SqliteFiles.strings(connection, "SELECT event_id FROM event_payload_trims"))
                     .containsExactly("e1");
             assertThat(SqliteFiles.stringValue(connection, "SELECT text FROM agent_events WHERE id = 'e2'"))
@@ -483,8 +505,13 @@ class TrimmedRebuildTest {
         Path copy = Files.copy(db, Files.createDirectory(dir.resolve("backup")).resolve(db.getFileName()));
         Path log = dir.resolve("default.log");
         for (Path input : List.of(db, alias, copy)) {
-            int exit = runChild(log, false, "dev.nathan.sbaagentic.SbaAgenticApplication",
-                    "rebuild-trimmed", "--snapshot=" + dir.relativize(input), "--threads=2",
+            int exit = runChild(
+                    log,
+                    false,
+                    "dev.nathan.sbaagentic.SbaAgenticApplication",
+                    "rebuild-trimmed",
+                    "--snapshot=" + dir.relativize(input),
+                    "--threads=2",
                     "--transcript-root=" + dir.resolve("claude-projects"));
             assertThat(exit).as(Files.readString(log)).isEqualTo(input.equals(copy) ? 0 : 64);
             if (!input.equals(copy)) assertThat(Files.readString(log)).contains("Refusing the live recorder");
@@ -569,6 +596,7 @@ class TrimmedRebuildTest {
                     blocked.add(operation);
                 }
             }
+
             return call.callRealMethod();
         })) {
             var result = TrimmedRebuildCutover.run(opts, new FakeService(), quiet());
@@ -684,10 +712,12 @@ class TrimmedRebuildTest {
             if (call.getMethod().getName().equals("createLink")) {
                 throw new UnsupportedOperationException("volume");
             }
+
             return call.callRealMethod();
         })) {
             assertThatThrownBy(() -> TrimmedRebuildCutover.run(opts, service, quiet()))
-                    .hasMessageContaining("hard links").hasMessageContaining("volume");
+                    .hasMessageContaining("hard links")
+                    .hasMessageContaining("volume");
         }
         assertThat(service.calls).isEmpty();
     }
@@ -710,12 +740,16 @@ class TrimmedRebuildTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"unlogged", "trigger", "dropped", "other", "index", "trims"})
+    @ValueSource(strings = {"unlogged", "trigger", "dropped", "other", "index", "trims", "project", "path"})
     void refusesToLoseEditsOrKeepStaleTablesDespiteMatchingEventCounts(String fault) throws Exception {
         var opts = preparedCutover();
         try (Connection db = SqliteFiles.openWritable(live);
                 Connection output = SqliteFiles.openWritable(opts.rebuilt())) {
             switch (fault) {
+                case "project" ->
+                    SqliteFiles.execute(output, "UPDATE agent_events SET project_key='/wrong' WHERE id='e1'");
+                case "path" ->
+                    SqliteFiles.execute(output, "UPDATE agent_events SET recorded_project='/else' WHERE id='e2'");
                 case "unlogged" -> {
                     SqliteFiles.execute(db, "UPDATE agent_events SET text = 'updated' WHERE id = 'e3'");
                     SqliteFiles.execute(db, "DELETE FROM rebuild_dirty_rows");
@@ -757,26 +791,28 @@ class TrimmedRebuildTest {
         var writer = new AtomicReference<Process>();
         var lock = new AtomicReference<Path>();
         try (var sql = mockStatic(SqliteFiles.class, call -> {
-            if (call.getMethod().getName().equals("execute") && "BEGIN EXCLUSIVE".equals(call.getArgument(1))) {
-                Connection db = call.getArgument(0);
-                Path path = Path.of(db.getMetaData().getURL().substring("jdbc:sqlite:".length()));
-                assertThat(path).isNotEqualTo(live);
-                assertThat(Files.isSameFile(path, live)).isTrue();
-                lock.set(path);
-            }
+                    if (call.getMethod().getName().equals("execute") && "BEGIN EXCLUSIVE".equals(call.getArgument(1))) {
+                        Connection db = call.getArgument(0);
+                        Path path = Path.of(db.getMetaData().getURL().substring("jdbc:sqlite:".length()));
+                        assertThat(path).isNotEqualTo(live);
+                        assertThat(Files.isSameFile(path, live)).isTrue();
+                        lock.set(path);
+                    }
 
-            return call.callRealMethod();
-        }); var files = mockStatic(Files.class, call -> {
-            Object result = call.callRealMethod();
-            if (call.getMethod().getName().equals("move") && opts.rebuilt().equals(call.getArgument(0))) {
-                Process client = walClient("write");
-                writer.set(client);
-                assertThat(client.inputReader().readLine()).isEqualTo("committed");
-                assertThat(Files.size(Path.of(live + "-wal"))).isPositive();
-            }
+                    return call.callRealMethod();
+                });
+                var files = mockStatic(Files.class, call -> {
+                    Object result = call.callRealMethod();
+                    if (call.getMethod().getName().equals("move")
+                            && opts.rebuilt().equals(call.getArgument(0))) {
+                        Process client = walClient("write");
+                        writer.set(client);
+                        assertThat(client.inputReader().readLine()).isEqualTo("committed");
+                        assertThat(Files.size(Path.of(live + "-wal"))).isPositive();
+                    }
 
-            return result;
-        })) {
+                    return result;
+                })) {
             TrimmedRebuildCutover.run(opts, new FakeService(), quiet());
             assertThat(lock.get()).doesNotExist();
             assertThat(Path.of(lock.get() + "-wal")).doesNotExist();
@@ -811,7 +847,8 @@ class TrimmedRebuildTest {
         public static void main(String[] args) throws Exception {
             try (Connection db = SqliteFiles.openWritable(Path.of(args[0]))) {
                 if (args[1].equals("write")) {
-                    assertThat(SqliteFiles.stringValue(db, "PRAGMA journal_mode")).isEqualTo("wal");
+                    assertThat(SqliteFiles.stringValue(db, "PRAGMA journal_mode"))
+                            .isEqualTo("wal");
                     SqliteFiles.execute(db, "PRAGMA wal_autocheckpoint = 0");
                     insert(db, "post", "Decision", "after swap", null, null, "{}", NOW.toString());
                     System.out.println("committed");
@@ -855,9 +892,12 @@ class TrimmedRebuildTest {
         var report = TrimmedRebuildCutover.run(opts, new FakeService(), quiet());
         assertThat(report.get("ok")).isEqualTo(true);
         try (Connection db = SqliteFiles.openImmutable(live)) {
-            assertThat(SqliteFiles.tableExists(db, "main", "event_vector_index_state")).isFalse();
-            assertThat(SqliteFiles.longValue(db, "SELECT count(*) FROM event_payload_trims")).isEqualTo(2);
-            assertThat(SqliteFiles.longValue(db, "SELECT count(*) FROM project_broadcasts")).isOne();
+            assertThat(SqliteFiles.tableExists(db, "main", "event_vector_index_state"))
+                    .isFalse();
+            assertThat(SqliteFiles.longValue(db, "SELECT count(*) FROM event_payload_trims"))
+                    .isEqualTo(2);
+            assertThat(SqliteFiles.longValue(db, "SELECT count(*) FROM project_broadcasts"))
+                    .isOne();
             assertThat(SqliteFiles.stringValue(db, "SELECT summary FROM agent_sessions WHERE id = 's1'"))
                     .isEqualTo("Session summary");
         }
@@ -866,16 +906,18 @@ class TrimmedRebuildTest {
             assertThat(SqliteFiles.strings(db, "SELECT content_hash FROM memory_embeddings ORDER BY target_id"))
                     .containsExactly("updated", "two");
             SqliteFiles.execute(db, "DELETE FROM memory_embeddings WHERE target_id = 'e2'");
-            assertThat(SqliteFiles.longValue(db, "SELECT revision FROM event_vector_index_state")).isOne();
+            assertThat(SqliteFiles.longValue(db, "SELECT revision FROM event_vector_index_state"))
+                    .isOne();
         }
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {
-        "CREATE VIRTUAL TABLE unknown_data USING fts5(body)",
-        "CREATE VIRTUAL TABLE memory_vec USING fts5(body)",
-        "CREATE TABLE duplicates (item TEXT)"
-    })
+    @ValueSource(
+            strings = {
+                "CREATE VIRTUAL TABLE unknown_data USING fts5(body)",
+                "CREATE VIRTUAL TABLE memory_vec USING fts5(body)",
+                "CREATE TABLE duplicates (item TEXT)"
+            })
     void refusesUnsupportedTablesBeforeStopping(String sql) throws Exception {
         var opts = preparedCutover();
         try (Connection db = SqliteFiles.openWritable(live)) {
@@ -975,10 +1017,12 @@ class TrimmedRebuildTest {
         try (Connection db = SqliteFiles.openWritable(live)) {
             assertThat(SqliteFiles.stringValue(db, "SELECT title FROM agent_sessions WHERE id = 's1'"))
                     .isEqualTo("authoritative");
-            assertThat(SqliteFiles.longValue(db, "SELECT id FROM memory_vec_rowids")).isEqualTo(7);
+            assertThat(SqliteFiles.longValue(db, "SELECT id FROM memory_vec_rowids"))
+                    .isEqualTo(7);
             assertThat(SqliteFiles.tableExists(db, "main", "memory_vec_notes")).isTrue();
             assertThat(SqliteFiles.tableExists(db, "main", "event_fts_notes")).isTrue();
-            assertThat(SqliteFiles.strings(db, "SELECT value FROM spellings")).containsExactlyInAnyOrder("Same", "same");
+            assertThat(SqliteFiles.strings(db, "SELECT value FROM spellings"))
+                    .containsExactlyInAnyOrder("Same", "same");
             assertThat(SqliteFiles.stringValue(db, "SELECT note FROM latest")).isEqualTo("late");
             SqliteFiles.execute(db, "DELETE FROM latest");
             assertThat(SqliteFiles.longValue(db, "SELECT count(*) FROM later")).isZero();
@@ -1021,7 +1065,8 @@ class TrimmedRebuildTest {
         try (Connection db = SqliteFiles.openImmutable(live)) {
             assertThat(SqliteFiles.stringValue(db, "SELECT after_child_id FROM lineage_recovery_cursor"))
                     .isEqualTo("after");
-            assertThat(SqliteFiles.longValue(db, "SELECT attempts FROM lineage_recovery_failures")).isEqualTo(2);
+            assertThat(SqliteFiles.longValue(db, "SELECT attempts FROM lineage_recovery_failures"))
+                    .isEqualTo(2);
         }
     }
 
@@ -1064,7 +1109,8 @@ class TrimmedRebuildTest {
                 + "[\"\\x60\\[]?(\\w+)[\"\\x60\\]]?\\s*(?:\\(|USING\\b)");
         var names = new java.util.TreeSet<String>();
         try (var files = Files.walk(Path.of("src/main"))) {
-            for (Path path : files.filter(p -> p.toString().matches(".*\\.(java|sql)")).toList()) {
+            for (Path path :
+                    files.filter(p -> p.toString().matches(".*\\.(java|sql)")).toList()) {
                 ddl.matcher(Files.readString(path)).results().forEach(match -> names.add(match.group(1)));
             }
         }
@@ -1111,7 +1157,8 @@ class TrimmedRebuildTest {
                 return super.holdsFile(path);
             }
         };
-        assertThatThrownBy(() -> TrimmedRebuildCutover.run(opts, service, quiet())).hasMessageContaining("custom");
+        assertThatThrownBy(() -> TrimmedRebuildCutover.run(opts, service, quiet()))
+                .hasMessageContaining("custom");
         assertThat(service.calls).endsWith("start").doesNotContain("verify");
     }
 
@@ -1160,10 +1207,13 @@ class TrimmedRebuildTest {
                 }
                 throw new IOException("No space left on device");
             }
-            if (fault.equals("denied") && call.getMethod().getName().equals("createLink")
-                    && live.equals(call.getArgument(0)) && kept.equals(call.getArgument(1))) {
+            if (fault.equals("denied")
+                    && call.getMethod().getName().equals("createLink")
+                    && live.equals(call.getArgument(0))
+                    && kept.equals(call.getArgument(1))) {
                 throw new java.nio.file.AccessDeniedException(live.toString());
             }
+
             return call.callRealMethod();
         })) {
             assertThatThrownBy(() -> TrimmedRebuildCutover.run(cutover, service, new PrintStream(log)))
@@ -1176,7 +1226,8 @@ class TrimmedRebuildTest {
         assertThat(service.calls.contains("start")).isEqualTo(!denied);
         assertThat(Files.exists(live)).isEqualTo(!denied);
         try (Connection db = SqliteFiles.openImmutable(denied ? kept : live)) {
-            assertThat(SqliteFiles.stringValue(db, "SELECT text FROM agent_events WHERE id = 'e1'")).isEqualTo(OUTPUT);
+            assertThat(SqliteFiles.stringValue(db, "SELECT text FROM agent_events WHERE id = 'e1'"))
+                    .isEqualTo(OUTPUT);
         }
     }
 

@@ -4,6 +4,7 @@ import dev.nathan.sbaagentic.query.SqlInstant;
 import jakarta.annotation.PostConstruct;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
+import org.springframework.context.annotation.DependsOn;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -12,6 +13,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 /** SQLite access paths for typed recall, continuity diagnostics and project milestones. */
 @Component
 @DependsOnDatabaseInitialization
+@DependsOn("recordingSqlStore")
 @ConditionalOnProperty(name = "sba.storage.backend", havingValue = "sqlite", matchIfMissing = true)
 class ProjectEventIndexes {
     private final JdbcTemplate jdbc;
@@ -33,6 +35,9 @@ class ProjectEventIndexes {
             create(
                     "idx_agent_events_session_milestone_v2",
                     "(session_id) WHERE " + ProjectSqlDialect.INDEXED_MILESTONES.replace("e.", ""));
+            create(
+                    "idx_agent_events_project_milestone",
+                    "(project_key) WHERE " + ProjectSqlDialect.INDEXED_MILESTONES.replace("e.", ""));
         });
     }
 

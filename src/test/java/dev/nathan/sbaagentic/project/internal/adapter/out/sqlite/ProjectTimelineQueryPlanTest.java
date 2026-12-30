@@ -325,12 +325,15 @@ class ProjectTimelineQueryPlanTest {
         assertThat(queryIds(oldSessionSql, ROOT, ALIAS_ONE, ALIAS_TWO, ROOT_SESSION, 50))
                 .containsExactlyElementsOf(rootSessionIds);
 
-        assertUsesSessionEventIndex(explain(
+        assertUsesProjectEventIndex(explain(
                 ProjectRepository.countTimelineBlocksSql(3), ROOT, ALIAS_ONE, ALIAS_TWO, ROOT, ALIAS_ONE, ALIAS_TWO));
-        assertUsesSessionEventIndex(explain(
+        assertUsesProjectEventIndex(explain(
                 ProjectRepository.timelineBlocksSql(3), ROOT, ALIAS_ONE, ALIAS_TWO, ROOT, ALIAS_ONE, ALIAS_TWO, 50, 0));
-        assertUsesSessionEventIndex(explain(
-                ProjectRepository.timelineBlocksForSessionSql(3), ROOT, ALIAS_ONE, ALIAS_TWO, ROOT_SESSION, 50));
+        assertThat(explain(
+                        ProjectRepository.timelineBlocksForSessionSql(3), ROOT, ALIAS_ONE, ALIAS_TWO, ROOT_SESSION, 50))
+                .anyMatch(detail ->
+                        detail.contains("SEARCH e USING INDEX idx_agent_events_") && detail.contains("session_id=?"))
+                .noneMatch(detail -> detail.startsWith("SCAN e"));
     }
 
     @Test
@@ -347,9 +350,9 @@ class ProjectTimelineQueryPlanTest {
             insertEvent("tie-%03d".formatted(i), session, "Message", role, "Tied", null, null, TIE);
         }
         jdbcTemplate.update("""
-                INSERT INTO agent_events (id, session_id, source, client_session_id, event_type, observed_at)
-                VALUES (NULL, ?, 'codex', ?, 'Decision', ?)
-                """, ROOT_SESSION, ROOT_SESSION, TIE);
+                INSERT INTO agent_events (id, session_id, source, client_session_id, event_type, observed_at, project_key)
+                VALUES (NULL, ?, 'codex', ?, 'Decision', ?, ?)
+                """, ROOT_SESSION, ROOT_SESSION, TIE, ROOT);
         // Its id sorts below the tied events, so only its source type ranks it first.
         insertMeld("a-tie-meld", ALIAS_ONE, "Tied synthesis", TIE);
         // Whole, millisecond and nanosecond encodings of one second sort by instant, not text.
@@ -366,7 +369,7 @@ class ProjectTimelineQueryPlanTest {
     }
 
     @Test
-    void deferredCandidateKeysReadOnlyTheSessionChronologyIndex() {
+    void deferredCandidateKeysReadOnlyTheProjectChronologyIndex() {
         String key = SqlInstant.key(Instant.parse("2026-08-05T10:06:00Z"));
         Object[] scopes = {ROOT, ALIAS_ONE, ALIAS_TWO, 50};
         Object[] bounded = {ROOT, ALIAS_ONE, ALIAS_TWO, key, key, "raw_event", "1large-tool-metadata", 50};
@@ -374,8 +377,8 @@ class ProjectTimelineQueryPlanTest {
         for (Object[] args : List.of(scopes, bounded)) {
             String sql = DeferredTimelinePage.candidateKeysSql(3, args.length > scopes.length);
             assertThat(explain(sql, args))
-                    .anyMatch(detail -> detail.contains("SEARCH e USING INDEX idx_agent_events_session_chronology_v1")
-                            && detail.contains("session_id=?"))
+                    .anyMatch(detail -> detail.contains("SEARCH e USING INDEX idx_agent_events_project_chronology_v1")
+                            && detail.contains("project_key=?"))
                     .noneMatch(detail -> detail.startsWith("SCAN e"));
             assertReadsNoEventRows(sql, args);
         }
@@ -395,15 +398,16 @@ class ProjectTimelineQueryPlanTest {
 
     @Test
     void perSessionCountsAddUpToTheProjectCountInBatchesAndSlices() {
-        List<String> sessions = repository.timelineCountSessions(ROOT).stream()
+        List<String> scopes = repository.timelineScopes(ROOT);
+        List<String> sessions = repository.timelineCountSessions(scopes).stream()
                 .map(CountedSession::id)
                 .toList();
-        Map<String, Long> batched = repository.countStorylineEvents(sessions);
+        Map<String, Long> batched = repository.countStorylineEvents(sessions, scopes);
         long events = batched.values().stream().mapToLong(Long::longValue).sum();
 
         assertThat(sessions).containsExactlyInAnyOrder(ROOT_SESSION, ALIAS_ONE_SESSION, ALIAS_TWO_SESSION);
         assertThat(events + repository.countSavedMelds(ROOT)).isEqualTo(repository.countTimelineBlocks(ROOT));
-        assertThat(repository.countStorylineEvents(List.of())).isEmpty();
+        assertThat(repository.countStorylineEvents(List.of(), scopes)).isEmpty();
         for (String session : sessions) {
             assertThat(repository.countSessionEvents(sessions))
                     .containsEntry(
@@ -432,7 +436,12 @@ class ProjectTimelineQueryPlanTest {
 
     @Test
     void storylineSlicesKeyTheirEventsFromTheSessionIndexAlone() {
-        List<String> plan = explain(ProjectRepository.STORYLINE_SLICE_SQL, ROOT_SESSION, Long.MIN_VALUE, 50);
+        List<String> plan = explain(
+                ProjectRepository.STORYLINE_SLICE_SQL.formatted("?", ProjectRepository.STORYLINE_PREDICATE),
+                ROOT,
+                ROOT_SESSION,
+                Long.MIN_VALUE,
+                50);
 
         assertThat(plan)
                 .anyMatch(detail -> detail.contains("SEARCH e USING COVERING INDEX idx_agent_events_session_observed")
@@ -444,7 +453,8 @@ class ProjectTimelineQueryPlanTest {
         long storyline = 0;
         Long after = null;
         do {
-            StorylineSlice slice = repository.countStorylineSlice(session, after, size);
+            StorylineSlice slice =
+                    repository.countStorylineSlice(session, after, size, repository.timelineScopes(ROOT));
             storyline += slice.storyline();
             after = slice.resumeAfter();
         } while (after != null);
@@ -489,9 +499,20 @@ class ProjectTimelineQueryPlanTest {
                 """
                 INSERT INTO agent_events
                        (id, session_id, source, client_session_id, event_type, role, text,
-                        tool_name, metadata_json, observed_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, eventId, sessionId, "codex", sessionId, eventType, role, text, toolName, metadataJson, observedAt);
+                        tool_name, metadata_json, observed_at, project_key)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT cwd FROM agent_sessions WHERE id = ?))
+                """,
+                eventId,
+                sessionId,
+                "codex",
+                sessionId,
+                eventType,
+                role,
+                text,
+                toolName,
+                metadataJson,
+                observedAt,
+                sessionId);
     }
 
     private void insertMeld(String id, String projectKey, String title, String createdAt) {
@@ -597,7 +618,7 @@ class ProjectTimelineQueryPlanTest {
         Integer table = jdbcTemplate.queryForObject(
                 "SELECT rootpage FROM sqlite_schema WHERE type = 'table' AND name = 'agent_events'", Integer.class);
         Integer index = jdbcTemplate.queryForObject(
-                "SELECT rootpage FROM sqlite_schema WHERE name = 'idx_agent_events_session_chronology_v1'",
+                "SELECT rootpage FROM sqlite_schema WHERE name = 'idx_agent_events_project_chronology_v1'",
                 Integer.class);
         List<Map<String, Object>> program = jdbcTemplate.queryForList("EXPLAIN " + sql, args);
         Set<Integer> tableCursors = new HashSet<>();
@@ -626,11 +647,10 @@ class ProjectTimelineQueryPlanTest {
         return "{\"payload\":\"" + "x".repeat(256 * 1024) + "\"}";
     }
 
-    private static void assertUsesSessionEventIndex(List<String> plan) {
+    private static void assertUsesProjectEventIndex(List<String> plan) {
         assertThat(plan)
-                .anyMatch(detail -> (detail.contains("SEARCH e USING INDEX idx_agent_events_session_observed")
-                                || detail.contains("SEARCH e USING INDEX idx_agent_events_session_chronology_v1"))
-                        && detail.contains("session_id=?"))
+                .anyMatch(detail -> detail.contains("SEARCH e USING INDEX idx_agent_events_project_")
+                        && detail.contains("project_key=?"))
                 .noneMatch(detail -> detail.startsWith("SCAN e"));
     }
 

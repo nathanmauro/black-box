@@ -28,6 +28,7 @@ EVENT_COLUMNS = (
     "observed_at",
     "human_text",
 )
+PROJECT_COLUMNS = ("recorded_project", "project_key")
 INTENT = ("decision", "handoff", "observation", "idea", "evidence", "braid", "projection")
 PROBES = ("decision", "handoff", "sqlite", "branch", "index", "recall", "capture", "test")
 # Keep the selected values in sync with StreamReplayRepository.page, including deleted anchors.
@@ -122,12 +123,21 @@ def verify(source, candidate):
     with ExitStack() as stack:
         source_db, target_db = (open_snapshot(p, stack) for p in paths)
         source_columns = {row[1] for row in source_db.execute("PRAGMA table_info(agent_events)")}
-        if source_columns != set(EVENT_COLUMNS):
+        target_columns = {row[1] for row in target_db.execute("PRAGMA table_info(agent_events)")}
+        if source_columns != target_columns or source_columns not in (
+            set(EVENT_COLUMNS),
+            set(EVENT_COLUMNS + PROJECT_COLUMNS),
+        ):
             raise ValueError("unsupported source event shape")
         source_counts, source_checks, source_state = inventory(source_db)
         target_counts, target_checks, target_state = inventory(target_db)
         checks = {key: passed and target_checks[key] for key, passed in source_checks.items()}
         checks["generation_high_water"] = compare_rows(source_state, target_state)
+        if "project_key" in source_columns:
+            projects = "SELECT id, recorded_project, project_key FROM agent_events ORDER BY id COLLATE BINARY"
+            checks["event_projects"] = compare_rows(
+                source_db.execute(projects), target_db.execute(projects)
+            )
         checks["ordered_replay"] = compare_rows(
             source_db.execute(REPLAY), target_db.execute(REPLAY)
         )

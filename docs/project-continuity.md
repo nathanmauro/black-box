@@ -101,6 +101,25 @@ structured intent with eligible vectors; neither session summaries nor the full 
 recall results. No new generation model is involved. `RecallResult.scope` echoes the question for
 new calls, or the legacy scope for old calls; callers retain their selected project separately.
 
+## Which project keeps an entry
+
+An entry stays in its project when the session changes folders. A nonblank text `repo`
+takes priority over the directory sent with the event. A bare name stays a bare name.
+Aliases apply when you read. Session lists still show each session in its current folder.
+Handoff ownership is unchanged.
+
+On SQLite and PostgreSQL, the first start fills two columns before accepting requests.
+`recorded_project` keeps the path as supplied. For older entries this can come from a
+saved hook directory. If the entry has no path, the column stays empty. The indexed
+`project_key` then uses the session folder at capture or upgrade, or `__no_project__`.
+A folder that was never saved cannot be recovered.
+
+[Back up the database](database-recovery.md) and allow space for indexes and the write
+journal. PostgreSQL also needs space for updated rows. An interrupted upgrade resumes
+in batches on restart. To go back, stop the server and run the earlier JAR on the same
+database. Older versions use their own project rules. The next upgrade fills only
+entries still missing a key.
+
 ## Session and project chronology
 
 Session lists (`GET /api/sessions` and project session lists) sort by the actual last-seen instant,
@@ -111,7 +130,7 @@ unchanged. The stored timestamp values are returned without rewriting them into 
 A session's start remains its first captured event time; a later-arriving older event does not move
 that origin. Its last-seen time tracks the latest recorded event time. Project first/last activity
 selects the earliest/latest session endpoints and saved-meld creation times across its registered
-scopes. These are recorded activity timestamps, not a claim that captured work is still current.
+scopes. Projects with no current sessions use their remaining events for activity times.
 
 Startup adds an idempotent comparison-key index for session recency on SQLite and PostgreSQL,
 retaining the previous index and canonical timestamp columns. Existing databases pay a one-time

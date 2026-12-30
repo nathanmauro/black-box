@@ -75,6 +75,11 @@ class PostgresBackendContractTest {
     }
 
     @Test
+    void projectPagesAndTotalsStayWithTheEvent() {
+        dev.nathan.sbaagentic.project.RecordedProjectContract.verify(app);
+    }
+
+    @Test
     void projectTimelineCursorsPreserveMixedSourcesAcrossInserts() {
         new dev.nathan.sbaagentic.project.ProjectTimelinePagingContract(
                         http, base, app.getBean(org.springframework.jdbc.core.JdbcTemplate.class))
