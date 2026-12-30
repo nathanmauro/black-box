@@ -64,7 +64,16 @@ shasum -a 256 -c SHA256SUMS        # macOS; on Linux use: sha256sum -c SHA256SUM
 java -jar black-box-0.6.0.jar --spring.profiles.active=offline
 ```
 
-Open <http://127.0.0.1:8766>. The `offline` profile makes no model or external calls: sessions with
+Leave the terminal open. Once the server starts, open <http://127.0.0.1:8766> and check
+<http://127.0.0.1:8766/api/status>. The `storage` section gives event and session counts.
+Press Ctrl+C to stop the server. Start it from the same directory next time.
+
+If the port is in use, first check whether Black Box is already running. Run only one server
+per database. For a separate copy on macOS or Linux, use a different data directory and a free
+port, for example `SBA_PORT=8797 java -jar black-box-0.6.0.jar --spring.profiles.active=offline`.
+Use that same port in the browser, client setup and hooks.
+
+The `offline` profile makes no model or external calls. Sessions with
 a qualifying handoff can use it as their summary and recall stays lexical. The 0.6.0 JAR also
 uses compacted transcripts for other sessions. Current source builds leave them unchanged. Without it, the 0.6.0 JAR tries embeddings at `localhost:11434` during
 recall; JARs up to v0.4.0 also schedule a summary through the default external Codex wrapper
