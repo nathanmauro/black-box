@@ -76,6 +76,8 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             + "}+(?:\"|u00(?:22|27))|[\"']|)(" + NAME + ")\\1(\\s*+(?:=>|=\\\\{1," + MAX_ESCAPE_RUN
             + "}+u003e|\\\\{1," + MAX_ESCAPE_RUN + "}+u003d|[=:]|\\\\{0," + MAX_ESCAPE_RUN + "}+\"\\s*+:)\\s*+)");
     private static final Pattern BETWEEN = Pattern.compile("(?:[\\s,;&\"'}\\]]|\\\\[nrt\"'])*+\\\\?");
+    private static final Pattern BASIC_LINE = Pattern.compile(
+            "(?:\\r\\n?|\\n)[ \\t]*+[A-Za-z0-9+/]++={0,2}+(?=\\z|[\\r\\n\\\\\"',}\\]])");
     private static final Pattern BEARER_VALUE = Pattern.compile("\\s++([A-Za-z0-9._~+/=-]++)");
     private static final Pattern FOLDED_SCHEME = Pattern.compile(
             "(?i)(bearer|basic(?=[ \\t]|\\r?\\n[ \\t]))[ \\t]*[\\r\\n]\\s*+(?=[a-z0-9._~+/=-])");
@@ -1799,6 +1801,9 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             if (!(known && at == start && end > at && text.startsWith("(", end))) {
                 end = bareValueEnd(text, end, true);
             }
+            if (known && at == scheme.end() && scheme.group(1).equalsIgnoreCase("Basic")) {
+                end = basicEnd(text, at, end);
+            }
             boolean padded = at == start && end > at && text.charAt(end - 1) == '=';
             if (padded || !comma.region(end, text.length()).lookingAt()
                     || !param.region(comma.end(), text.length()).lookingAt()) {
@@ -1814,6 +1819,19 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             pair = false;
             start = comma.end();
         }
+    }
+
+    // Base64 can wrap across several lines. Padding terminates the encoded credential.
+    private static int basicEnd(String text, int start, int end) {
+        while (end > start && text.charAt(end - 1) != '=' && end < text.length()) {
+            Matcher line = BASIC_LINE.matcher(text).region(end, text.length());
+            if (!line.lookingAt()) {
+                break;
+            }
+            end = line.end();
+        }
+
+        return end;
     }
 
     // The end of the last quote in [from, stop) preceded by exactly this many backslashes, else -1.

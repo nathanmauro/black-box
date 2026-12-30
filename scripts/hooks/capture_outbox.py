@@ -47,6 +47,7 @@ ASSIGNMENT = re.compile(
     r"""([A-Za-z0-9_-]+)\1(\s*(?:(=>|=\\{1,15}u003[eE])|=|:|\\{0,15}"\s*:|\\{1,15}u003[dD])\s*)"""
 )
 FLAG = re.compile(r"(?<![A-Za-z0-9_-])(--[A-Za-z0-9_.-]{1,128})[ \t]+(?![ \t=:])")
+BASIC_LINE = re.compile(r"""(?:\r\n?|\n)[ \t]*[A-Za-z0-9+/]+={0,2}(?=$|[\r\n\\"',}\]])""")
 AUTH_SCHEME = re.compile(r"(basic|bearer)[ \t]+", re.I)
 FOLDED_SCHEME = re.compile(
     r"(bearer|basic(?=[ \t]|\r?\n[ \t]))[ \t]*[\r\n]\s*(?=[a-z0-9._~+/=-])", re.I
@@ -188,6 +189,13 @@ def scheme_value(text, header, known, outer):
         end = quoted[0] if quoted else at
         if not (known and quoted and at == start and text.startswith("(", end)):
             end = bare_value_end(text, end, True)
+        if known and at == header.end() and known.group(1).lower() == "basic":
+            # Base64 can wrap across several lines, up to the padding.
+            while end > at and text[end - 1] != "=":
+                line = BASIC_LINE.match(text, end)
+                if not line:
+                    break
+                end = line.end()
         comma = AUTH_COMMA.match(text, end)
         padded = at == start and end > at and text[end - 1] == "="
         if padded or not comma or not AUTH_PARAM.match(text, comma.end()):

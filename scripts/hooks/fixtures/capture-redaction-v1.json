@@ -65,7 +65,11 @@
         "\\\" https://x\"}"
       ],
       ["{\"out\":\"API_KEY=", "%s", "\\nDB_PASSWORD=", "%s", "\\nPATH=/usr/bin\"}"],
-      ["Authorization: Basic ", "%s", "dXNlcjpw\nYXNz"],
+      ["Authorization: Basic ", "%s", "dXNlcjpw\n", "%s"],
+      ["Authorization: Basic ", "dXNlcjpw", "\n", "%s"],
+      ["Proxy-Authorization: basic ", "dXNlcjpw", "\r\n\t", "%s", "=="],
+      ["Authorization: Basic ", "dXNlcjpw", "\n  ", "cGxhaW4x", "\n", "%s"],
+      ["Authorization: Basic ", "dXNlcjpw", "\nX-Api-Key: ", "%s"],
       ["token=", "%s", ",def"],
       ["password=", "%s", ",def"],
       ["aws_secret_access_key = ", "%s", "/def+ghi"],
