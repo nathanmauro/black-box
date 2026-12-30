@@ -58,18 +58,24 @@ SECRET_FLAG = re.compile(
 FLAG_DESCRIPTION = re.compile(
     r"(?:--|[<>|&;)#]|(?:flag|option|for|to|or|and|with|is|support|string|value)(?=\s|[.,;)]|$))"
 )
-BASIC_LINE = re.compile(r"""(?:\r\n?|\n)[ \t]*[A-Za-z0-9+/]+={0,2}(?=$|[\r\n\\"',}\]])""")
+HORIZONTAL = r"(?:[ \t]|\\+t)"
+BREAK = r"(?:[\r\n]|\\+[nr])"
+BASIC_LINE = re.compile(
+    BREAK + "+" + HORIZONTAL + r"""*[A-Za-z0-9+/]+={0,2}(?=$|[\r\n\\"',}\]])"""
+)
 AUTH_SCHEME = re.compile(r"(basic|bearer)[ \t]+", re.I)
 FOLDED_SCHEME = re.compile(
-    r"(bearer|basic(?=[ \t]|\r?\n[ \t]))[ \t]*[\r\n]\s*(?=[a-z0-9._~+/=-])", re.I
+    r"(?:\\+t)*(bearer|basic(?=" + HORIZONTAL + "|" + BREAK + "+" + HORIZONTAL + "))"
+    + HORIZONTAL + "*" + BREAK + r"(?:\s|\\+[nrt])*(?=[a-z0-9._~+/=-])", re.I
 )
 BETWEEN = re.compile(r"""(?:[\s,;&"'}\]]|\\[nrt"'])*\\?""")
-HEADER_SCHEME = re.compile(r"(?:\\t)*([A-Za-z0-9!#$%&'*+.^_`|~-]+)(?:[ \t]|\\t)+")
+HEADER_SCHEME = re.compile(r"(?:\\+t)*([A-Za-z0-9!#$%&'*+.^_`|~-]+)" + HORIZONTAL + "+")
 QUOTES = re.compile(r"""\\+["']?|["'\r\n]""")
 AUTH_PARAM = re.compile(r"""[A-Za-z0-9_.-]+[ \t]*=>?[ \t]*(?![=>\s,}\]])""")
 AUTH_VALUE = re.compile(r"""(?:\[REDACTED\]|[^\s,;}\]"'])+""")
 AUTH_COMMA = re.compile(r"""[ \t]*,[ \t]*""")
 BEARER = re.compile(r"\bbearer\s+([A-Za-z0-9._~+/=-]+)", re.I)
+BEARER_VALUE = re.compile(r"(?:\s|\\+[nrt])+([A-Za-z0-9._~+/=-]+)")
 # Keep provider examples shared with RedactionServiceTest in capture-redaction-v1.json.
 GENERATED = r"(?=[a-z_-]{0,64}[A-Z0-9])"
 TOKEN_CHAR = re.compile(r"[A-Za-z0-9_./+=-]")
@@ -133,23 +139,42 @@ def quoted_span(text, start, in_scheme=False):
     return len(text), quote + REDACTED
 
 
-def bare_value_end(text, end, header):
+ESCAPE_RUN = re.compile(r"\\+([nrt])?")
+
+
+def displayed_boundary(text, sep, header, display):
+    at = sep.end()
+    if display and (at == len(text) or text[at].isspace() or text.startswith(("--", "}", '"'), at)):
+        return True
+    field = ASSIGNMENT.match(text, at)
+    if not field:
+        return False
+    if header and field.group(3).startswith(":") and header_secret(field.group(2)):
+        return True
+    if not display or sep.group(1) == "t":
+        return False
+    value = field.end()
+    return value < len(text) and not text.startswith(("=", ",", "]", "}", "\\n", "\\r"), value)
+
+
+def bare_value_end(text, end, header, display):
     # Every marker is an atomic span, including ones introduced by provider
     # redaction inside this value. Its bracket must not expose an attached suffix.
     while end < len(text) and not text[end].isspace():
         if text.startswith(REDACTED, end):
             end += len(REDACTED)
-        elif header and text.startswith(("\\n", "\\r", "\\t"), end):
-            # Mask a following credential header as a separate field.
-            field = ASSIGNMENT.match(text, end + 2)
-            if field and field.group(3).startswith(":") and header_secret(field.group(2)):
+        elif text[end] == "\\":
+            sep = ESCAPE_RUN.match(text, end)
+            if sep.group(1) and displayed_boundary(text, sep, header, display):
                 break
-            end += 2
+            if display and text.startswith('"', sep.end()) and closes_string(text, sep.end() + 1):
+                break
+            end = sep.end()
         elif text[end] in ",}]" or (
             header and text[end] == ";" and end + 1 < len(text) and text[end + 1].isspace()
         ):
             break
-        elif text[end] in "\"'" and (header or text.endswith(REDACTED, 0, end)):
+        elif text[end] in "\"'" and (header or display or text.endswith(REDACTED, 0, end)):
             after = end + 1
             if after == len(text) or text[after].isspace() or text[after] in ",}])":
                 break
@@ -171,7 +196,7 @@ def closes_string(text, after):
     return after == len(text) or text[after].isspace() or text[after] in ",}]);:"
 
 
-def scheme_value(text, header, known, outer):
+def scheme_value(text, header, known, outer, display):
     start = header.end()
     pair = ASSIGNMENT.match(text, start)
     if pair and not header_secret(pair.group(2)):
@@ -199,8 +224,8 @@ def scheme_value(text, header, known, outer):
             at, quoted = start, None
         end = quoted[0] if quoted else at
         if not (known and quoted and at == start and text.startswith("(", end)):
-            end = bare_value_end(text, end, True)
-        if known and at == header.end() and known.group(1).lower() == "basic":
+            end = bare_value_end(text, end, True, display)
+        if at == header.end() and header.group(1).lower() == "basic":
             # Base64 can wrap across several lines, up to the padding.
             while end > at and text[end - 1] != "=":
                 line = BASIC_LINE.match(text, end)
@@ -225,7 +250,7 @@ def scheme_value(text, header, known, outer):
 def bearer_end(text, end):
     # A masked scheme still introduces a token. Keep a named field for its own mask.
     while end >= 6 and text[end - 6 : end].lower() == "bearer":
-        token = BEARER.match(text, end - 6)
+        token = BEARER_VALUE.match(text, end)
         if not token:
             break
         field = ASSIGNMENT.match(text, token.start(1))
@@ -235,10 +260,22 @@ def bearer_end(text, end):
     return end
 
 
+def json_display(text):
+    # Only a complete container establishes that written breaks are display separators.
+    if not text.lstrip().startswith(("{", "[")):
+        return False
+    try:
+        json.loads(text)
+        return True
+    except (ValueError, RecursionError):
+        return False
+
+
 def redact_text(value):
     # Drop the unscanned tail. Never truncate first and then persist that tail elsewhere.
     text = value[:MAX_SCAN_CHARS]
     clipped = len(value) > MAX_SCAN_CHARS
+    display = not clipped and json_display(text)
     pieces = []
     cursor = 0
     while True:
@@ -303,8 +340,10 @@ def redact_text(value):
                 name = match.group(2)
                 if match.start(2) and text[match.start(2) - 1] == "\\" and name[0] in "nrt":
                     name = name[1:]
-                if match.group(4) and not cursor and not (match.group(1) or name.isupper()):
-                    continue
+                if match.group(4) and not cursor:
+                    at = match.end(2) - len(name)
+                    if not (match.group(1) or name.isupper() or text.endswith(("\t", "\\t"), 0, at)):
+                        continue
                 if (
                     not linked
                     and match.group(3) != "="
@@ -323,7 +362,7 @@ def redact_text(value):
                 if end < cursor:
                     continue
                 if linked or text[start] == "\\" or (end < len(text) and text[end].isalnum()):
-                    end = bare_value_end(text, end, True)
+                    end = bare_value_end(text, end, True, display)
             else:
                 auth = key_kind(name) in ("authorization", "proxyauthorization")
                 folded = FOLDED_SCHEME.match(text, start)
@@ -332,11 +371,11 @@ def redact_text(value):
                 if header:
                     key_start = match.start(2) if match.re is ASSIGNMENT else match.start()
                     outer = text[key_start - 1] if key_start else ""
-                    end, replacement = scheme_value(text, header, known, outer)
+                    end, replacement = scheme_value(text, header, known, outer, display)
                 elif start < bare_end:
                     continue
                 else:
-                    bare_end = end = bare_value_end(text, start, linked or auth)
+                    bare_end = end = bare_value_end(text, start, linked or auth, display)
                     replacement = REDACTED
         if end > start:
             if not inside:

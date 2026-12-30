@@ -725,6 +725,20 @@ class OutboxTest(unittest.TestCase):
                 self.assertNotIn("segment7zY4", result)
                 self.assertNotIn("argument7zY4", result)
 
+    def test_masks_credential_fields_in_nested_tool_records(self):
+        fixtures = json.loads((HERE / "fixtures" / "capture-redaction-v1.json").read_text())
+        for parts in fixtures["alwaysMasked"]["records"]:
+            text = "".join(parts).replace("%s", "sample9qA3").replace("%p", "plain5hX2")
+            for depth in range(4):
+                with self.subTest(text=text):
+                    masked = outbox.redact_text(text)
+                    self.assertIn("[REDACTED]", masked)
+                    self.assertIn("plain5hX2", masked)
+                    self.assertNotIn("sample9qA3", masked)
+                    for _ in range(depth):
+                        masked = json.loads(masked)["message"]
+                text = json.dumps({"message": text}, separators=(",", ":"))
+
     def test_always_masks_authorization_values(self):
         fixtures = json.loads((HERE / "fixtures" / "capture-redaction-v1.json").read_text())
         for i in range(256):

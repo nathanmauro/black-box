@@ -11,6 +11,24 @@
       "Basic %s",
       "Bearer %s"
     ],
+    "records": [
+      ["API_KEY=", "%s", "\\n", "%s", "\nPROFILE=", "%p"],
+      ["export PROFILE='", "%p", "' DB_PASSWORD=", "%s"],
+      ["tool --profile \"", "%p", "\" --api-key \"", "%s", "\""],
+      ["curl -H 'Authorization:\tToken ", "%s", "' -H 'X-Region: ", "%p", "'"],
+      ["X-Region: ", "%p", "\r\nAuthorization:\tBearer ", "%s"],
+      ["Authorization:\tBasic ", "\r\n\t", "%s", "\r\nX-Status:\t", "%p"],
+      ["Authorization: Bearer", "\n ", "%s", "\nX-Request-Id:", "%p"],
+      ["Authorization: Basic ", "dXNlcjpw", "\n  ", "%s", "\r\nX-Status: ", "%p"],
+      ["{\"client_secret\":\"", "%s", "\",\"host\":\"", "%p", "\"}"],
+      ["env:\n  DB_PASSWORD: '", "%s", "'\n  HOST: ", "%p"],
+      ["{\"Env\": [\"HOST=", "%p", "\", \"DB_PASSWORD=", "%s", "\"]}"],
+      ["Caused by: ClientException: [password=", "%s", ", profile=", "%p", "]"],
+      ["{\n  \"PROFILE\" => \"", "%p", "\"\n  \"API_TOKEN\" => \"", "%s", "\"\n}"],
+      ["environment = {\n\t\tCLIENT_SECRET => ", "%s", "\n\t\tDB_NAME => ", "%p", "\n}"],
+      ["API_TOKEN=", "%s", "\nSTATUS=", "%p", "\nAPI_KEY=", "%s"],
+      ["Authorization: Bearer Bearer ", "%s", "\r\nX-Status: ", "%p"]
+    ],
     "values": [
       [
         "{\"private_key\": \"-----",
@@ -99,7 +117,11 @@
       ["TOKEN=first", "\\tAuthorization:bEaReR", "\r\n", "%s"],
       ["token=prefix:", "Bearer", " ", "%s"],
       ["API_KEY=prefix:", "Bearer", " ", "Bearer\t", "%s"],
-      ["token=prefix:", "Bearer", "\n", "client_secret: ", "%s"]
+      ["token=prefix:", "Bearer", "\n", "client_secret: ", "%s"],
+      ["{\"stdout\":\"API_TOKEN=part", "\\n", "Bearer ", "%s", "\"}"],
+      ["{\"stdout\":\"token: prefix", "\\tbearer", "\\n ", "%s", "\"}"],
+      ["{\"stdout\":\"secret=first", "\\r\\n", "Bearer ", "%s", "\"}"],
+      ["environment = {\n\t\tclient_secret => ", "%s", "\n}"]
     ]
   },
   "javaCases": [

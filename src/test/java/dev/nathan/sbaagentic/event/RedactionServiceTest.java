@@ -97,6 +97,27 @@ class RedactionServiceTest {
     }
 
     @Test
+    void masksCredentialFieldsInNestedToolRecords() throws Exception {
+        var fixture = java.nio.file.Path.of("scripts/hooks/fixtures/capture-redaction-v1.json");
+        var mapper = new ObjectMapper();
+        var records = mapper.readTree(fixture.toFile()).required("alwaysMasked").required("records");
+        var service = redactionService();
+        for (var parts : records) {
+            String input = String.join("", mapper.treeToValue(parts, String[].class))
+                    .replace("%s", "sample9qA3")
+                    .replace("%p", "plain5hX2");
+            for (int depth = 0; depth <= 3; depth++) {
+                String masked = service.redact(input);
+                assertThat(masked).as(input).contains("[REDACTED]", "plain5hX2").doesNotContain("sample9qA3");
+                for (int layer = 0; layer < depth; layer++) {
+                    masked = mapper.readTree(masked).required("message").asText();
+                }
+                input = mapper.writeValueAsString(Map.of("message", input));
+            }
+        }
+    }
+
+    @Test
     void alwaysMasksAuthorizationValues() throws Exception {
         var fixture = java.nio.file.Path.of("scripts/hooks/fixtures/capture-redaction-v1.json");
         var patterns = new ObjectMapper().readTree(fixture.toFile()).required("alwaysMasked");

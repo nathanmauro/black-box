@@ -76,13 +76,17 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             + "}+(?:\"|u00(?:22|27))|[\"']|)(" + NAME + ")\\1(\\s*+(?:=>|=\\\\{1," + MAX_ESCAPE_RUN
             + "}+u003e|\\\\{1," + MAX_ESCAPE_RUN + "}+u003d|[=:]|\\\\{0," + MAX_ESCAPE_RUN + "}+\"\\s*+:)\\s*+)");
     private static final Pattern BETWEEN = Pattern.compile("(?:[\\s,;&\"'}\\]]|\\\\[nrt\"'])*+\\\\?");
+    private static final String HORIZONTAL = "(?:[ \\t]|\\\\++t)";
+    private static final String BREAK = "(?:[\\r\\n]|\\\\++[nr])";
     private static final Pattern BASIC_LINE = Pattern.compile(
-            "(?:\\r\\n?|\\n)[ \\t]*+[A-Za-z0-9+/]++={0,2}+(?=\\z|[\\r\\n\\\\\"',}\\]])");
-    private static final Pattern BEARER_VALUE = Pattern.compile("\\s++([A-Za-z0-9._~+/=-]++)");
+            BREAK + "++" + HORIZONTAL + "*+[A-Za-z0-9+/]++={0,2}+(?=\\z|[\\r\\n\\\\\"',}\\]])");
+    private static final Pattern BEARER_VALUE =
+            Pattern.compile("(?:\\s|\\\\++[nrt])++([A-Za-z0-9._~+/=-]++)");
     private static final Pattern FOLDED_SCHEME = Pattern.compile(
-            "(?i)(bearer|basic(?=[ \\t]|\\r?\\n[ \\t]))[ \\t]*[\\r\\n]\\s*+(?=[a-z0-9._~+/=-])");
+            "(?i)(?:\\\\++t)*+(bearer|basic(?=" + HORIZONTAL + "|" + BREAK + "++" + HORIZONTAL + "))"
+                    + HORIZONTAL + "*+" + BREAK + "(?:\\s|\\\\++[nrt])*+(?=[a-z0-9._~+/=-])");
     private static final Pattern HEADER_SCHEME =
-            Pattern.compile("(?:\\\\t)*+([A-Za-z0-9!#$%&'*+.^_`|~-]++)(?:[ \\t]|\\\\t)++");
+            Pattern.compile("(?:\\\\++t)*+([A-Za-z0-9!#$%&'*+.^_`|~-]++)" + HORIZONTAL + "++");
     private static final Pattern AUTH_QUOTED = Pattern.compile(
             "\"(?:[^\"\\\\\\r\\n]|\\\\[^\\r\\n])*+(?:\"|(?=[\\r\\n]|$))"
                     + "|'(?:[^'\\\\\\r\\n]|\\\\[^\\r\\n])*+(?:'|(?=[\\r\\n]|$))");
@@ -1802,7 +1806,7 @@ public class RedactionService implements ExportRedactor, IngestionRedactor {
             if (!(known && at == start && end > at && text.startsWith("(", end))) {
                 end = bareValueEnd(text, end, true);
             }
-            if (known && at == scheme.end() && scheme.group(1).equalsIgnoreCase("Basic")) {
+            if (at == scheme.end() && scheme.group(1).equalsIgnoreCase("Basic")) {
                 end = basicEnd(text, at, end);
             }
             boolean padded = at == start && end > at && text.charAt(end - 1) == '=';
