@@ -1,7 +1,10 @@
 package dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -41,6 +44,24 @@ class PrivateDatabaseFileTest {
         SqlitePoolConfiguration.createPrivately("jdbc:sqlite:" + file);
 
         assertThat(permissions(file)).isEqualTo("rw-r-----");
+    }
+
+    @Test
+    void aReadOnlyFolderExplainsWhereToCheckWriteAccess() throws Exception {
+        Path folder = Files.createDirectory(directory.resolve("read only"));
+        Path file = folder.resolve("example.db");
+        Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString("r-x------"));
+        try {
+            assumeFalse(Files.isWritable(folder), "This account can write to read-only folders");
+            assertThatThrownBy(() -> SqlitePoolConfiguration.createPrivately("jdbc:sqlite:" + file))
+                    .isInstanceOf(UncheckedIOException.class)
+                    .hasMessageContaining("write")
+                    .hasMessageContaining("directory")
+                    .hasMessageContaining("SBA_DATASOURCE_URL");
+            assertThat(file).doesNotExist();
+        } finally {
+            Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString("rwx------"));
+        }
     }
 
     @Test

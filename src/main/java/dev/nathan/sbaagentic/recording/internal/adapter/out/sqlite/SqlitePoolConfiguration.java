@@ -85,7 +85,10 @@ class SqlitePoolConfiguration {
         } catch (UnsupportedOperationException noPosixPermissions) {
             // SQLite creates the file as before.
         } catch (IOException ex) {
-            throw new UncheckedIOException("Could not create the database file", ex);
+            throw new UncheckedIOException(
+                    "Could not create the database file. Check the working directory or the path in "
+                            + "SBA_DATASOURCE_URL. Make sure you can write to that directory and have space.",
+                    ex);
         }
     }
 
