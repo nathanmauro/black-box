@@ -99,6 +99,11 @@ def archive(path, marker):
 
 
 class ServiceTemplateTests(unittest.TestCase):
+    def test_systemd_accepts_the_jvm_exit_after_a_normal_stop(self):
+        unit = (ROOT / "scripts/black-box.service").read_text().splitlines()
+        statuses = [line for line in unit if line.startswith("SuccessExitStatus=")]
+        self.assertEqual(statuses, ["SuccessExitStatus=143"])
+
     def test_systemd_does_not_retry_a_duplicate_sqlite_server(self):
         unit = (ROOT / "scripts/black-box.service").read_text().splitlines()
         self.assertIn("Restart=on-failure", unit)

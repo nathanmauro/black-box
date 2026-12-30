@@ -25,6 +25,8 @@ All notable changes to this project will be documented in this file.
 - On macOS and Linux, a second server on the same SQLite file waits briefly, then reports
   the file and owner and exits. Both servers need the [guard](docs/operations.md#sqlite-server-startup).
   Local commands can retry once startup finishes. Cutover reserves both files through the swap.
+- The systemd template reports a normal Java stop as successful and avoids retrying a duplicate
+  server. [Update existing units](docs/operations.md#linux-systemd) and reload the user manager.
 - When a session changes folders, earlier entries stay in their projects in Stream, search,
   counts, timelines and graphs. Exact paths stay separate. Groups include aliases. The
   [first start](docs/project-continuity.md#which-project-keeps-an-entry) fills in project keys

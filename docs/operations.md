@@ -266,6 +266,9 @@ and database environment assignment so spaces are preserved. The default data fi
 Confirm that the user service can find Java 21 and check `/api/status` on its port.
 The template sets `RestartPreventExitStatus=73` to stop repeated starts on a busy SQLite
 file. After resolving the conflict, start the service again.
+The template treats Java exit code 143 after a normal stop as success. For an existing unit,
+add `SuccessExitStatus=143` and `RestartPreventExitStatus=73` under `[Service]`, then run
+`systemctl --user daemon-reload`.
 
 To uninstall, follow the disable, removal and reload commands in the template. These leave
 the database, JAR and client settings in place. Remove configured hooks and MCP entries separately.

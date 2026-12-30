@@ -21,6 +21,8 @@ ExecStart=/usr/bin/env java -jar "/path/to/black-box/target/black-box-0.6.0.jar"
 Environment=SBA_PORT=8766
 Environment="SBA_DATASOURCE_URL=jdbc:sqlite:%h/.local/share/black-box/black-box.db"
 Restart=on-failure
+# The JVM can exit with 128 + SIGTERM on a normal service stop.
+SuccessExitStatus=143
 # A second server on the same SQLite file exits with 73.
 RestartPreventExitStatus=73
 # New files (database, logs, exports) are readable by this user only.
