@@ -88,6 +88,10 @@ java -jar .\black-box-0.6.0.jar --spring.profiles.active=offline
 
 ## Build from source
 
+On a first build, the wrapper downloads Maven and dependencies from Maven Central. The
+`-q` flag hides progress. Omit it to see the downloads. The build is done when the command
+exits successfully and the JAR is in `target/`.
+
 ```bash
 git clone https://github.com/nathanmauro/black-box.git
 cd black-box
