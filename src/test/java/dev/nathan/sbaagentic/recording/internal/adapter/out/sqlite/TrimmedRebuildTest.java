@@ -593,6 +593,58 @@ class TrimmedRebuildTest {
     }
 
     @Test
+    void serverCannotStartOnEitherFileDuringCutover() throws Exception {
+        var options = preparedCutover();
+        var alias = Files.createLink(dir.resolve("other-name.db"), options.rebuilt());
+        var service = new FakeService() {
+            @Override
+            public boolean holdsFile(Path path) {
+                if (calls.contains("holds")) {
+                    deniedStart(live);
+                    deniedStart(alias);
+                }
+
+                return super.holdsFile(path);
+            }
+
+            @Override
+            public void start() {
+                try (var ignored = SqliteServerLock.start("jdbc:sqlite:" + live, message -> {
+                    throw new AssertionError(message);
+                })) {
+                    super.start();
+                }
+            }
+        };
+
+        assertThat(TrimmedRebuildCutover.run(options, service, quiet())).containsEntry("serviceVerified", true);
+        assertThat(Files.isSameFile(live, alias)).isTrue();
+    }
+
+    private void deniedStart(Path database) {
+        try {
+            var output = dir.resolve("denied.log");
+            var command = new ProcessBuilder(
+                    Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                    "-XX:ActiveProcessorCount=1", "-Duser.home=" + dir, "-Djava.io.tmpdir=" + dir,
+                    "-cp", System.getProperty("java.class.path"), SbaAgenticApplication.class.getName(),
+                    "--spring.profiles.active=offline", "--server.port=0", "--server.address=127.0.0.1",
+                    "--spring.datasource.url=jdbc:sqlite:" + database);
+            command.environment().clear();
+            var contender = command.redirectErrorStream(true).redirectOutput(output.toFile()).start();
+            try {
+                assertThat(contender.waitFor(12, TimeUnit.SECONDS)).as(Files.readString(output)).isTrue();
+                assertThat(contender.exitValue()).isNotZero();
+                assertThat(Files.readString(output)).contains("PID " + ProcessHandle.current().pid(), "SBA_DATASOURCE_URL");
+            } finally {
+                contender.destroyForcibly().waitFor(5, TimeUnit.SECONDS);
+            }
+        } catch (IOException | InterruptedException failure) {
+            throw new AssertionError(failure);
+        }
+    }
+
+    @Test
     void rejectedSwapCanRetryWithTheSameRebuildAndMoreEvents() throws Exception {
         var opts = preparedCutover();
         var kept = Files.writeString(live.resolveSibling("recorder.db.pre-trim-20261213T120000Z"), "older");

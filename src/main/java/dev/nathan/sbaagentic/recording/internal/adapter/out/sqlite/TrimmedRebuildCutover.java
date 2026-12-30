@@ -129,84 +129,94 @@ public final class TrimmedRebuildCutover {
         }
         requireEmpty(live, "-journal");
         requireEmpty(rebuilt, "-journal");
-        long snapshotMaxRowid = preflight(live, rebuilt);
-
-        try (Connection source = java.sql.DriverManager.getConnection("jdbc:sqlite:" + live.toUri() + "?mode=ro")) {
-            RebuildTables.preflight(source, "main");
+        if (Files.isRegularFile(live) && Files.isRegularFile(rebuilt) && Files.isSameFile(live, rebuilt)) {
+            throw new IllegalArgumentException("--live and --rebuilt must name different files");
         }
-        checkHardLinks(live.getParent());
-        progress.println("cutover: stopping the service");
-        service.stop();
-        boolean restart = true;
+        boolean restart = false;
         Path linked = null;
         try {
-            awaitReleased(live);
-            checkpointEmpty(live);
-            checkpointEmpty(rebuilt);
-            long lastChange = merge(live, rebuilt, snapshotMaxRowid);
-            checkpointEmpty(rebuilt);
-            deleteSidecars(rebuilt);
-            if (service.holdsFile(live)) {
-                throw new IllegalStateException("A process holds " + live + " after merging. Refusing to swap.");
-            }
+            // Hold both names and both inodes through replacement. Drop the reservations
+            // before starting the service, including recovery after a failed swap.
+            try (var target = SqliteServerLock.reserve(rebuilt, false, progress::println)) {
+                long snapshotMaxRowid = preflight(live, rebuilt);
 
-            String stamp = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'")
-                    .withZone(ZoneOffset.UTC)
-                    .format(options.clock().instant());
-            Path kept = live.resolveSibling(live.getFileName() + ".pre-trim-" + stamp);
-            progress.println("cutover: keeping the previous database at " + kept);
-            if (progress.checkError()) {
-                throw new IOException("Cannot report the backup path. Refusing to swap.");
-            }
-            // A kill between two renames would leave no live database. Link first without
-            // overwriting an earlier backup. The only rename replaces the live file atomically.
-            requireEmpty(live, "-journal");
-            // Lock the original inode under its own name. Closing SQLite after the rename
-            // can only clean up sidecars belonging to this link, never a new writer's WAL.
-            Path lock = live.resolveSibling(".cutover-lock-" + UUID.randomUUID());
-            Files.createLink(lock, live);
-            try (Closeable cleanup = () -> removeLock(lock);
-                    Connection guard = SqliteFiles.openWritable(lock)) {
-                SqliteFiles.execute(guard, "PRAGMA locking_mode = EXCLUSIVE");
-                SqliteFiles.execute(guard, "BEGIN EXCLUSIVE");
-                if (!Files.isSameFile(lock, live)) {
-                    throw new IOException("The live file changed before cutover. Refusing to swap.");
+                try (Connection source = java.sql.DriverManager.getConnection("jdbc:sqlite:" + live.toUri() + "?mode=ro")) {
+                    RebuildTables.preflight(source, "main");
                 }
-                // A private handle cannot see WAL frames committed under the live name.
-                deleteSidecars(live);
-                compareLocked(guard, rebuilt, lastChange);
-                Files.createLink(kept, live);
-                linked = kept;
-                restart = false;
-                try {
-                    Files.move(rebuilt, live, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                } catch (IOException | RuntimeException failed) {
-                    try {
-                        if (!Files.isRegularFile(live, LinkOption.NOFOLLOW_LINKS) || !Files.isSameFile(live, kept)) {
-                            // An exclusive link cannot replace a file that took the vacated name.
-                            Files.createLink(live, kept);
-                        }
-                        Files.delete(kept);
-                    } catch (IOException | RuntimeException restore) {
-                        failed.addSuppressed(restore);
-                        throw failed;
-                    }
-                    restart = true;
-                    throw failed;
-                }
+                checkHardLinks(live.getParent());
+                progress.println("cutover: stopping the service");
+                service.stop();
                 restart = true;
-                report.put("previousDatabase", kept.toString());
-            } catch (IOException | SQLException | RuntimeException failure) {
-                if (!report.containsKey("previousDatabase")) {
-                    throw failure;
+                awaitReleased(live);
+                try (var original = SqliteServerLock.reserve(live, false, progress::println)) {
+                    checkpointEmpty(live);
+                    checkpointEmpty(rebuilt);
+                    long lastChange = merge(live, rebuilt, snapshotMaxRowid);
+                    checkpointEmpty(rebuilt);
+                    deleteSidecars(rebuilt);
+                    if (service.holdsFile(live)) {
+                        throw new IllegalStateException("A process holds " + live + " after merging. Refusing to swap.");
+                    }
+
+                    String stamp = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'")
+                            .withZone(ZoneOffset.UTC)
+                            .format(options.clock().instant());
+                    Path kept = live.resolveSibling(live.getFileName() + ".pre-trim-" + stamp);
+                    progress.println("cutover: keeping the previous database at " + kept);
+                    if (progress.checkError()) {
+                        throw new IOException("Cannot report the backup path. Refusing to swap.");
+                    }
+                    // A kill between two renames would leave no live database. Link first without
+                    // overwriting an earlier backup. The only rename replaces the live file atomically.
+                    requireEmpty(live, "-journal");
+                    // Lock the original inode under its own name. Closing SQLite after the rename
+                    // can only clean up sidecars belonging to this link, never a new writer's WAL.
+                    Path lock = live.resolveSibling(".cutover-lock-" + UUID.randomUUID());
+                    Files.createLink(lock, live);
+                    try (Closeable cleanup = () -> removeLock(lock);
+                            Connection guard = SqliteFiles.openWritable(lock)) {
+                        SqliteFiles.execute(guard, "PRAGMA locking_mode = EXCLUSIVE");
+                        SqliteFiles.execute(guard, "BEGIN EXCLUSIVE");
+                        if (!Files.isSameFile(lock, live)) {
+                            throw new IOException("The live file changed before cutover. Refusing to swap.");
+                        }
+                        // A private handle cannot see WAL frames committed under the live name.
+                        deleteSidecars(live);
+                        compareLocked(guard, rebuilt, lastChange);
+                        Files.createLink(kept, live);
+                        linked = kept;
+                        restart = false;
+                        try {
+                            Files.move(rebuilt, live, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                        } catch (IOException | RuntimeException failed) {
+                            try {
+                                if (!Files.isRegularFile(live, LinkOption.NOFOLLOW_LINKS) || !Files.isSameFile(live, kept)) {
+                                    // An exclusive link cannot replace a file that took the vacated name.
+                                    Files.createLink(live, kept);
+                                }
+                                Files.delete(kept);
+                            } catch (IOException | RuntimeException restore) {
+                                failed.addSuppressed(restore);
+                                throw failed;
+                            }
+                            restart = true;
+                            throw failed;
+                        }
+                        restart = true;
+                        report.put("previousDatabase", kept.toString());
+                    } catch (IOException | SQLException | RuntimeException failure) {
+                        if (!report.containsKey("previousDatabase")) {
+                            throw failure;
+                        }
+                        // Replacement succeeded. A failed close or unlink must not skip recorder verification.
+                        String warning = "Could not clean up cutover lock " + lock + ". " + failure;
+                        report.put("warning", warning);
+                        progress.println("cutover: warning: " + warning);
+                    }
                 }
-                // Replacement succeeded. A failed close or unlink must not skip recorder verification.
-                String warning = "Could not clean up cutover lock " + lock + ". " + failure;
-                report.put("warning", warning);
-                progress.println("cutover: warning: " + warning);
             }
 
-            progress.println("cutover: starting the service. Original database kept at " + kept);
+            progress.println("cutover: starting the service. Original database kept at " + linked);
             service.start();
             restart = false;
             service.verify();
