@@ -188,6 +188,58 @@ class CliLifecycleProcessTest {
     }
 
     @Test
+    void localCommandsWaitForTheServerToFinishPreparingTheDatabase() throws Exception {
+        Fixture server = fixture();
+        Fixture command = fixture();
+        Path factories =
+                Files.createDirectories(server.directory().resolve("META-INF")).resolve("spring.factories");
+        Files.writeString(
+                factories, ApplicationContextInitializer.class.getName() + "=" + PauseStartup.class.getName());
+        Path marker = server.directory().resolve("preparing");
+        Process owner = start(server, List.of("--fixture.preparing=" + marker));
+        try {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (!Files.exists(marker) && owner.isAlive() && System.nanoTime() < deadline) {
+                Thread.sleep(25);
+            }
+            assertThat(marker).as(Files.readString(server.output())).exists();
+            Files.createLink(command.database(), server.database());
+            Result busy = run(command, List.of("doctor"));
+            assertThat(busy.exitCode()).as(busy.output()).isEqualTo(73);
+            assertThat(busy.output().strip())
+                    .contains("PID " + owner.pid(), "Retry", "startup")
+                    .doesNotContain("\n");
+            assertThat(Files.size(server.database())).isZero();
+            Files.delete(command.database());
+            Files.delete(marker);
+            awaitServer(owner, server);
+
+            Result ready = run(
+                    command, List.of("doctor", "--spring.datasource.hikari.jdbc-url=jdbc:sqlite:" + server.database()));
+            assertThat(ready.exitCode()).as(ready.output()).isZero();
+            assertThat(mapper.readTree(ready.output()).has("health")).isTrue();
+            assertThat(command.database()).doesNotExist();
+        } finally {
+            stop(owner);
+        }
+    }
+
+    public static class PauseStartup implements ApplicationContextInitializer<ConfigurableApplicationContext> {
+        @Override
+        public void initialize(ConfigurableApplicationContext context) {
+            Path marker = Path.of(context.getEnvironment().getRequiredProperty("fixture.preparing"));
+            try {
+                Files.createFile(marker);
+                while (Files.exists(marker)) {
+                    Thread.sleep(25);
+                }
+            } catch (Exception failure) {
+                throw new IllegalStateException(failure);
+            }
+        }
+    }
+
+    @Test
     void aSecondServerUsesTheServiceLogWhenTheConsoleIsOff() throws Exception {
         Fixture first = fixture();
         Fixture second = fixture();

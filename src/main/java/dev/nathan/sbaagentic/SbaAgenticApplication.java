@@ -17,7 +17,6 @@ public class SbaAgenticApplication {
     /** Injectable server clock: grammar time tokens resolve against it, and tests can fix it. */
     @Bean
     public Clock clock() {
-
         return Clock.systemDefaultZone();
     }
 
@@ -56,11 +55,12 @@ public class SbaAgenticApplication {
             application.setWebApplicationType(WebApplicationType.NONE);
             defaults.put("spring.main.banner-mode", "off");
             defaults.put("logging.level.root", "ERROR");
-        } else {
-            application.addListeners(new SqliteServerStartup());
         }
+        var startup = new SqliteServerStartup(cli);
+        application.addListeners(startup);
         application.setDefaultProperties(defaults);
         var context = application.run(args);
+        startup.ready();
         if (cli) {
             context.close();
         }

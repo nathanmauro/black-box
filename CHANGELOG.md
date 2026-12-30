@@ -7,8 +7,8 @@ All notable changes to this project will be documented in this file.
 ### Upgrading from 0.6.0
 
 - Make and check a [database backup](docs/database-recovery.md) before switching JARs. Save
-  the old JAR separately. Stop the old server before starting the new one with the same data
-  directory or database URL. Check `/api/status` and recall a handoff you know.
+  the old JAR separately. Stop the old server before using the new JAR on that database.
+  Even a local `doctor` command can upgrade it. Check `/api/status` and recall a handoff you know.
 - Use different `clientSessionId` values for independent sessions. Two clients with the same
   id can replace each other's handoffs, even across projects. Existing loops acquire ids on
   read. The 0.6.0 server can show loop text but has no loop ledger or closure commands.
@@ -22,22 +22,16 @@ All notable changes to this project will be documented in this file.
 
 ### Changes
 
-- PostgreSQL can find recent entries of one kind across sources faster. The
-  [new index](docs/postgres-backend.md) needs extra disk space and adds work to each write.
-
-- An older entry with unreadable metadata no longer stops project recall or Decision
-  replacement. Its original text stays in the database.
-
-- Stream counts, search and exclusions use the same project as the event list. Exact paths
-  stay separate and a project group includes its aliases.
-
-- Project timelines, totals and graphs keep earlier entries when a session changes folders.
-  The [first start](docs/project-continuity.md#which-project-keeps-an-entry) fills in project
-  keys in batches. Allow extra disk space. You can restart after an interruption.
-- On macOS and Linux, a second server on the same SQLite file waits briefly, then names
-  the file and its owner and exits. Both servers need the
-  [startup guard](docs/operations.md#sqlite-server-startup). Cutover holds both files
-  until the swap finishes.
+- On macOS and Linux, a second server on the same SQLite file waits briefly, then reports
+  the file and owner and exits. Both servers need the [guard](docs/operations.md#sqlite-server-startup).
+  Local commands can retry once startup finishes. Cutover reserves both files through the swap.
+- When a session changes folders, earlier entries stay in their projects in Stream, search,
+  counts, timelines and graphs. Exact paths stay separate. Groups include aliases. The
+  [first start](docs/project-continuity.md#which-project-keeps-an-entry) fills in project keys
+  in batches and can resume after an interruption. Allow extra disk space.
+- Unreadable metadata in an older entry no longer blocks recall or Decision replacement.
+- A [PostgreSQL index](docs/postgres-backend.md) speeds up recent lookups by kind across
+  sources. It uses disk space and adds work to each write.
 - The server and its commands no longer read an `application.yml` or `application.properties` that
   happens to be in the working directory. If you keep settings in such a file, name it with
   `SPRING_CONFIG_ADDITIONAL_LOCATION=file:/path/to/application.yml`. A location you already set

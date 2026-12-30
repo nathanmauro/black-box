@@ -3,6 +3,7 @@ package dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
@@ -14,6 +15,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /**
@@ -28,9 +30,11 @@ public final class SqliteServerLock implements AutoCloseable {
 
     private SqliteServerLock() {}
 
-    public static SqliteServerLock start(String url, Consumer<String> warning) {
+    private record Location(Path file, boolean create) {}
+
+    private static Location location(String url) {
         if (!url.startsWith("jdbc:sqlite:")) {
-            return new SqliteServerLock();
+            return null;
         }
         String[] address = url.substring("jdbc:sqlite:".length()).trim().split("[?]", 2);
         String name = address[0];
@@ -40,20 +44,62 @@ public final class SqliteServerLock implements AutoCloseable {
                 || name.equals(":memory:")
                 || name.equals("file::memory:")
                 || options.contains("mode=memory")) {
-            return new SqliteServerLock();
+            return null;
         }
-        Path database;
+        boolean create =
+                !options.contains("mode=ro") && !options.contains("mode=rw") && !options.contains("immutable=1");
+
+        return new Location(SqliteFiles.configuredFile(url.trim()), create);
+    }
+
+    public static SqliteServerLock start(String url, Consumer<String> warning) {
+        Location database;
         try {
-            database = SqliteFiles.configuredFile(url.trim());
+            database = location(url);
         } catch (IllegalArgumentException unsupported) {
             warning.accept("Cannot identify the SQLite file. Run only one Black Box server.");
 
             return new SqliteServerLock();
         }
-        boolean create =
-                !options.contains("mode=ro") && !options.contains("mode=rw") && !options.contains("immutable=1");
 
-        return reserve(database, create, warning);
+        return database == null ? new SqliteServerLock() : reserve(database.file(), database.create(), warning);
+    }
+
+    // Local commands run the same schema setup as the server. Probe both reservations
+    // before opening SQLite, without creating or reclaiming a label.
+    public static void checkCommand(String url) {
+        try {
+            Location database = location(url);
+            if (database == null) {
+                return;
+            }
+            Path file = database.file().toFile().getCanonicalFile().toPath();
+            checkCommandLabel(nameLock(file), file);
+            if (Files.exists(file)) {
+                checkCommandLabel(inodeLock(Files.readAttributes(file, "unix:dev,ino")), file);
+            }
+        } catch (IOException | IllegalArgumentException | UnsupportedOperationException unavailable) {
+            // The server warns when the filesystem cannot support the guard.
+        }
+    }
+
+    private static void checkCommandLabel(Path path, Path file) {
+        try {
+            checkOwner(path, file, true);
+        } catch (IOException | UnsupportedOperationException unavailable) {
+            // A missing or unusable path label does not rule out a working inode lock.
+        }
+    }
+
+    public void ready() {
+        for (Claim claim : claims) {
+            try {
+                claim.startup().release();
+            } catch (IOException failure) {
+                System.err.println(
+                        "Cannot release the SQLite startup lock. Stop the server before running local commands.");
+            }
+        }
     }
 
     static SqliteServerLock reserve(Path database, boolean create, Consumer<String> warning) {
@@ -89,9 +135,17 @@ public final class SqliteServerLock implements AutoCloseable {
         }
     }
 
+    private static Path nameLock(Path file) {
+        return file.resolveSibling(file.getFileName() + "-server.lock");
+    }
+
+    private static Path inodeLock(Map<String, Object> key) {
+        return Path.of("/tmp", ".black-box-" + key.get("dev") + "-" + key.get("ino") + ".lock");
+    }
+
     private void acquire(Path database, boolean create) throws IOException {
         Path file = database.toFile().getCanonicalFile().toPath();
-        Path name = file.resolveSibling(file.getFileName() + "-server.lock");
+        Path name = nameLock(file);
         boolean missing = Files.notExists(file);
         if (missing && !create) {
             return;
@@ -107,7 +161,7 @@ public final class SqliteServerLock implements AutoCloseable {
 
         // A service and a shell may have different homes and JVM temporary directories.
         var key = Files.readAttributes(file, "unix:dev,ino");
-        take(Path.of("/tmp", ".black-box-" + key.get("dev") + "-" + key.get("ino") + ".lock"), file);
+        take(inodeLock(key), file);
         if (!nameFirst) {
             take(name, file);
         }
@@ -120,17 +174,20 @@ public final class SqliteServerLock implements AutoCloseable {
     private void take(Path path, Path database) {
         try {
             if (Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
-                checkOwner(path, database);
+                checkOwner(path, database, false);
             }
             Path label = Files.createTempFile(path.getParent(), ".black-box-", ".tmp");
             try {
                 Files.writeString(label, PREFIX + ProcessHandle.current().pid(), LinkOption.NOFOLLOW_LINKS);
                 FileChannel channel = FileChannel.open(label, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
                 try {
-                    if (channel.tryLock() == null) {
+                    // Byte zero excludes servers for the whole run. Byte one also
+                    // excludes local commands until startup or cutover completes.
+                    var startup = channel.tryLock(1, 1, false);
+                    if (startup == null || channel.tryLock(0, 1, false) == null) {
                         throw new IOException("Cannot reserve a new lock file");
                     }
-                    var claim = new Claim(path, channel, fileKey(label));
+                    var claim = new Claim(path, channel, fileKey(label), startup);
                     Files.createLink(path, label);
                     claims.add(claim);
                 } catch (IOException | RuntimeException failure) {
@@ -148,18 +205,21 @@ public final class SqliteServerLock implements AutoCloseable {
         }
     }
 
-    private static void checkOwner(Path path, Path database) throws IOException {
+    private static void checkOwner(Path path, Path database, boolean command) throws IOException {
         try {
             Object key = fileKey(path);
             try (var channel = FileChannel.open(
                     path, StandardOpenOption.READ, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
-                var lock = channel.tryLock();
+                var lock = command ? channel.tryLock(1, 1, true) : channel.tryLock();
+                if (command && lock != null) {
+                    return;
+                }
                 ByteBuffer data = ByteBuffer.allocate(48);
                 channel.read(data);
                 String label = StandardCharsets.US_ASCII.decode(data.flip()).toString();
                 boolean recognized = label.matches(PREFIX + "[0-9]+");
                 if (lock == null) {
-                    throw new Busy(database, recognized ? label : "another Black Box process");
+                    throw new Busy(database, recognized ? label : "another Black Box process", command);
                 }
                 if (!recognized) {
                     throw new IOException("Unrecognized lock file");
@@ -185,12 +245,18 @@ public final class SqliteServerLock implements AutoCloseable {
 
     public static final class Busy extends IllegalStateException {
         private Busy(Path file, String holder) {
+            this(file, holder, false);
+        }
+
+        private Busy(Path file, String holder, boolean command) {
             super("Black Box: " + file + " is in use by " + holder
-                    + ". Retry after it closes or set SBA_DATASOURCE_URL to a different file.");
+                    + (command
+                            ? ". Retry after startup or cutover finishes. Stop older servers before upgrading."
+                            : ". Retry after it closes or set SBA_DATASOURCE_URL to a different file."));
         }
     }
 
-    private record Claim(Path path, FileChannel channel, Object key) {}
+    private record Claim(Path path, FileChannel channel, Object key, FileLock startup) {}
 
     @Override
     public void close() {
