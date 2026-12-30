@@ -186,7 +186,7 @@ public final class SqliteServerLock implements AutoCloseable {
     public static final class Busy extends IllegalStateException {
         private Busy(Path file, String holder) {
             super("Black Box: " + file + " is in use by " + holder
-                    + ". Stop that process or set SBA_DATASOURCE_URL to a different file.");
+                    + ". Retry after it closes or set SBA_DATASOURCE_URL to a different file.");
         }
     }
 

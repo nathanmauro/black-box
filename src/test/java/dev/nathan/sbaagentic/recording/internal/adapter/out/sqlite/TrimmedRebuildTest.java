@@ -626,16 +626,28 @@ class TrimmedRebuildTest {
             var output = dir.resolve("denied.log");
             var command = new ProcessBuilder(
                     Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                    "-XX:ActiveProcessorCount=1", "-Duser.home=" + dir, "-Djava.io.tmpdir=" + dir,
-                    "-cp", System.getProperty("java.class.path"), SbaAgenticApplication.class.getName(),
-                    "--spring.profiles.active=offline", "--server.port=0", "--server.address=127.0.0.1",
+                    "-XX:ActiveProcessorCount=1",
+                    "-Duser.home=" + dir,
+                    "-Djava.io.tmpdir=" + dir,
+                    "-cp",
+                    System.getProperty("java.class.path"),
+                    SbaAgenticApplication.class.getName(),
+                    "--spring.profiles.active=offline",
+                    "--server.port=0",
+                    "--server.address=127.0.0.1",
                     "--spring.datasource.url=jdbc:sqlite:" + database);
             command.environment().clear();
-            var contender = command.redirectErrorStream(true).redirectOutput(output.toFile()).start();
+            var contender = command.redirectErrorStream(true)
+                    .redirectOutput(output.toFile())
+                    .start();
             try {
-                assertThat(contender.waitFor(12, TimeUnit.SECONDS)).as(Files.readString(output)).isTrue();
+                assertThat(contender.waitFor(12, TimeUnit.SECONDS))
+                        .as(Files.readString(output))
+                        .isTrue();
                 assertThat(contender.exitValue()).isNotZero();
-                assertThat(Files.readString(output)).contains("PID " + ProcessHandle.current().pid(), "SBA_DATASOURCE_URL");
+                assertThat(Files.readString(output))
+                        .contains("PID " + ProcessHandle.current().pid())
+                        .contains("Retry after it closes", "SBA_DATASOURCE_URL");
             } finally {
                 contender.destroyForcibly().waitFor(5, TimeUnit.SECONDS);
             }
