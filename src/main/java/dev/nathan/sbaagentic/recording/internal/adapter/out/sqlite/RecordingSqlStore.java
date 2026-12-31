@@ -1176,8 +1176,9 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
             UNION ALL
             SELECT 'tool', tool_name, COUNT(*) FROM agent_events WHERE tool_name IS NOT NULL GROUP BY tool_name
             UNION ALL
-            SELECT 'project', project_key, COUNT(*) FROM agent_events GROUP BY project_key
-            """;
+            SELECT 'project', value, cnt FROM (%s) projects
+            """.formatted(projectCounts(
+                "SELECT project_key AS value, COUNT(*) AS cnt FROM agent_events GROUP BY project_key"));
         if (meaningfulOnly) {
             // Subtract before ranking so an exclusion can promote a formerly 26th value. IS keeps
             // a NULL source or kind matched to its own excluded bucket.
@@ -1246,7 +1247,10 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
                     databaseRanked);
         }
         if (!omitted.contains(Field.PROJECT)) {
-            appendFacetGroup(sql, "SELECT 'project', project_key, COUNT(*) FROM matched GROUP BY 2", databaseRanked);
+            appendFacetGroup(
+                    sql,
+                    "SELECT 'project', COALESCE(project_key, '__no_project__'), COUNT(*) FROM matched GROUP BY 2",
+                    databaseRanked);
         }
 
         return sql.toString();
@@ -1326,6 +1330,13 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
         return reads.queryForObject(sql.toString(), Long.class, args.toArray());
     }
 
+    // Group on the indexed key first. Fold older writers' NULLs into the no-project bucket
+    // before subtracting exclusions or ranking, sorting only distinct keys.
+    private static String projectCounts(CharSequence counts) {
+        return "SELECT COALESCE(value, '__no_project__') AS value, SUM(cnt) AS cnt FROM (" + counts
+                + ") grouped GROUP BY 1";
+    }
+
     private List<EventFacetCounts.ValueCount> groupCounts(
             JdbcTemplate reads,
             EventQuery facets,
@@ -1347,12 +1358,11 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
         }
         appendQueryPredicates(
                 sql, args, facets, meaningfulOnly, humanOnly, projectScopes, droppedInclude, QueryShape.FACETS);
-        sql.append(" GROUP BY value\n")
-                .append(" ORDER BY cnt DESC, value ASC\n")
-                .append(" LIMIT ")
-                .append(EventFacetCounts.VALUE_LIMIT);
+        sql.append(" GROUP BY value\n");
+        String counts = droppedInclude == Field.PROJECT ? projectCounts(sql) : sql.toString();
+        String ranked = counts + " ORDER BY cnt DESC, value ASC LIMIT " + EventFacetCounts.VALUE_LIMIT;
 
-        return reads.query(sql.toString(), this::mapValueCount, args.toArray());
+        return reads.query(ranked, this::mapValueCount, args.toArray());
     }
 
     private EventFacetCounts.ValueCount mapValueCount(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {

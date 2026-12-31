@@ -76,12 +76,16 @@ public final class EventProjectFilter {
         if (paths.isEmpty()) {
             return;
         }
-        sql.append(" AND e.project_key ")
-                .append(exclude ? "NOT IN (" : "IN (")
-                .append(String.join(", ", Collections.nCopies(paths.size(), "?")))
-                .append(")\n");
-        for (String path : paths) {
-            args.add(EventProject.canonicalize(path));
-        }
+        List<String> keys = paths.stream().map(EventProject::canonicalize).toList();
+        sql.append(" AND ").append(exactKeys(keys, exclude)).append('\n');
+        args.addAll(keys);
+    }
+
+    /** Keep the index on project_key usable while an older writer's rows await backfill. */
+    public static String exactKeys(List<String> keys, boolean exclude) {
+        String predicate = "e.project_key " + (exclude ? "NOT IN (" : "IN (")
+                + String.join(", ", Collections.nCopies(keys.size(), "?")) + ")";
+
+        return keys.contains(EventProject.NONE) != exclude ? "(" + predicate + " OR e.project_key IS NULL)" : predicate;
     }
 }

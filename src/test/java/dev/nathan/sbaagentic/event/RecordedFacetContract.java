@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.context.ApplicationContext;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 public final class RecordedFacetContract {
     private RecordedFacetContract() {}
@@ -85,6 +86,41 @@ public final class RecordedFacetContract {
                         .fields()
                         .kind())
                 .containsExactlyInAnyOrder(new ValueCount("Decision", 1), new ValueCount("Stop", 1));
+
+        // An older writer can append a row without project columns until the next upgrade.
+        var jdbc = app.getBean(JdbcTemplate.class);
+        jdbc.update("UPDATE agent_events SET recorded_project = NULL, project_key = NULL WHERE id = ?", hidden);
+        try {
+            var projects = List.of(
+                    new ValueCount(first, 1),
+                    new ValueCount(alias, 1),
+                    new ValueCount(next, 1),
+                    new ValueCount("app", 1),
+                    new ValueCount("__no_project__", 2));
+            if (isolated) {
+                assertThat(store.facetCounts("", false).fields().project())
+                        .containsExactlyInAnyOrderElementsOf(projects);
+                assertThat(store.facetCounts("", true)).isEqualTo(store.facetCounts(session, true));
+            }
+            for (String query : List.of(session, session + " source:fixture", session + " project:fixture")) {
+                assertThat(store.facetCounts(query, false).fields().project())
+                        .as(query)
+                        .containsExactlyInAnyOrderElementsOf(projects);
+            }
+            assertThat(store.facetCounts(session, true).fields().project())
+                    .contains(new ValueCount("__no_project__", 1));
+            for (String filter : List.of("project_exact:__no_project__", "-project_exact:app")) {
+                String query = session + " " + filter;
+                assertThat(store.feed(query, false, null, null, 20).items())
+                        .extracting(EventFeedItem::id)
+                        .contains(hidden);
+                assertThat(store.facetCounts(query, false).fields().project())
+                        .contains(new ValueCount("__no_project__", 2));
+            }
+        } finally {
+            jdbc.update(
+                    "UPDATE agent_events SET recorded_project = ?, project_key = ? WHERE id = ?", first, first, hidden);
+        }
     }
 
     private static String add(EventRecorder recorder, String client, String cwd, String type) {

@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.context.ApplicationContext;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 public final class RecordedProjectContract {
     private RecordedProjectContract() {}
@@ -61,6 +62,39 @@ public final class RecordedProjectContract {
                 .extracting(ProjectSummary::eventCount)
                 .containsExactly(1L);
         verifyBareName(app, projects, recorder, time);
+        verifyMissingKey(app, recorder, projects, graph);
+    }
+
+    private static void verifyMissingKey(
+            ApplicationContext app, EventRecorder recorder, ProjectOperations projects, ProjectGraphOperations graph) {
+        String key = ProjectKey.of(null).encoded();
+        Instant time = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        String id = append(recorder, UUID.randomUUID().toString(), "/fixture/older", Map.of(), time);
+        var jdbc = app.getBean(JdbcTemplate.class);
+        jdbc.update("UPDATE agent_events SET recorded_project = NULL, project_key = NULL WHERE id = ?", id);
+        try {
+            var summary = projects.projects().stream()
+                    .filter(project -> key.equals(project.projectKey()))
+                    .findFirst()
+                    .orElseThrow();
+            assertThat(summary.lastSeenAt()).isAfterOrEqualTo(time);
+            var page = projects.latestTimeline(key, 100, null);
+            assertThat(page.items()).extracting(ProjectTimelineBlock::id).contains(id);
+            assertThat(page.count()).isGreaterThanOrEqualTo((long) page.items().size());
+            assertThat(projects.timeline(key, 100, 0).items())
+                    .extracting(ProjectTimelineBlock::id)
+                    .contains(id);
+            var view = graph.graph(key);
+            assertThat(view.captures()).extracting(TrajectoryCapture::id).contains(id);
+            assertThat(view.totalCaptures())
+                    .isGreaterThanOrEqualTo(view.captures().size());
+        } finally {
+            jdbc.update(
+                    "UPDATE agent_events SET recorded_project = ?, project_key = ? WHERE id = ?",
+                    "/fixture/older",
+                    "/fixture/older",
+                    id);
+        }
     }
 
     private static void verifyBareName(

@@ -20,6 +20,7 @@ import dev.nathan.sbaagentic.project.internal.domain.ProjectTimelineCursor;
 import dev.nathan.sbaagentic.query.SqlInstant;
 import dev.nathan.sbaagentic.recording.AgentSession;
 import dev.nathan.sbaagentic.recording.EventProject;
+import dev.nathan.sbaagentic.recording.EventProjectFilter;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -75,7 +76,9 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
         END
         """;
 
-    static final String PROJECT_FILTER = "e.project_key IN (%s)";
+    static String eventFilter(List<String> scopes) {
+        return EventProjectFilter.exactKeys(scopes, false);
+    }
 
     /**
      * SQLite lazily evaluates CASE branches, so typed and cheap column matches avoid the lowered
@@ -120,7 +123,7 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
      */
     static final String STORYLINE_SLICE_SQL = """
         SELECT COUNT(*) AS examined,
-               COALESCE(SUM(CASE WHEN e.project_key IN (%s) THEN %s ELSE 0 END), 0) AS storyline,
+               COALESCE(SUM(CASE WHEN %s THEN %s ELSE 0 END), 0) AS storyline,
                MAX(c.rid) AS last_rid
           FROM (
             SELECT e.rowid AS rid
@@ -218,12 +221,9 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                 .expression();
         String activity = """
             SELECT totals.project_key, totals.events,
-                   (SELECT e.observed_at FROM agent_events e WHERE e.project_key = totals.project_key
-                     ORDER BY %1$s, e.id LIMIT 1) AS first_event,
-                   (SELECT e.observed_at FROM agent_events e WHERE e.project_key = totals.project_key
-                     ORDER BY %1$s DESC, e.id DESC LIMIT 1) AS last_event
+                   %s AS first_event, %s AS last_event
               FROM (SELECT project_key, COUNT(*) AS events FROM agent_events GROUP BY project_key) totals
-            """.formatted(order);
+            """.formatted(eventTime(order), eventTime(order + " DESC"));
         jdbcTemplate.query(activity, rs -> {
             String canonical = aliases.resolve(rs.getString("project_key"));
             MutableSummary summary = grouped.computeIfAbsent(canonical, MutableSummary::new);
@@ -263,6 +263,17 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                 .sorted(Comparator.comparing(
                         ProjectSummary::lastSeenAt, Comparator.nullsLast(Comparator.reverseOrder())))
                 .toList();
+    }
+
+    // Keep the indexed equality lookup for ordinary folders. NULL needs a separate index probe.
+    private static String eventTime(String order) {
+        return """
+            CASE WHEN totals.project_key IS NULL THEN
+              (SELECT e.observed_at FROM agent_events e WHERE e.project_key IS NULL ORDER BY %1$s LIMIT 1)
+            ELSE
+              (SELECT e.observed_at FROM agent_events e WHERE e.project_key = totals.project_key ORDER BY %1$s LIMIT 1)
+            END
+            """.formatted(order);
     }
 
     public List<AgentSession> sessionsForProject(String canonicalKey, int limit) {
@@ -339,19 +350,20 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
         List<Object> args = new ArrayList<>(scopes);
         args.addAll(scopes);
         boolean indexed = dialect == ProjectSqlDialect.POSTGRES
+                && !scopes.contains(EventProject.NONE)
                 && scopes.stream().allMatch(path -> path.length() <= ProjectEventIndexes.MAX_INDEXED_CHARACTERS);
         Long count = jdbcTemplate.queryForObject(
-                countTimelineBlocksSql(scopes.size(), dialect, indexed), Long.class, args.toArray());
+                countTimelineBlocksSql(scopes, dialect, indexed), Long.class, args.toArray());
 
         return count == null ? 0 : count;
     }
 
-    static String countTimelineBlocksSql(int scopeCount) {
-        return countTimelineBlocksSql(scopeCount, ProjectSqlDialect.SQLITE, false);
+    static String countTimelineBlocksSql(List<String> scopes) {
+        return countTimelineBlocksSql(scopes, ProjectSqlDialect.SQLITE, false);
     }
 
-    private static String countTimelineBlocksSql(int scopeCount, ProjectSqlDialect dialect, boolean indexed) {
-        String filter = PROJECT_FILTER.formatted(placeholders(scopeCount));
+    private static String countTimelineBlocksSql(List<String> scopes, ProjectSqlDialect dialect, boolean indexed) {
+        String filter = eventFilter(scopes);
         if (indexed) {
             filter += " AND " + ProjectEventIndexes.SHORT_PATH;
         }
@@ -367,7 +379,7 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                   FROM session_melds m
                  WHERE m.project_key IN (%s)
             )
-            """.formatted(filter, dialect.predicate(STORYLINE_PREDICATE), placeholders(scopeCount));
+            """.formatted(filter, dialect.predicate(STORYLINE_PREDICATE), placeholders(scopes.size()));
     }
 
     public List<String> timelineScopes(String canonicalKey) {
@@ -379,8 +391,8 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                 """
                 SELECT s.id, s.last_seen_at, s.event_count
                   FROM agent_sessions s
-                 WHERE s.id IN (SELECT session_id FROM agent_events WHERE project_key IN (%s))
-                """.formatted(placeholders(scopes.size())),
+                 WHERE s.id IN (SELECT e.session_id FROM agent_events e WHERE %s)
+                """.formatted(eventFilter(scopes)),
                 (rs, row) -> new CountedSession(
                         rs.getString("id"), Instant.parse(rs.getString("last_seen_at")), rs.getLong("event_count")),
                 scopes.toArray());
@@ -406,8 +418,7 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
         }
         List<String> args = new ArrayList<>(sessionIds);
         args.addAll(scopes);
-        String predicate = PROJECT_FILTER.formatted(placeholders(scopes.size())) + " AND "
-                + dialect.predicate(STORYLINE_PREDICATE);
+        String predicate = eventFilter(scopes) + " AND " + dialect.predicate(STORYLINE_PREDICATE);
 
         return countPerSession(SESSION_EVENTS_SQL.formatted(placeholders(sessionIds.size()), predicate), args);
     }
@@ -437,8 +448,8 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
         args.add(sessionId);
         if (dialect == ProjectSqlDialect.POSTGRES) {
             Long count = jdbcTemplate.queryForObject(
-                    "SELECT COUNT(*) FROM agent_events e WHERE " + PROJECT_FILTER.formatted(placeholders(scopes.size()))
-                            + " AND e.session_id = ? AND " + dialect.predicate(STORYLINE_PREDICATE),
+                    "SELECT COUNT(*) FROM agent_events e WHERE " + eventFilter(scopes) + " AND e.session_id = ? AND "
+                            + dialect.predicate(STORYLINE_PREDICATE),
                     Long.class,
                     args.toArray());
 
@@ -449,7 +460,7 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
         args.add(size);
 
         return jdbcTemplate.queryForObject(
-                STORYLINE_SLICE_SQL.formatted(placeholders(scopes.size()), STORYLINE_PREDICATE),
+                STORYLINE_SLICE_SQL.formatted(eventFilter(scopes), STORYLINE_PREDICATE),
                 (rs, row) -> {
                     long examined = rs.getLong("examined");
                     Long resumeAfter = examined < size ? null : rs.getLong("last_rid");
@@ -467,15 +478,15 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
         args.add(offset);
 
         return withMeldSources(
-                jdbcTemplate.query(timelineBlocksSql(scopes.size(), dialect), this::mapTimelineBlock, args.toArray()));
+                jdbcTemplate.query(timelineBlocksSql(scopes, dialect), this::mapTimelineBlock, args.toArray()));
     }
 
-    static String timelineBlocksSql(int scopeCount) {
-        return timelineBlocksSql(scopeCount, ProjectSqlDialect.SQLITE);
+    static String timelineBlocksSql(List<String> scopes) {
+        return timelineBlocksSql(scopes, ProjectSqlDialect.SQLITE);
     }
 
-    private static String timelineBlocksSql(int scopeCount, ProjectSqlDialect dialect) {
-        return timelineBlocksSelect(scopeCount, dialect, "", "", false) + " ORDER BY "
+    private static String timelineBlocksSql(List<String> scopes, ProjectSqlDialect dialect) {
+        return timelineBlocksSelect(scopes, dialect, "", "", false) + " ORDER BY "
                 + dialect.sortableInstant("observed_at") + " ASC LIMIT ? OFFSET ?";
     }
 
@@ -556,7 +567,7 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
         String meldBounds = timelineBounds("m.created_at", scopes, floor, upper, args);
         String time = dialect.sortableInstant("observed_at");
         String id = dialect == ProjectSqlDialect.POSTGRES ? "seek_id COLLATE \"C\"" : "seek_id COLLATE BINARY";
-        String sql = timelineBlocksSelect(scopes.size(), dialect, eventBounds, meldBounds, true);
+        String sql = timelineBlocksSelect(scopes, dialect, eventBounds, meldBounds, true);
         if (before != null) {
             sql += " WHERE (" + time + ", source_type, " + id + ") < (?, ?, ?)";
             args.add(before.timeKey());
@@ -589,7 +600,11 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
     }
 
     private static String timelineBlocksSelect(
-            int scopeCount, ProjectSqlDialect dialect, String eventBounds, String meldBounds, boolean includeSeekId) {
+            List<String> scopes,
+            ProjectSqlDialect dialect,
+            String eventBounds,
+            String meldBounds,
+            boolean includeSeekId) {
         return """
             SELECT *
               FROM (
@@ -648,11 +663,11 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
             """.formatted(
                         includeSeekId ? seekIdColumn(dialect, "e") : "",
                         EventProject.DIRECTORY,
-                        PROJECT_FILTER.formatted(placeholders(scopeCount)),
+                        eventFilter(scopes),
                         dialect.predicate(STORYLINE_PREDICATE),
                         eventBounds,
                         includeSeekId ? seekIdColumn(dialect, "m") : "",
-                        placeholders(scopeCount),
+                        placeholders(scopes.size()),
                         meldBounds);
     }
 
@@ -737,16 +752,16 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
     public long totalCaptures(List<String> scopes) {
         List<Object> args = new ArrayList<>(scopes);
         args.addAll(scopes);
-        Long count = jdbcTemplate.queryForObject(totalCapturesSql(scopes.size(), dialect), Long.class, args.toArray());
+        Long count = jdbcTemplate.queryForObject(totalCapturesSql(scopes, dialect), Long.class, args.toArray());
 
         return count == null ? 0 : count;
     }
 
-    static String totalCapturesSql(int scopeCount) {
-        return totalCapturesSql(scopeCount, ProjectSqlDialect.SQLITE);
+    static String totalCapturesSql(List<String> scopes) {
+        return totalCapturesSql(scopes, ProjectSqlDialect.SQLITE);
     }
 
-    private static String totalCapturesSql(int scopeCount, ProjectSqlDialect dialect) {
+    private static String totalCapturesSql(List<String> scopes, ProjectSqlDialect dialect) {
         return """
             SELECT (
                 SELECT COUNT(*)
@@ -758,10 +773,7 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                   FROM session_melds m
                  WHERE m.project_key IN (%s)
             )
-            """.formatted(
-                        PROJECT_FILTER.formatted(placeholders(scopeCount)),
-                        dialect.predicate(MILESTONE_PREDICATE),
-                        placeholders(scopeCount));
+            """.formatted(eventFilter(scopes), dialect.predicate(MILESTONE_PREDICATE), placeholders(scopes.size()));
     }
 
     private List<CaptureRow> recentEventCaptures(List<String> scopes, int limit) {
@@ -769,14 +781,14 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
         args.add(limit);
 
         return jdbcTemplate.query(
-                recentEventCapturesSql(scopes.size(), dialect), this::mapTrajectoryEventCapture, args.toArray());
+                recentEventCapturesSql(scopes, dialect), this::mapTrajectoryEventCapture, args.toArray());
     }
 
-    static String recentEventCapturesSql(int scopeCount) {
-        return recentEventCapturesSql(scopeCount, ProjectSqlDialect.SQLITE);
+    static String recentEventCapturesSql(List<String> scopes) {
+        return recentEventCapturesSql(scopes, ProjectSqlDialect.SQLITE);
     }
 
-    private static String recentEventCapturesSql(int scopeCount, ProjectSqlDialect dialect) {
+    private static String recentEventCapturesSql(List<String> scopes, ProjectSqlDialect dialect) {
         return """
             SELECT e.id,
                    e.event_type,
@@ -794,9 +806,7 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
              ORDER BY %s DESC, e.id DESC
              LIMIT ?
             """.formatted(
-                        PROJECT_FILTER.formatted(placeholders(scopeCount)),
-                        dialect.predicate(MILESTONE_PREDICATE),
-                        dialect.sortableInstant("e.observed_at"));
+                eventFilter(scopes), dialect.predicate(MILESTONE_PREDICATE), dialect.sortableInstant("e.observed_at"));
     }
 
     @Transactional

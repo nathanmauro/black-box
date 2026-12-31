@@ -197,7 +197,7 @@ class ProjectTrajectoryQueryPlanTest {
                 assertThat(jdbc.queryForList(indexed + " ORDER BY e.id", String.class))
                         .isEqualTo(jdbc.queryForList(original + " ORDER BY e.id", String.class));
                 assertUsesMilestoneIndex(jdbc.query(
-                        "EXPLAIN QUERY PLAN " + ProjectRepository.totalCapturesSql(1),
+                        "EXPLAIN QUERY PLAN " + ProjectRepository.totalCapturesSql(List.of(ROOT)),
                         (row, n) -> row.getString("detail"),
                         ROOT,
                         ROOT));
@@ -210,7 +210,7 @@ class ProjectTrajectoryQueryPlanTest {
         assertThat(repository.totalCaptures(List.of(ROOT, ALIAS))).isEqualTo(8);
 
         List<RecentCapture> recent = jdbcTemplate.query(
-                ProjectRepository.recentEventCapturesSql(2),
+                ProjectRepository.recentEventCapturesSql(List.of(ROOT, ALIAS)),
                 (rs, rowNum) -> new RecentCapture(rs.getString("id"), rs.getString("session_title")),
                 ROOT,
                 ALIAS,
@@ -221,8 +221,10 @@ class ProjectTrajectoryQueryPlanTest {
                         new RecentCapture("metadata-observation", "Root trajectory session"),
                         new RecentCapture("alias-typed-handoff", "Alias trajectory session"));
 
-        assertUsesMilestoneIndex(explain(ProjectRepository.totalCapturesSql(2), ROOT, ALIAS, ROOT, ALIAS));
-        assertUsesMilestoneIndex(explain(ProjectRepository.recentEventCapturesSql(2), ROOT, ALIAS, 3));
+        assertUsesMilestoneIndex(
+                explain(ProjectRepository.totalCapturesSql(List.of(ROOT, ALIAS)), ROOT, ALIAS, ROOT, ALIAS));
+        assertUsesMilestoneIndex(
+                explain(ProjectRepository.recentEventCapturesSql(List.of(ROOT, ALIAS)), ROOT, ALIAS, 3));
     }
 
     private void insertSession(String sessionId, String title, String cwd, int eventCount) {

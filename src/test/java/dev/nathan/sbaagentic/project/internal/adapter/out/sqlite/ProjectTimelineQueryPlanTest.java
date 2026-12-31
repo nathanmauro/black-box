@@ -313,12 +313,13 @@ class ProjectTimelineQueryPlanTest {
         assertThat(repository.timelineBlocksForSession(OTHER, ROOT_SESSION, 50)).isEmpty();
         assertThat(repository.countTimelineBlocks(OTHER)).isEqualTo(1);
 
-        String oldCountSql = withOldStorylinePredicate(ProjectRepository.countTimelineBlocksSql(3));
+        List<String> keys = List.of(ROOT, ALIAS_ONE, ALIAS_TWO);
+        String oldCountSql = withOldStorylinePredicate(ProjectRepository.countTimelineBlocksSql(keys));
         Long oldCount = jdbcTemplate.queryForObject(
                 oldCountSql, Long.class, ROOT, ALIAS_ONE, ALIAS_TWO, ROOT, ALIAS_ONE, ALIAS_TWO);
         assertThat(oldCount).isEqualTo(repository.countTimelineBlocks(ROOT));
 
-        String oldTimelineSql = withOldStorylinePredicate(ProjectRepository.timelineBlocksSql(3));
+        String oldTimelineSql = withOldStorylinePredicate(ProjectRepository.timelineBlocksSql(keys));
         assertThat(queryIds(oldTimelineSql, ROOT, ALIAS_ONE, ALIAS_TWO, ROOT, ALIAS_ONE, ALIAS_TWO, 50, 0))
                 .containsExactlyElementsOf(fullIds);
 
@@ -327,9 +328,23 @@ class ProjectTimelineQueryPlanTest {
                 .containsExactlyElementsOf(rootSessionIds);
 
         assertUsesProjectEventIndex(explain(
-                ProjectRepository.countTimelineBlocksSql(3), ROOT, ALIAS_ONE, ALIAS_TWO, ROOT, ALIAS_ONE, ALIAS_TWO));
+                ProjectRepository.countTimelineBlocksSql(keys),
+                ROOT,
+                ALIAS_ONE,
+                ALIAS_TWO,
+                ROOT,
+                ALIAS_ONE,
+                ALIAS_TWO));
         assertUsesProjectEventIndex(explain(
-                ProjectRepository.timelineBlocksSql(3), ROOT, ALIAS_ONE, ALIAS_TWO, ROOT, ALIAS_ONE, ALIAS_TWO, 50, 0));
+                ProjectRepository.timelineBlocksSql(keys),
+                ROOT,
+                ALIAS_ONE,
+                ALIAS_TWO,
+                ROOT,
+                ALIAS_ONE,
+                ALIAS_TWO,
+                50,
+                0));
         assertThat(explain(
                         ProjectRepository.timelineBlocksForSessionSql(3), ROOT, ALIAS_ONE, ALIAS_TWO, ROOT_SESSION, 50))
                 .anyMatch(detail ->
@@ -376,7 +391,8 @@ class ProjectTimelineQueryPlanTest {
         Object[] bounded = {ROOT, ALIAS_ONE, ALIAS_TWO, key, key, "raw_event", "1large-tool-metadata", 50};
 
         for (Object[] args : List.of(scopes, bounded)) {
-            String sql = DeferredTimelinePage.candidateKeysSql(3, args.length > scopes.length);
+            String sql = DeferredTimelinePage.candidateKeysSql(
+                    List.of(ROOT, ALIAS_ONE, ALIAS_TWO), args.length > scopes.length);
             assertThat(explain(sql, args))
                     .anyMatch(detail -> detail.contains("SEARCH e USING INDEX idx_agent_events_project_chronology_v1")
                             && detail.contains("project_key=?"))
@@ -384,7 +400,7 @@ class ProjectTimelineQueryPlanTest {
             assertReadsNoEventRows(sql, args);
         }
         List<String> batch = jdbcTemplate.query(
-                DeferredTimelinePage.candidateSql(3, true),
+                DeferredTimelinePage.candidateSql(List.of(ROOT, ALIAS_ONE, ALIAS_TWO), true),
                 (rs, row) -> rs.getString("seek_id") + ":" + rs.getInt("storyline"),
                 bounded);
         assertThat(batch)
@@ -438,7 +454,8 @@ class ProjectTimelineQueryPlanTest {
     @Test
     void storylineSlicesKeyTheirEventsFromTheSessionIndexAlone() {
         List<String> plan = explain(
-                ProjectRepository.STORYLINE_SLICE_SQL.formatted("?", ProjectRepository.STORYLINE_PREDICATE),
+                ProjectRepository.STORYLINE_SLICE_SQL.formatted(
+                        ProjectRepository.eventFilter(List.of(ROOT)), ProjectRepository.STORYLINE_PREDICATE),
                 ROOT,
                 ROOT_SESSION,
                 Long.MIN_VALUE,

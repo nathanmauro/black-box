@@ -112,7 +112,7 @@ final class DeferredTimelinePage {
         args.add(batch);
 
         return jdbc.query(
-                candidateSql(scopes.size(), after != null),
+                candidateSql(scopes, after != null),
                 (rs, row) -> new Candidate(
                         new Entry(
                                 rs.getString("time_key"), RAW_EVENT, rs.getString("seek_id"), rs.getLong("rid"), null),
@@ -121,20 +121,20 @@ final class DeferredTimelinePage {
     }
 
     /** One batch of candidate keys with each candidate's storyline verdict, newest first. */
-    static String candidateSql(int scopeCount, boolean bounded) {
+    static String candidateSql(List<String> scopes, boolean bounded) {
         return """
                 SELECT c.rid, c.time_key, c.seek_id, %s AS storyline
                   FROM (%s) c
                   JOIN agent_events e ON e.rowid = c.rid
                  ORDER BY c.time_key DESC, c.seek_id DESC
-                """.formatted(ProjectRepository.STORYLINE_PREDICATE, candidateKeysSql(scopeCount, bounded));
+                """.formatted(ProjectRepository.STORYLINE_PREDICATE, candidateKeysSql(scopes, bounded));
     }
 
     /**
      * Reads only idx_agent_events_project_chronology_v1, which holds each event's project, time key
      * and id, so ordering every event of a large project never touches the table.
      */
-    static String candidateKeysSql(int scopeCount, boolean bounded) {
+    static String candidateKeysSql(List<String> scopes, boolean bounded) {
         String bound = "";
         if (bounded) {
             // The plain time bound narrows each project's index range; the tuple orders ties.
@@ -153,11 +153,7 @@ final class DeferredTimelinePage {
                  %s
                  ORDER BY time_key DESC, seek_id DESC
                  LIMIT ?
-                """.formatted(
-                        EVENT_TIME,
-                        ProjectRepository.seekId("e"),
-                        ProjectRepository.PROJECT_FILTER.formatted(placeholders(scopeCount)),
-                        bound);
+                """.formatted(EVENT_TIME, ProjectRepository.seekId("e"), ProjectRepository.eventFilter(scopes), bound);
     }
 
     private List<Entry> newestMelds(List<String> scopes, int wanted, Entry bound) {
