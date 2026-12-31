@@ -228,10 +228,7 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
             String canonical = aliases.resolve(rs.getString("project_key"));
             MutableSummary summary = grouped.computeIfAbsent(canonical, MutableSummary::new);
             summary.eventCount += rs.getLong("events");
-            if (summary.sessionCount == 0) {
-                summary.includeTime(
-                        parseInstant(rs.getString("first_event")), parseInstant(rs.getString("last_event")));
-            }
+            summary.includeTime(parseInstant(rs.getString("first_event")), parseInstant(rs.getString("last_event")));
         });
 
         List<RawMeldSummary> melds = jdbcTemplate.query(

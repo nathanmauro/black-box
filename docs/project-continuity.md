@@ -139,8 +139,8 @@ unchanged. The stored timestamp values are returned without rewriting them into 
 
 A session's start remains its first captured event time; a later-arriving older event does not move
 that origin. Its last-seen time tracks the latest recorded event time. Project first/last activity
-selects the earliest/latest session endpoints and saved-meld creation times across its registered
-scopes. Projects with no current sessions use their remaining events for activity times.
+includes session endpoints, event times and saved-meld creation times across its registered
+scopes. Events continue to count toward activity after their session moves to another folder.
 
 Startup adds an idempotent comparison-key index for session recency on SQLite and PostgreSQL,
 retaining the previous index and canonical timestamp columns. Existing databases pay a one-time

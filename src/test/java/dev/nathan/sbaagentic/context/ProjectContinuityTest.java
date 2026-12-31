@@ -10,6 +10,8 @@ import dev.nathan.sbaagentic.memory.*;
 import dev.nathan.sbaagentic.memory.internal.application.port.TextEmbedder;
 import dev.nathan.sbaagentic.memory.internal.domain.EmbeddingVector;
 import dev.nathan.sbaagentic.project.ProjectAliasRequest;
+import dev.nathan.sbaagentic.project.ProjectOperations;
+import dev.nathan.sbaagentic.project.ProjectSummary;
 import dev.nathan.sbaagentic.project.internal.application.ProjectAliasService;
 import dev.nathan.sbaagentic.recording.*;
 import java.time.Instant;
@@ -85,6 +87,32 @@ class ProjectContinuityTest {
     @Test
     void projectPagesAndTotalsStayWithTheEvent(@Autowired org.springframework.context.ApplicationContext app) {
         dev.nathan.sbaagentic.project.RecordedProjectContract.verify(app);
+    }
+
+    @Test
+    void activityIncludesEventsFromSessionsThatLeft(@Autowired ProjectOperations projects) {
+        Instant base = Instant.now().minusSeconds(3600);
+        for (int i = 0; i < 4; i++) {
+            String session = List.of("stays", "middle", "moves", "moves").get(i);
+            String folder = List.of("/first", "/second", "/first", "/third").get(i);
+            recorder.ingest(new EventIngestRequest(
+                    "fixture",
+                    session,
+                    null,
+                    "Decision",
+                    null,
+                    "Activity",
+                    folder,
+                    null,
+                    null,
+                    null,
+                    Map.of(),
+                    base.plusSeconds(i)));
+        }
+        assertThat(projects.projects())
+                .extracting(ProjectSummary::canonicalKey)
+                .containsExactly("/third", "/first", "/second");
+        assertThat(projects.projects().get(1).lastSeenAt()).isEqualTo(base.plusSeconds(2));
     }
 
     @Test
