@@ -972,7 +972,9 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
             SqlInstant.bind(args, beforeCursor.observedAt());
             args.add(beforeCursor.id());
         }
-        String page = EventProjectFilter.page(from, sql, facets, projectScopes, postgres);
+        String page = hardSessionId == null
+                ? EventProjectFilter.page(from, sql, facets, projectScopes, postgres)
+                : from + sql + " ORDER BY " + observedTime.descending("e.id") + " LIMIT ?";
         args.add(limit + 1);
 
         List<EventFeedItem> fetched;
@@ -1387,7 +1389,9 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
         if (droppedInclude != Field.TOOL) {
             appendInList(sql, args, "lower(coalesce(e.tool_name, ''))", facets.values(Field.TOOL), false);
         }
-        EventProjectFilter.append(sql, args, facets, projectScopes, droppedInclude == Field.PROJECT);
+        if (shape != QueryShape.SESSION_FEED) {
+            EventProjectFilter.append(sql, args, facets, projectScopes, droppedInclude == Field.PROJECT);
+        }
         appendInList(sql, args, "lower(e.source)", facets.excluded(Field.SOURCE), true);
         appendInList(sql, args, "lower(e.event_type)", facets.excluded(Field.KIND), true);
         appendInList(sql, args, "lower(coalesce(e.tool_name, ''))", facets.excluded(Field.TOOL), true);

@@ -108,6 +108,8 @@ the folder's last component, the entry belongs to that folder. Recall by `projec
 still find it by the saved name. Other bare names remain separate projects. No other
 folder with the same name is added to the timeline.
 Aliases apply when you read. Session lists still show each session in its current folder.
+A project filter on a session transcript uses that folder for both recorded entries
+and messages from the transcript file. Event searches keep using each event's project.
 Melds select sessions by their current folder. Each selected session contributes evidence
 from all its folders, subject to the usual bundle limits. Handoff ownership is unchanged.
 

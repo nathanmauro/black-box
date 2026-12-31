@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.nathan.sbaagentic.SbaAgenticApplication;
+import dev.nathan.sbaagentic.project.ProjectAliasRequest;
+import dev.nathan.sbaagentic.project.ProjectOperations;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -63,6 +65,51 @@ class CanonicalToolTranscriptHttpTest {
     @AfterAll
     void stop() {
         if (app != null) app.close();
+    }
+
+    @Test
+    void filteredTranscriptIncludesTheWholeSessionInItsCurrentFolder() throws Exception {
+        String client = UUID.randomUUID().toString();
+        Path file = Files.createDirectories(tempDir.resolve("unavailable")).resolve(client + ".jsonl");
+        Files.writeString(file, """
+            {"type":"user","sessionId":"%s","uuid":"turn","timestamp":"2026-08-30T13:00:00Z",
+            "message":{"role":"user","content":"From the file"}}
+            """.formatted(client).replace("\n", "") + "\n");
+        var recorder = app.getBean(EventRecorder.class);
+        for (String folder : List.of("/before", "/after")) {
+            recorder.ingest(new EventIngestRequest(
+                    "claude",
+                    client,
+                    null,
+                    "PreToolUse",
+                    "tool",
+                    folder,
+                    folder,
+                    "Read",
+                    null,
+                    null,
+                    Map.of("transcript_path", file.toString()),
+                    null));
+        }
+        String session =
+                jdbc.queryForObject("SELECT id FROM agent_sessions WHERE client_session_id=?", String.class, client);
+        var transcripts = app.getBean(SessionTranscriptOperations.class);
+        app.getBean(ProjectOperations.class).putAlias(new ProjectAliasRequest("/after", "/group"));
+        for (String query :
+                List.of("", "project:after", "project_exact:/after/", "-project:before", "project_group:/group")) {
+            var page = transcripts.transcript(session, query, null, 10);
+            assertThat(page.available()).isTrue();
+            assertThat(page.events())
+                    .as(query)
+                    .extracting(AgentEvent::text)
+                    .containsExactlyInAnyOrder("/before", "/after", "From the file");
+        }
+        for (String query :
+                List.of("project:before", "project_exact:/After", "project_group:/before", "-project_exact:/after")) {
+            assertThat(transcripts.transcript(session, query, null, 10).events())
+                    .as(query)
+                    .isEmpty();
+        }
     }
 
     @Test
@@ -141,9 +188,9 @@ class CanonicalToolTranscriptHttpTest {
         String id = captured.path("eventId").asText();
         // Install the stored shape of an old sender after today's capture normalization.
         String rawErrors = """
-                {"tool_use_id":"canonical-call","rawHook":{"tool_use_id":"old-call","duration_ms":0,
-                 "prompt_id":"old-prompt","error":{"detail":"fixture error"},"other":"private field"}}
-                """;
+            {"tool_use_id":"canonical-call","rawHook":{"tool_use_id":"old-call","duration_ms":0,
+             "prompt_id":"old-prompt","error":{"detail":"fixture error"},"other":"private field"}}
+            """;
         jdbc.update("UPDATE agent_events SET metadata_json = ?, tool_output_json = NULL WHERE id = ?", rawErrors, id);
         Map<String, Object> before = jdbc.queryForMap("SELECT * FROM agent_events WHERE id = ?", id);
         JsonNode original = http.getForObject(base + "/api/events/" + id, JsonNode.class);

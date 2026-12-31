@@ -47,7 +47,7 @@ public interface RecordingCatalog {
     /** Events after {@code eventId} in its session, oldest first, stopping before the next human turn. */
     Optional<TurnFollowup> turnFollowup(String eventId, int limit);
 
-    /** Cursor-paged event search with a hard internal-session boundary. */
+    /** Pages a selected session. The caller applies project filters to the session as a whole. */
     default EventFeedResponse feedForSession(String sessionId, String query, String before, int limit) {
         return feedForSession(sessionId, query, before, limit, false);
     }

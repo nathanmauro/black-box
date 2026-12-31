@@ -12,7 +12,9 @@ import dev.nathan.sbaagentic.recording.AgentEvent;
 import dev.nathan.sbaagentic.recording.AgentSession;
 import dev.nathan.sbaagentic.recording.EventFeedItem;
 import dev.nathan.sbaagentic.recording.EventFeedResponse;
+import dev.nathan.sbaagentic.recording.EventProject;
 import dev.nathan.sbaagentic.recording.EventTypes;
+import dev.nathan.sbaagentic.recording.ProjectScopeResolver;
 import dev.nathan.sbaagentic.recording.RecordingCatalog;
 import dev.nathan.sbaagentic.recording.SessionTranscriptOperations;
 import dev.nathan.sbaagentic.recording.SessionTranscriptResponse;
@@ -27,6 +29,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -39,6 +42,7 @@ public class SessionTranscriptService implements SessionTranscriptOperations {
             .reversed();
 
     private final RecordingCatalog repository;
+    private final ProjectScopeResolver projects;
     private final TranscriptMessageSource messageSource;
     private final Clock clock;
     private final ObjectReader outputReader;
@@ -49,6 +53,17 @@ public class SessionTranscriptService implements SessionTranscriptOperations {
             TranscriptMessageSource messageSource,
             Clock clock,
             ObjectMapper objectMapper) {
+        this(repository, messageSource, clock, objectMapper, List::of);
+    }
+
+    @Autowired
+    public SessionTranscriptService(
+            RecordingCatalog repository,
+            TranscriptMessageSource messageSource,
+            Clock clock,
+            ObjectMapper objectMapper,
+            ProjectScopeResolver projects) {
+        this.projects = projects;
         this.repository = repository;
         this.messageSource = messageSource;
         this.clock = clock;
@@ -63,13 +78,24 @@ public class SessionTranscriptService implements SessionTranscriptOperations {
                 .findSessionById(sessionId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Session not found"));
         int safeLimit = Math.max(1, Math.min(limit, 250));
-        EventFeedResponse recorded = repository.feedForSession(sessionId, query, before, safeLimit, humanOnly);
+        EventQuery parsedQuery = EventQuery.parse(query);
         TranscriptRead transcript = messageSource.read(session, repository.transcriptPathsForSession(sessionId));
+        if (!matchesProject(session, parsedQuery)) {
+            return new SessionTranscriptResponse(
+                    sessionId,
+                    transcript.available(),
+                    transcript.complete(),
+                    transcript.reason(),
+                    safeLimit,
+                    0,
+                    List.of(),
+                    null);
+        }
+        EventFeedResponse recorded = repository.feedForSession(sessionId, query, before, safeLimit, humanOnly);
         RecordedConversationIndex recordedConversation = new RecordedConversationIndex(
                 humanOnly || transcript.messages().isEmpty()
                         ? List.of()
                         : repository.conversationEventsForSession(sessionId));
-        EventQuery parsedQuery = EventQuery.parse(query);
         Cursor cursor = parseCursor(before);
 
         List<AgentEvent> combined = new ArrayList<>();
@@ -78,9 +104,7 @@ public class SessionTranscriptService implements SessionTranscriptOperations {
         }
         // Transcript-file messages carry no human classification, so a human-only view omits them.
         for (AgentEvent message : humanOnly ? List.<AgentEvent>of() : transcript.messages()) {
-            if (isBefore(message, cursor)
-                    && matches(message, session, parsedQuery)
-                    && !recordedConversation.contains(message)) {
+            if (isBefore(message, cursor) && matches(message, parsedQuery) && !recordedConversation.contains(message)) {
                 combined.add(message);
             }
         }
@@ -102,73 +126,62 @@ public class SessionTranscriptService implements SessionTranscriptOperations {
                 nextBefore);
     }
 
-    private boolean matches(AgentEvent event, AgentSession session, EventQuery query) {
+    // File messages have no event project. Admit both sources together by the session folder.
+    private boolean matchesProject(AgentSession session, EventQuery query) {
+        String cwd = lower(session.cwd());
+        if (!includedBySubstring(cwd, query.values(Field.PROJECT))
+                || excludedBySubstring(cwd, query.excluded(Field.PROJECT))) {
+            return false;
+        }
+        String key = EventProject.canonicalize(session.cwd());
+        var exact = query.values(Field.PROJECT_EXACT);
+        if (!exact.isEmpty() && exact.stream().map(EventProject::canonicalize).noneMatch(key::equals)) {
+            return false;
+        }
+        if (query.excluded(Field.PROJECT_EXACT).stream()
+                .map(EventProject::canonicalize)
+                .anyMatch(key::equals)) {
+            return false;
+        }
+        if (query.projectGroups().isEmpty()) {
+            return true;
+        }
+        var snapshot = projects.snapshot();
+
+        return query.projectGroups().stream()
+                .anyMatch(group -> snapshot.scopesFor(group).contains(key));
+    }
+
+    private boolean matches(AgentEvent event, EventQuery query) {
         String source = lower(event.source());
         String kind = lower(event.eventType());
-        String cwd = lower(session.cwd());
-        if (!included(source, query.values(Field.SOURCE)))
+        if (!included(source, query.values(Field.SOURCE))) return false;
 
-            return false;
+        if (excluded(source, query.excluded(Field.SOURCE))) return false;
 
-        if (excluded(source, query.excluded(Field.SOURCE)))
+        if (!matchesTranscriptKind(event, query.values(Field.KIND))) return false;
 
-            return false;
+        if (excluded(kind, query.excluded(Field.KIND))) return false;
 
-        if (!matchesTranscriptKind(event, query.values(Field.KIND)))
+        if (!query.values(Field.TOOL).isEmpty()) return false;
 
-            return false;
-
-        if (excluded(kind, query.excluded(Field.KIND)))
-
-            return false;
-
-        if (!query.values(Field.TOOL).isEmpty())
-
-            return false;
-
-        if (!includedBySubstring(cwd, query.values(Field.PROJECT)))
-
-            return false;
-
-        if (excludedBySubstring(cwd, query.excluded(Field.PROJECT)))
-
-            return false;
-
-        if (!query.values(Field.PROJECT_EXACT).isEmpty()
-                && query.values(Field.PROJECT_EXACT).stream()
-                        .map(SessionTranscriptService::lower)
-                        .noneMatch(cwd::equals))
-
-                            return false;
-        if (query.excluded(Field.PROJECT_EXACT).stream()
-                .map(SessionTranscriptService::lower)
-                .anyMatch(cwd::equals))
-
-                    return false;
         String haystack = lower(event.text());
         if (query.freeTerms().stream().map(SessionTranscriptService::lower).anyMatch(term -> !haystack.contains(term)))
-
             return false;
         if (query.sinceSpec().isPresent()
-                && event.observedAt().isBefore(query.sinceSpec().orElseThrow().resolve(clock)))
-
-                    return false;
+                && event.observedAt().isBefore(query.sinceSpec().orElseThrow().resolve(clock))) return false;
         if (query.untilSpec().isPresent()) {
             Instant until = query.untilSpec().orElseThrow().resolve(clock);
             if (query.untilSpec().orElseThrow().exclusiveEnd()
                     ? !event.observedAt().isBefore(until)
-                    : event.observedAt().isAfter(until))
-
-                        return false;
+                    : event.observedAt().isAfter(until)) return false;
         }
 
         return true;
     }
 
     private static boolean matchesTranscriptKind(AgentEvent event, List<String> includedKinds) {
-        if (includedKinds.isEmpty())
-
-            return true;
+        if (includedKinds.isEmpty()) return true;
 
         String roleAlias = "user".equals(event.role()) ? "userpromptsubmit" : "assistantmessage";
         String kind = lower(event.eventType());
@@ -179,24 +192,20 @@ public class SessionTranscriptService implements SessionTranscriptOperations {
     }
 
     private static boolean included(String value, List<String> included) {
-
         return included.isEmpty()
                 || included.stream().map(SessionTranscriptService::lower).anyMatch(value::equals);
     }
 
     private static boolean excluded(String value, List<String> excluded) {
-
         return excluded.stream().map(SessionTranscriptService::lower).anyMatch(value::equals);
     }
 
     private static boolean includedBySubstring(String value, List<String> included) {
-
         return included.isEmpty()
                 || included.stream().map(SessionTranscriptService::lower).anyMatch(value::contains);
     }
 
     private static boolean excludedBySubstring(String value, List<String> excluded) {
-
         return excluded.stream().map(SessionTranscriptService::lower).anyMatch(value::contains);
     }
 
@@ -239,7 +248,6 @@ public class SessionTranscriptService implements SessionTranscriptOperations {
 
     private String legacyAntigravityOutput(Map<?, ?> raw, String output) {
         if (!raw.containsKey("result") && !raw.containsKey("error")) {
-
             return output;
         }
         var fields = objectMapper.createObjectNode();
@@ -268,7 +276,6 @@ public class SessionTranscriptService implements SessionTranscriptOperations {
 
     private boolean duplicatesCanonicalToolOutput(EventFeedItem item) {
         if (item.text() == null || item.text().isBlank() || item.toolOutputJson() == null) {
-
             return false;
         }
         try {
@@ -278,16 +285,13 @@ public class SessionTranscriptService implements SessionTranscriptOperations {
                     && output.isTextual()
                     && output.textValue().trim().equals(item.text().trim());
         } catch (JsonProcessingException ex) {
-
             // Preserve text when the canonical payload cannot establish an exact string duplicate.
             return false;
         }
     }
 
     private static boolean isBefore(AgentEvent event, Cursor cursor) {
-        if (cursor == null)
-
-            return true;
+        if (cursor == null) return true;
 
         int time = event.observedAt().compareTo(cursor.observedAt());
 
@@ -295,16 +299,13 @@ public class SessionTranscriptService implements SessionTranscriptOperations {
     }
 
     private static Cursor parseCursor(String value) {
-        if (value == null || value.isBlank())
-
-            return null;
+        if (value == null || value.isBlank()) return null;
 
         String[] parts = value.split("\\|", 2);
         if (parts.length != 2 || parts[1].isBlank()) {
             throw new IllegalArgumentException("Invalid before cursor. Expected '<observedAt>|<id>'.");
         }
         try {
-
             return new Cursor(Instant.parse(parts[0]), parts[1]);
         } catch (DateTimeParseException ex) {
             throw new IllegalArgumentException("Invalid before cursor. Expected '<observedAt>|<id>'.", ex);
@@ -312,12 +313,10 @@ public class SessionTranscriptService implements SessionTranscriptOperations {
     }
 
     private static String cursorFor(AgentEvent event) {
-
         return event.observedAt() + "|" + event.id();
     }
 
     private static String lower(String value) {
-
         return String.valueOf(value == null ? "" : value).toLowerCase(Locale.ROOT);
     }
 
