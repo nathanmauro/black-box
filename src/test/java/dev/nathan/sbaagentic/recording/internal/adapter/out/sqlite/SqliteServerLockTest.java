@@ -5,6 +5,7 @@ import static org.mockito.Mockito.mockStatic;
 
 import java.io.IOException;
 import java.nio.channels.FileChannel;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -160,6 +161,25 @@ class SqliteServerLockTest {
             assertThat(Files.size(label)).isPositive();
         }
         assertThat(label).doesNotExist();
+    }
+
+    @Test
+    void anUnreadableLabelWarnsAboutAnotherUserAndKeepsStarting() throws Exception {
+        Path database = Files.createFile(directory.resolve("example.db"));
+        Path label = Files.writeString(Path.of(database + "-server.lock"), "fixture");
+        var warnings = new ArrayList<String>();
+        try (var channels = mockStatic(FileChannel.class, call -> {
+                    if (call.getMethod().getName().equals("open") && label.equals(call.getArgument(0))) {
+                        throw new AccessDeniedException(label.toString());
+                    }
+
+                    return call.callRealMethod();
+                });
+                var ignored = SqliteServerLock.start("jdbc:sqlite:" + database, warnings::add)) {
+            assertThat(warnings).singleElement().asString().contains("another operating system user", "Run only one");
+            assertThat(inodeLabel(database)).isRegularFile();
+        }
+        assertThat(Files.readString(label)).isEqualTo("fixture");
     }
 
     @Test

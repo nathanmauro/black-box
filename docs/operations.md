@@ -109,7 +109,8 @@ processes have the file open before continuing.
 Both servers need the guard. Older builds, including 0.6.0 and `ac7aeb17`, and other
 SQLite clients ignore it. Keep the database on local storage. Separate hosts or containers
 may not share locks or the same `/tmp`. If a lock is unavailable, startup warns once and
-continues with any remaining protection. Check for another server yourself in that case.
+continues with any remaining protection. When access is denied, another operating
+system user may be running a server on the file. Check for another server yourself.
 
 ### HTTP caching and compression
 

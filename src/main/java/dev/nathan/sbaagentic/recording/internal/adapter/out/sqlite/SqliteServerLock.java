@@ -5,6 +5,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystemLoopException;
 import java.nio.file.Files;
@@ -34,6 +35,7 @@ public final class SqliteServerLock implements AutoCloseable {
     private ScheduledExecutorService renewal;
     private Claim inode;
     private boolean unavailable;
+    private boolean accessDenied;
     private boolean warned;
 
     private SqliteServerLock(Consumer<String> warning) {
@@ -120,7 +122,7 @@ public final class SqliteServerLock implements AutoCloseable {
                 lock.acquire(database, create);
                 lock.keepFresh();
                 if (lock.unavailable) {
-                    warning.accept("Cannot fully lock " + database + ". Run only one Black Box server.");
+                    lock.warnUnavailable(database);
                 }
 
                 return lock;
@@ -136,7 +138,8 @@ public final class SqliteServerLock implements AutoCloseable {
                     throw busy;
                 }
             } catch (IOException | UnsupportedOperationException unavailable) {
-                warning.accept("Cannot lock " + database + ". Run only one Black Box server.");
+                lock.accessDenied |= unavailable instanceof AccessDeniedException;
+                lock.warnUnavailable(database);
 
                 return lock;
             } catch (RuntimeException failure) {
@@ -144,6 +147,11 @@ public final class SqliteServerLock implements AutoCloseable {
                 throw failure;
             }
         }
+    }
+
+    private void warnUnavailable(Path database) {
+        String reason = accessDenied ? " A server running as another operating system user may hold the file." : "";
+        warning.accept("Cannot fully lock " + database + "." + reason + " Run only one Black Box server.");
     }
 
     private static Path nameLock(Path file) {
@@ -214,6 +222,7 @@ public final class SqliteServerLock implements AutoCloseable {
         } catch (IOException | UnsupportedOperationException unsupported) {
             // Keep whichever lock the volume supports and warn just once.
             unavailable = true;
+            accessDenied |= unsupported instanceof AccessDeniedException;
 
             return null;
         }
