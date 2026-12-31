@@ -143,7 +143,8 @@ class EventRelevanceSqlReaderTest {
             @Override
             public <T> List<T> query(String sql, RowMapper<T> mapper, Object... args) {
                 List<T> rows = super.query(sql, mapper, args);
-                if (sql.contains("LIKE")) {
+                // Only scoring binds search terms. The folder lookup uses a literal LIKE.
+                if (sql.contains("LIKE ?")) {
                     jdbcTemplate.update(
                             "INSERT INTO decision_replacements VALUES (?, ?, ?)",
                             winner,
@@ -177,6 +178,7 @@ class EventRelevanceSqlReaderTest {
 
             @Override
             public <T> List<T> query(String sql, RowMapper<T> mapper, Object... args) {
+
                 return super.query(
                         sql,
                         (rs, n) -> {
@@ -269,6 +271,7 @@ class EventRelevanceSqlReaderTest {
     }
 
     private String capture(String type, String text) {
+
         return recorder.ingest(new EventIngestRequest(
                         "codex",
                         "relevance-" + UUID.randomUUID(),
@@ -286,6 +289,7 @@ class EventRelevanceSqlReaderTest {
     }
 
     private static String uniqueTerm() {
+
         return "zq" + UUID.randomUUID().toString().replace("-", "").substring(0, 10);
     }
 
@@ -315,6 +319,7 @@ class EventRelevanceSqlReaderTest {
 
         @Override
         public boolean ready() {
+
             return false;
         }
 
