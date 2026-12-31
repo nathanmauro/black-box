@@ -30,6 +30,7 @@ import java.util.function.Consumer;
  */
 public final class SqliteServerLock implements AutoCloseable {
     private static final String PREFIX = "Black Box PID ";
+    private static final long WAIT_NANOS = Duration.ofSeconds(2).toNanos();
     private final List<Claim> claims = new ArrayList<>();
     private final Consumer<String> warning;
     private ScheduledExecutorService renewal;
@@ -80,6 +81,19 @@ public final class SqliteServerLock implements AutoCloseable {
     // Local commands run the same schema setup as the server. Probe both reservations
     // before opening SQLite, without creating or reclaiming a label.
     public static void checkCommand(String url) {
+        long deadline = System.nanoTime() + WAIT_NANOS;
+        while (true) {
+            try {
+                probeCommand(url);
+
+                return;
+            } catch (Busy busy) {
+                waitForRelease(deadline, busy);
+            }
+        }
+    }
+
+    private static void probeCommand(String url) {
         try {
             Location database = location(url);
             if (database == null) {
@@ -115,7 +129,7 @@ public final class SqliteServerLock implements AutoCloseable {
     }
 
     static SqliteServerLock reserve(Path database, boolean create, Consumer<String> warning) {
-        long deadline = System.nanoTime() + Duration.ofSeconds(2).toNanos();
+        long deadline = System.nanoTime() + WAIT_NANOS;
         while (true) {
             SqliteServerLock lock = new SqliteServerLock(warning);
             try {
@@ -128,15 +142,7 @@ public final class SqliteServerLock implements AutoCloseable {
                 return lock;
             } catch (Busy busy) {
                 lock.close();
-                if (System.nanoTime() >= deadline) {
-                    throw busy;
-                }
-                try {
-                    Thread.sleep(100);
-                } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                    throw busy;
-                }
+                waitForRelease(deadline, busy);
             } catch (IOException | UnsupportedOperationException unavailable) {
                 lock.accessDenied |= unavailable instanceof AccessDeniedException;
                 lock.warnUnavailable(database);
@@ -146,6 +152,19 @@ public final class SqliteServerLock implements AutoCloseable {
                 lock.close();
                 throw failure;
             }
+        }
+    }
+
+    private static void waitForRelease(long deadline, Busy busy) {
+        long remaining = deadline - System.nanoTime();
+        if (remaining <= 0) {
+            throw busy;
+        }
+        try {
+            TimeUnit.NANOSECONDS.sleep(Math.min(remaining, TimeUnit.MILLISECONDS.toNanos(100)));
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw busy;
         }
     }
 

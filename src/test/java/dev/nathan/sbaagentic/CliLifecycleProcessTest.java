@@ -12,8 +12,10 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.sql.DriverManager;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -184,6 +186,28 @@ class CliLifecycleProcessTest {
         } finally {
             restarted.destroy();
             stopAfterGracePeriod(restarted);
+        }
+    }
+
+    @Test
+    void ingestSurvivesABriefStartupLock() throws Exception {
+        Fixture fixture = fixture();
+        Path label = Path.of(fixture.database() + "-server.lock");
+        Files.writeString(label, "Black Box PID " + ProcessHandle.current().pid());
+        try (var channel = FileChannel.open(label, StandardOpenOption.WRITE)) {
+            var startup = channel.lock(1, 1, false);
+            Process command = start(fixture, List.of("ingest", "--session=waiting", "--text=Orchard"));
+            try {
+                assertThat(command.waitFor(1400, TimeUnit.MILLISECONDS)).isFalse();
+                startup.release();
+                assertThat(command.waitFor(10, TimeUnit.SECONDS)).isTrue();
+                assertThat(command.exitValue())
+                        .as(Files.readString(fixture.output()))
+                        .isZero();
+                assertThat(eventCount(fixture)).isOne();
+            } finally {
+                stop(command);
+            }
         }
     }
 

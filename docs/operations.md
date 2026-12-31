@@ -78,8 +78,8 @@ Then it exits with code 73 before opening SQLite. Use the running server or stop
 If a cutover is running, let it finish. Live backups still work.
 
 Local commands such as `doctor`, `sessions` and `ingest` run the same database setup as
-the server. If the server is starting or cutover holds the file, they exit 73 with the
-file and holder. Retry after startup or cutover finishes. A ready server allows commands.
+the server. They wait up to two seconds for startup or cutover to finish. If the file
+is still busy, they exit 73 and report the file and holder. A ready server allows commands.
 
 Stop older servers before running **any** new JAR command that opens their database.
 Even a local read command can add columns and fill in project keys. A 0.6.0 server
