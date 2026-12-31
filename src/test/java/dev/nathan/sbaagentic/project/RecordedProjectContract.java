@@ -68,7 +68,9 @@ public final class RecordedProjectContract {
     private static void verifyMissingKey(
             ApplicationContext app, EventRecorder recorder, ProjectOperations projects, ProjectGraphOperations graph) {
         String key = ProjectKey.of(null).encoded();
-        Instant time = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        long previousBlocks = projects.timeline(key, 1, 0).count();
+        long previousCaptures = graph.graph(key).totalCaptures();
+        Instant time = Instant.now();
         String id = append(recorder, UUID.randomUUID().toString(), "/fixture/older", Map.of(), time);
         var jdbc = app.getBean(JdbcTemplate.class);
         jdbc.update("UPDATE agent_events SET recorded_project = NULL, project_key = NULL WHERE id = ?", id);
@@ -80,14 +82,15 @@ public final class RecordedProjectContract {
             assertThat(summary.lastSeenAt()).isAfterOrEqualTo(time);
             var page = projects.latestTimeline(key, 100, null);
             assertThat(page.items()).extracting(ProjectTimelineBlock::id).contains(id);
-            assertThat(page.count()).isGreaterThanOrEqualTo((long) page.items().size());
-            assertThat(projects.timeline(key, 100, 0).items())
+            assertThat(page.count()).isEqualTo(previousBlocks + 1);
+            // The offset API is oldest first. Other contracts may already have filled several pages.
+            int offset = Math.toIntExact(page.count()) - page.items().size();
+            assertThat(projects.timeline(key, 100, offset).items())
                     .extracting(ProjectTimelineBlock::id)
                     .contains(id);
             var view = graph.graph(key);
             assertThat(view.captures()).extracting(TrajectoryCapture::id).contains(id);
-            assertThat(view.totalCaptures())
-                    .isGreaterThanOrEqualTo(view.captures().size());
+            assertThat(view.totalCaptures()).isEqualTo(previousCaptures + 1);
         } finally {
             jdbc.update(
                     "UPDATE agent_events SET recorded_project = ?, project_key = ? WHERE id = ?",
