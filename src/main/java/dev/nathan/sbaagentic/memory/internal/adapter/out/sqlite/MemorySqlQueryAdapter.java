@@ -439,26 +439,25 @@ public class MemorySqlQueryAdapter
 
     @Override
     public List<String> distinctFieldValues(String field, String prefix, int limit) {
-        FieldColumn target =
+        String column =
                 switch (field) {
-                    case "source" -> new FieldColumn("agent_events", "source");
-                    case "event_type", "eventType" -> new FieldColumn("agent_events", "event_type");
-                    case "tool_name", "toolName" -> new FieldColumn("agent_events", "tool_name");
-                    case "client_session_id", "clientSessionId" -> new FieldColumn("agent_events", "client_session_id");
-                    case "cwd" -> new FieldColumn("agent_sessions", "cwd");
+                    case "source" -> "source";
+                    case "event_type", "eventType" -> "event_type";
+                    case "tool_name", "toolName" -> "tool_name";
+                    case "client_session_id", "clientSessionId" -> "client_session_id";
+                    case "cwd" -> "nullif(project_key, '__no_project__')";
                     default -> null;
                 };
-        if (target == null) {
+        if (column == null) {
             return List.of();
         }
         int safeLimit = Math.max(1, Math.min(limit, 50));
         String like = (prefix == null ? "" : prefix) + "%";
-        String sql = "SELECT DISTINCT " + target.column() + " AS v"
-                + "   FROM " + target.table()
-                + "  WHERE " + target.column() + " IS NOT NULL AND " + target.column() + " <> ''"
-                + "    AND lower(" + target.column() + ") LIKE lower(?)"
-                + "  ORDER BY " + target.column()
-                + "  LIMIT ?";
+        String sql = """
+            SELECT DISTINCT %1$s AS v FROM agent_events
+             WHERE %1$s <> '' AND lower(%1$s) LIKE lower(?)
+             ORDER BY v LIMIT ?
+            """.formatted(column);
 
         return jdbcTemplate.query(sql, (rs, rowNum) -> rs.getString("v"), like, safeLimit);
     }

@@ -34,6 +34,8 @@ public final class RecordedFacetContract {
         List<String> scopes = List.of(first, alias);
         String group = "project_group:" + first;
         String session = "session:" + client;
+        assertThat(search.distinctFieldValues("cwd", first, 50)).containsExactly(first, next, alias);
+        assertThat(search.distinctFieldValues("cwd", "__no_project__", 50)).doesNotContain("__no_project__");
         if (isolated) {
             assertThat(store.facetCounts("", false).fields().project())
                     .containsExactlyInAnyOrder(
