@@ -9,6 +9,12 @@ All notable changes to this project will be documented in this file.
 - Make and check a [database backup](docs/database-recovery.md) before switching JARs. Save
   the old JAR separately. Stop the old server before using the new JAR on that database.
   Even a local `doctor` command can upgrade it. Check `/api/status` and recall a handoff you know.
+- A folder's timeline now leaves out work the session did in a subfolder or another
+  folder, and Decisions whose repo name differs from the last part of the folder path. Those
+  entries stay in their own projects. Recall by project also leaves out new Decisions
+  made in subfolders. For recall, set `includeSubfolders=true` on `GET /api/recall`.
+  To group projects, open the main folder in **Projects**. Under **Identity & scopes**,
+  choose **Merge another catalog entry**, pick the other project and click **Merge into this project**.
 - Use different `clientSessionId` values for independent sessions. Two clients with the same
   id can replace each other's handoffs, even across projects. Existing loops acquire ids on
   read. The 0.6.0 server can show loop text but has no loop ledger or closure commands.
