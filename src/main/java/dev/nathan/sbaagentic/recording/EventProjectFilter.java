@@ -13,6 +13,18 @@ public final class EventProjectFilter {
 
     private EventProjectFilter() {}
 
+    /** Bare repo lookups also find decisions filed under a matching session folder. */
+    public static String withRepoNames(String predicate, List<String> scopes, List<Object> args) {
+        var names = scopes.stream().filter(scope -> !scope.contains("/")).toList();
+        if (names.isEmpty()) {
+            return predicate;
+        }
+        args.addAll(names);
+
+        return "(" + predicate + " OR trim(e.recorded_project) IN ("
+                + String.join(", ", Collections.nCopies(names.size(), "?")) + "))";
+    }
+
     /** Rank keys across aliases before reading large payloads or joining the session title. */
     public static String page(
             String from, CharSequence where, EventQuery query, List<String> scopes, boolean postgres) {

@@ -2,6 +2,8 @@ package dev.nathan.sbaagentic.project;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.nathan.sbaagentic.memory.MemoryRecallOperations;
+import dev.nathan.sbaagentic.memory.RecalledItem;
 import dev.nathan.sbaagentic.recording.EventIngestRequest;
 import dev.nathan.sbaagentic.recording.EventRecorder;
 import java.time.Instant;
@@ -58,6 +60,32 @@ public final class RecordedProjectContract {
                 .filteredOn(p -> next.equals(p.canonicalKey()))
                 .extracting(ProjectSummary::eventCount)
                 .containsExactly(1L);
+        verifyBareName(app, projects, recorder, time);
+    }
+
+    private static void verifyBareName(
+            ApplicationContext app, ProjectOperations projects, EventRecorder recorder, Instant time) {
+        String name = UUID.randomUUID().toString();
+        String folder = "/fixture/" + name;
+        String id = append(recorder, name, folder + "/", Map.of("repo", name), time);
+        String other = append(recorder, name, folder, Map.of("repo", name + "-other"), time.plusSeconds(1));
+        assertThat(projects.timeline(ProjectKey.of(folder).encoded(), 10, 0).items())
+                .extracting(ProjectTimelineBlock::id)
+                .containsExactly(id);
+        assertThat(projects.projects()).extracting(ProjectSummary::canonicalKey).doesNotContain(name);
+        var recall = app.getBean(MemoryRecallOperations.class);
+        for (boolean children : List.of(true, false)) {
+            for (String key : List.of(name, folder)) {
+                assertThat(recall.recall(null, key, null, 24, List.of("decision"), 10, false, children)
+                                .items())
+                        .extracting(RecalledItem::eventId)
+                        .containsExactly(id);
+            }
+        }
+        assertThat(recall.recall(null, name + "-other", null, 24, List.of("decision"), 10, false)
+                        .items())
+                .extracting(RecalledItem::eventId)
+                .containsExactly(other);
     }
 
     private static String append(

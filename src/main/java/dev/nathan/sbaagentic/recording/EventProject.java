@@ -7,7 +7,15 @@ public record EventProject(String recorded, String key) {
     public static final String NONE = "__no_project__";
 
     /** The event directory exposed by a feed row, timeline block or replay frame. */
-    public static final String DIRECTORY = "coalesce(e.recorded_project, nullif(e.project_key, '__no_project__'))";
+    public static final String DIRECTORY = """
+        CASE WHEN e.recorded_project NOT LIKE '%/%' AND e.project_key LIKE '%/%'
+             THEN e.project_key
+             ELSE coalesce(e.recorded_project, nullif(e.project_key, '__no_project__')) END
+        """;
+
+    public String directory() {
+        return recorded != null && !recorded.contains("/") && key.contains("/") ? key : recorded;
+    }
 
     public static EventProject from(Map<?, ?> metadata, String cwd, String sessionDirectory) {
         if (metadata == null) {
@@ -28,12 +36,22 @@ public record EventProject(String recorded, String key) {
     }
 
     public static EventProject of(Object repo, String cwd, String sessionDirectory) {
-        String path = repo instanceof String value && usable(value) ? value : cwd;
-        if (!usable(path)) {
+        if (repo instanceof String name && usable(name)) {
+            // Keep the explicit spelling for recall. Only an exact final component identifies a folder.
+            if (!name.contains("/") && !NONE.equals(name.trim())) {
+                String folder = canonicalize(usable(cwd) ? cwd : sessionDirectory);
+                if (folder.endsWith("/" + name.trim())) {
+                    return new EventProject(name, folder);
+                }
+            }
+
+            return new EventProject(name, canonicalize(name));
+        }
+        if (!usable(cwd)) {
             return new EventProject(null, canonicalize(sessionDirectory));
         }
 
-        return new EventProject(path, canonicalize(path));
+        return new EventProject(cwd, canonicalize(cwd));
     }
 
     // JSON escapes can decode to a NUL or a lone surrogate, neither a portable SQL text value.

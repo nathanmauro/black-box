@@ -41,7 +41,7 @@ public class StreamPayloadFactory {
                 session.title(),
                 event.observedAt() == null ? null : event.observedAt().toString(),
                 event.id(),
-                project.recorded(),
+                project.directory(),
                 event.role(),
                 preview(event.text()),
                 parentSessionIdFromSpawnedBy(session.source(), session.spawnedBy()));

@@ -412,13 +412,15 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
         args.add(observedAt.toString());
         args.add(supersedes);
         args.addAll(projectScopes);
-        int reserved = jdbcTemplate.update(
-                """
-                INSERT INTO decision_replacements (superseded_event_id, created_at)
-                SELECT e.id, ? FROM agent_events e
-                 WHERE e.id = ? AND e.event_type = 'Decision' AND e.project_key IN (%s)
-                ON CONFLICT (superseded_event_id) DO NOTHING
-                """.formatted(String.join(",", Collections.nCopies(projectScopes.size(), "?"))), args.toArray());
+        String predicate =
+                "e.project_key IN (" + String.join(",", Collections.nCopies(projectScopes.size(), "?")) + ")";
+        String scope = EventProjectFilter.withRepoNames(predicate, projectScopes, args);
+        int reserved = jdbcTemplate.update("""
+            INSERT INTO decision_replacements (superseded_event_id, created_at)
+            SELECT e.id, ? FROM agent_events e
+             WHERE e.id = ? AND e.event_type = 'Decision' AND %s
+            ON CONFLICT (superseded_event_id) DO NOTHING
+            """.formatted(scope), args.toArray());
         if (reserved != 1) {
             throw new IllegalArgumentException(
                     "Replacement target must be an existing, current Decision in the same logical project.");

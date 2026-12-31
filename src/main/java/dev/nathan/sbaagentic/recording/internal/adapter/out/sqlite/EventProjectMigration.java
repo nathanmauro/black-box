@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
 import dev.nathan.sbaagentic.query.SqlInstant;
 import dev.nathan.sbaagentic.recording.EventProject;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -15,7 +16,7 @@ import org.springframework.transaction.support.TransactionOperations;
 /** Fill keys from older writers and correct earlier backfills when the event supplies a path. */
 final class EventProjectMigration {
     private static final int BATCH_SIZE = 512;
-    private static final int REVISION = 1;
+    private static final int REVISION = 2;
     private static final int MIN_ANALYZE_ROWS = 1024;
 
     private final JdbcTemplate jdbc;
@@ -127,15 +128,27 @@ final class EventProjectMigration {
         }
     }
 
-    private record Row(Object id, String oldKey, EventProject project) {}
+    private record Row(Object id, String oldKey, String recorded, EventProject project) {
+        boolean needsUpdate() {
+            if (oldKey == null || recorded == null) {
+                return oldKey == null || project.recorded() != null;
+            }
+
+            // A bare name can acquire a matching folder once. Never move an assigned folder.
+            return oldKey.equals(recorded.trim())
+                    && recorded.equals(project.recorded())
+                    && !oldKey.equals(project.key());
+        }
+    }
 
     private Object fillBatch(Object after, boolean repair) {
         String key = "e." + identity;
         String candidates = repair
-                ? "(e.project_key IS NULL OR (e.recorded_project IS NULL AND e.metadata_json IS NOT NULL))"
+                ? "(e.project_key IS NULL OR (e.metadata_json IS NOT NULL AND (e.recorded_project IS NULL"
+                        + " OR e.recorded_project NOT LIKE '%/%')))"
                 : "e.project_key IS NULL";
         String query = """
-            SELECT %s, e.metadata_json, s.cwd, e.project_key FROM agent_events e
+            SELECT %s, e.metadata_json, s.cwd, e.project_key, e.recorded_project FROM agent_events e
               LEFT JOIN agent_sessions s ON s.id = e.session_id
              WHERE %s %s
              ORDER BY %s LIMIT ?
@@ -154,22 +167,26 @@ final class EventProjectMigration {
 
                     return statement;
                 },
-                (rs, row) -> new Row(rs.getObject(1), rs.getString(4), historical(rs.getString(2), rs.getString(3))));
+                (rs, row) -> new Row(
+                        rs.getObject(1),
+                        rs.getString(4),
+                        rs.getString(5),
+                        historical(rs.getString(2), rs.getString(3))));
         if (rows.isEmpty()) {
             return null;
         }
         // Never recalculate a frozen fallback from the session's new location.
-        var updates = new java.util.ArrayList<Object[]>();
+        var updates = new ArrayList<Object[]>();
         for (Row row : rows) {
             EventProject project = row.project();
-            if (row.oldKey() == null || project.recorded() != null) {
+            if (row.needsUpdate()) {
                 updates.add(new Object[] {project.recorded(), project.key(), row.id(), row.oldKey()});
             }
         }
         if (!updates.isEmpty()) {
             jdbc.batchUpdate(
                     "UPDATE agent_events SET recorded_project = ?, project_key = ? WHERE " + identity
-                            + " = ? AND (project_key IS NULL OR (recorded_project IS NULL AND project_key = ?))",
+                            + " = ? AND (project_key IS NULL OR project_key = ?)",
                     updates);
         }
 

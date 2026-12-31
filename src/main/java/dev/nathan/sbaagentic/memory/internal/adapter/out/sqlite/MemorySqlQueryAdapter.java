@@ -685,19 +685,18 @@ public class MemorySqlQueryAdapter
                 // A literal prefix keeps %, _ and case significant on both databases.
                 String path = "nullif(e.project_key, '__no_project__') || '/'";
                 String prefix = (postgres ? "strpos" : "instr") + "(" + path + ", ?) = 1";
-                sql.append(" AND (")
-                        .append(String.join(" OR ", Collections.nCopies(projectScopes.size(), prefix)))
-                        .append(")");
+                String predicate = "(" + String.join(" OR ", Collections.nCopies(projectScopes.size(), prefix)) + ")";
                 for (String root : projectScopes) {
                     args.add(root.equals("/") ? "/" : root + "/");
                 }
+                sql.append(" AND ").append(EventProjectFilter.withRepoNames(predicate, projectScopes, args));
 
                 return;
             }
-            sql.append(" AND e.project_key IN (")
-                    .append(String.join(", ", Collections.nCopies(projectScopes.size(), "?")))
-                    .append(")");
+            String predicate =
+                    "e.project_key IN (" + String.join(", ", Collections.nCopies(projectScopes.size(), "?")) + ")";
             args.addAll(projectScopes);
+            sql.append(" AND ").append(EventProjectFilter.withRepoNames(predicate, projectScopes, args));
         }
     }
 

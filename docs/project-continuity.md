@@ -103,7 +103,10 @@ new calls, or the legacy scope for old calls; callers retain their selected proj
 ## Which project keeps an entry
 
 An entry stays in its project when the session changes folders. A nonblank text `repo`
-takes priority over the directory sent with the event. A bare name stays a bare name.
+takes priority over the directory sent with the event. When a bare name exactly matches
+the folder's last component, the entry belongs to that folder. Recall by `project` can
+still find it by the saved name. Other bare names remain separate projects. No other
+folder with the same name is added to the timeline.
 Aliases apply when you read. Session lists still show each session in its current folder.
 Melds select sessions by their current folder. Each selected session contributes evidence
 from all its folders, subject to the usual bundle limits. Handoff ownership is unchanged.
@@ -124,7 +127,8 @@ journal. PostgreSQL also needs space for updated rows. An interrupted upgrade re
 in batches on restart. To go back, stop the server and run the earlier JAR on the same
 database. Older versions use their own project rules. On return, the upgrade fills
 missing keys. It also makes a one-time correction for earlier backfills that missed a
-saved tool directory. A session move alone never changes an existing fallback.
+saved tool directory or separated a matching bare name from the folder. A session move
+alone never changes an existing fallback.
 
 ## Session and project chronology
 
