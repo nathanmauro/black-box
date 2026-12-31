@@ -16,6 +16,7 @@ import org.springframework.transaction.support.TransactionOperations;
 final class EventProjectMigration {
     private static final int BATCH_SIZE = 512;
     private static final int REVISION = 1;
+    private static final int MIN_ANALYZE_ROWS = 1024;
 
     private final JdbcTemplate jdbc;
     private final ObjectReader metadata;
@@ -67,13 +68,31 @@ final class EventProjectMigration {
     // Without statistics SQLite estimates that a project has only a few rows. It then
     // scans thousands of events to hydrate ten IDs or find a handful of milestones.
     private void analyzeProjectIndexes() {
+        // The append position includes tombstones. Use it as an inexpensive upper bound,
+        // then confirm actual growth only when the planner's estimate looks stale.
+        long highWater = jdbc.queryForObject("SELECT last_position FROM event_stream_state WHERE id=1", Long.class);
+        if (highWater < MIN_ANALYZE_ROWS) {
+            return;
+        }
         boolean hasStats = Boolean.TRUE.equals(jdbc.queryForObject(
                 "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE name='sqlite_stat1')", Boolean.class));
-        List<String> analyzed = hasStats
-                ? jdbc.queryForList("SELECT idx FROM sqlite_stat1 WHERE tbl='agent_events'", String.class)
-                : List.of();
+        long rows = -1;
         for (String name : List.of("idx_agent_events_project_session", "idx_agent_events_project_chronology_v1")) {
-            if (!analyzed.contains(name)) {
+            // The first integer in stat is the number of rows at the last ANALYZE.
+            long estimate = hasStats
+                    ? jdbc.queryForObject(
+                            "SELECT coalesce(max(CAST(stat AS INTEGER)), 0) FROM sqlite_stat1 WHERE tbl='agent_events'"
+                                    + " AND idx=?",
+                            Long.class,
+                            name)
+                    : 0;
+            if (estimate > highWater / 4) {
+                continue;
+            }
+            if (rows < 0) {
+                rows = jdbc.queryForObject("SELECT count(*) FROM agent_events", Long.class);
+            }
+            if (rows >= MIN_ANALYZE_ROWS && estimate <= rows / 4) {
                 jdbc.execute("ANALYZE " + name);
             }
         }

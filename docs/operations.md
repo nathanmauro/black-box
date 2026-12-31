@@ -85,6 +85,12 @@ Stop older servers before running **any** new JAR command that opens their datab
 Even a local read command can add columns and fill in project keys. A 0.6.0 server
 cannot signal that it has the file open. If it writes more entries, the next startup
 fills their missing keys.
+On the first upgrade the server fills project keys and builds indexes before accepting
+requests. A large history can exceed the deploy script's 60-second readiness timeout.
+Time the upgrade on a verified backup first and set `SBA_DEPLOY_READY_TIMEOUT` above
+that duration, allowing for disk load. A binary rollback leaves committed batches in
+place. SQLite first analyzes the project indexes at startup with at least 1,024 events.
+It refreshes those statistics when the history reaches four times the analyzed size.
 
 On macOS and Linux the server reserves the real path beside the database (`-server.lock`)
 and the device and inode in `/tmp`. This catches links to the same file and a replacement
