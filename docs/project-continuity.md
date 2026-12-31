@@ -110,15 +110,21 @@ from all its folders, subject to the usual bundle limits. Handoff ownership is u
 
 On SQLite and PostgreSQL, the first start fills two columns before accepting requests.
 `recorded_project` keeps the path as supplied. For older entries this can come from a
-saved hook directory. If the entry has no path, the column stays empty. The indexed
+saved hook directory. The direct hooks for Claude Code, Codex and Antigravity kept
+`cwd` or `workspace` in `metadata.hookExtras` for successful and failed tool completions,
+and in `metadata.rawHook` for other events. Durable hooks sent the folder separately.
+Older recorders kept that separate value on the session alone.
+
+If the entry has no path, the column stays empty. The indexed
 `project_key` then uses the session folder at capture or upgrade, or `__no_project__`.
 A folder that was never saved cannot be recovered.
 
 [Back up the database](database-recovery.md) and allow space for indexes and the write
 journal. PostgreSQL also needs space for updated rows. An interrupted upgrade resumes
 in batches on restart. To go back, stop the server and run the earlier JAR on the same
-database. Older versions use their own project rules. The next upgrade fills only
-entries still missing a key.
+database. Older versions use their own project rules. On return, the upgrade fills
+missing keys. It also makes a one-time correction for earlier backfills that missed a
+saved tool directory. A session move alone never changes an existing fallback.
 
 ## Session and project chronology
 

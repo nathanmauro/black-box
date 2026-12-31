@@ -68,6 +68,11 @@ CREATE INDEX IF NOT EXISTS idx_agent_events_tool_observed
 -- idx_agent_events_human (human_text is added to pre-existing databases in
 -- RecordingSqlStore.ensureSchema, which also creates that partial index).
 
+-- Run corrections to existing project keys once. Older writers still leave new keys null.
+CREATE TABLE IF NOT EXISTS event_project_migrations (
+    revision INTEGER PRIMARY KEY
+);
+
 -- Classifier version the stored human_text/first_human_turn were derived under (HumanTurns.VERSION).
 CREATE TABLE IF NOT EXISTS human_turn_state (
     id INTEGER PRIMARY KEY,

@@ -1,11 +1,31 @@
 package dev.nathan.sbaagentic.recording;
 
+import java.util.Map;
+
 /** Original spelling when available and the stable lookup key before alias resolution. */
 public record EventProject(String recorded, String key) {
     public static final String NONE = "__no_project__";
 
     /** The event directory exposed by a feed row, timeline block or replay frame. */
     public static final String DIRECTORY = "coalesce(e.recorded_project, nullif(e.project_key, '__no_project__'))";
+
+    public static EventProject from(Map<?, ?> metadata, String cwd, String sessionDirectory) {
+        if (metadata == null) {
+            return of(null, cwd, sessionDirectory);
+        }
+        // The direct hook compacts completed tools and moves the remaining fields to hookExtras.
+        for (String name : new String[] {"rawHook", "hookExtras"}) {
+            if (metadata.get(name) instanceof Map<?, ?> hook) {
+                for (String field : new String[] {"cwd", "workspace"}) {
+                    if (hook.get(field) instanceof String path && usable(path)) {
+                        return of(metadata.get("repo"), path, sessionDirectory);
+                    }
+                }
+            }
+        }
+
+        return of(metadata.get("repo"), cwd, sessionDirectory);
+    }
 
     public static EventProject of(Object repo, String cwd, String sessionDirectory) {
         String path = repo instanceof String value && usable(value) ? value : cwd;

@@ -74,6 +74,11 @@ ALTER TABLE agent_events ADD COLUMN IF NOT EXISTS human_text TEXT;
 CREATE INDEX IF NOT EXISTS idx_agent_events_human
     ON agent_events (observed_at DESC, id DESC) WHERE human_text IS NOT NULL;
 
+-- Run corrections to existing project keys once. Older writers still leave new keys null.
+CREATE TABLE IF NOT EXISTS event_project_migrations (
+    revision INTEGER PRIMARY KEY
+);
+
 -- Classifier version the stored human_text/first_human_turn were derived under (HumanTurns.VERSION).
 CREATE TABLE IF NOT EXISTS human_turn_state (
     id INTEGER PRIMARY KEY,

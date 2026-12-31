@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.nathan.sbaagentic.SbaAgenticApplication;
+import dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite.RecordingSqlStore;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -22,7 +23,7 @@ import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** Actual Claude Stop hook -> HTTP -> SQLite -> search and transcript, with no JSONL or model. */
+/** Actual Claude hooks through HTTP and SQLite, with no JSONL or model. */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class ClaudeStopHookHttpTest {
     @TempDir
@@ -126,6 +127,32 @@ class ClaudeStopHookHttpTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"cwd", "workspace"})
+    void upgradeKeepsToolCallsInTheirOriginalFolder(String field) throws Exception {
+        String client = UUID.randomUUID().toString();
+        ObjectNode payload = mapper.createObjectNode().put("session_id", client).put(field, "/orchard");
+        payload.put("tool_name", "Bash").putObject("tool_input").put("command", "echo pears");
+        runHook(payload.put("hook_event_name", "PreToolUse"), false);
+        runHook(payload.put("hook_event_name", "PostToolUse").put("tool_response", "pears"), false);
+
+        // Recreate a moved session from before event directories were indexed.
+        jdbc.update("UPDATE agent_sessions SET cwd='/later' WHERE client_session_id=?", client);
+        assertThat(jdbc.update(
+                        "UPDATE agent_events SET recorded_project=NULL, project_key=NULL WHERE client_session_id=?",
+                        client))
+                .isEqualTo(2);
+        // The first project backfill would already have assigned the completion to /later.
+        jdbc.update("DELETE FROM event_project_migrations");
+        jdbc.update(
+                "UPDATE agent_events SET project_key='/later' WHERE client_session_id=? AND event_type='PostToolUse'",
+                client);
+        app.getBean(RecordingSqlStore.class).ensureSchema();
+        assertThat(jdbc.queryForList(
+                        "SELECT project_key FROM agent_events WHERE client_session_id=?", String.class, client))
+                .containsExactly("/orchard", "/orchard");
+    }
+
     private void runHook(JsonNode payload, boolean durable) throws Exception {
         Path input = tempDir.resolve("hook-input.json");
         Path output = tempDir.resolve("hook-output.txt");
@@ -152,7 +179,7 @@ class ClaudeStopHookHttpTest {
         Process process = builder.start();
         try {
             assertThat(process.waitFor(10, TimeUnit.SECONDS))
-                    .as("Claude Stop hook completes")
+                    .as("Claude hook completes")
                     .isTrue();
             assertThat(process.exitValue()).as(Files.readString(errors)).isZero();
             assertThat(Files.readString(errors)).isEmpty();

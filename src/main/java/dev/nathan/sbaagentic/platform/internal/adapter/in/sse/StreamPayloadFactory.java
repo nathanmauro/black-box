@@ -31,8 +31,7 @@ public class StreamPayloadFactory {
     }
 
     public StreamEvents.EventAppended eventAppended(AgentSession session, AgentEvent event) {
-        Object repo = event.metadata() == null ? null : event.metadata().get("repo");
-        EventProject project = EventProject.of(repo, session.cwd(), null);
+        EventProject project = EventProject.from(event.metadata(), session.cwd(), null);
 
         return new StreamEvents.EventAppended(
                 event.sessionId(),

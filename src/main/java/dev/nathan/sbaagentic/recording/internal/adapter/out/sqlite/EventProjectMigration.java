@@ -2,19 +2,20 @@ package dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
 import dev.nathan.sbaagentic.query.SqlInstant;
 import dev.nathan.sbaagentic.recording.EventProject;
 import java.util.List;
+import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.support.TransactionOperations;
 
-/** Before serving reads, fill only rows written by versions without project keys. */
+/** Fill keys from older writers and correct earlier backfills when the event supplies a path. */
 final class EventProjectMigration {
     private static final int BATCH_SIZE = 512;
+    private static final int REVISION = 1;
 
     private final JdbcTemplate jdbc;
     private final ObjectReader metadata;
@@ -23,18 +24,20 @@ final class EventProjectMigration {
 
     EventProjectMigration(JdbcTemplate jdbc, ObjectMapper mapper, boolean postgres) {
         this.jdbc = jdbc;
-        this.metadata = mapper.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+        this.metadata = mapper.readerFor(Map.class).with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
         this.postgres = postgres;
         this.identity = postgres ? "id" : "rowid";
     }
 
     void initialize(TransactionOperations writes) {
         ensureColumns();
+        boolean repair = Boolean.FALSE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM event_project_migrations WHERE revision >= ?)", Boolean.class, REVISION));
         Object after = null;
         do {
             Object cursor = after;
             try {
-                after = writes.execute(status -> fillBatch(cursor));
+                after = writes.execute(status -> fillBatch(cursor, repair));
             } catch (TransactionSystemException failure) {
                 // SQLite may already have rolled back on SQLITE_FULL. Preserve the write error
                 // when Spring reports that its own rollback found no active transaction.
@@ -44,6 +47,9 @@ final class EventProjectMigration {
                 throw failure;
             }
         } while (after != null);
+        if (repair) {
+            jdbc.update("INSERT INTO event_project_migrations (revision) VALUES (?) ON CONFLICT DO NOTHING", REVISION);
+        }
 
         if (postgres) {
             // A full path can exceed the maximum size of a PostgreSQL B-tree entry.
@@ -89,15 +95,20 @@ final class EventProjectMigration {
         }
     }
 
-    private Object fillBatch(Object after) {
+    private record Row(Object id, String oldKey, EventProject project) {}
+
+    private Object fillBatch(Object after, boolean repair) {
         String key = "e." + identity;
+        String candidates = repair
+                ? "(e.project_key IS NULL OR (e.recorded_project IS NULL AND e.metadata_json IS NOT NULL))"
+                : "e.project_key IS NULL";
         String query = """
-            SELECT %s, e.metadata_json, s.cwd FROM agent_events e
+            SELECT %s, e.metadata_json, s.cwd, e.project_key FROM agent_events e
               LEFT JOIN agent_sessions s ON s.id = e.session_id
-             WHERE e.project_key IS NULL %s
+             WHERE %s %s
              ORDER BY %s LIMIT ?
-            """.formatted(key, after == null ? "" : "AND " + key + " > ?", key);
-        List<Object[]> rows = jdbc.query(
+            """.formatted(key, candidates, after == null ? "" : "AND " + key + " > ?", key);
+        List<Row> rows = jdbc.query(
                 connection -> {
                     var statement = connection.prepareStatement(query);
                     int index = 1;
@@ -111,33 +122,32 @@ final class EventProjectMigration {
 
                     return statement;
                 },
-                (rs, row) -> {
-                    EventProject project = historical(rs.getString(2), rs.getString(3));
-
-                    return new Object[] {project.recorded(), project.key(), rs.getObject(1)};
-                });
+                (rs, row) -> new Row(rs.getObject(1), rs.getString(4), historical(rs.getString(2), rs.getString(3))));
         if (rows.isEmpty()) {
             return null;
         }
-        jdbc.batchUpdate(
-                "UPDATE agent_events SET recorded_project = ?, project_key = ? WHERE " + identity
-                        + " = ? AND project_key IS NULL",
-                rows);
+        // Never recalculate a frozen fallback from the session's new location.
+        var updates = new java.util.ArrayList<Object[]>();
+        for (Row row : rows) {
+            EventProject project = row.project();
+            if (row.oldKey() == null || project.recorded() != null) {
+                updates.add(new Object[] {project.recorded(), project.key(), row.id(), row.oldKey()});
+            }
+        }
+        if (!updates.isEmpty()) {
+            jdbc.batchUpdate(
+                    "UPDATE agent_events SET recorded_project = ?, project_key = ? WHERE " + identity
+                            + " = ? AND (project_key IS NULL OR (recorded_project IS NULL AND project_key = ?))",
+                    updates);
+        }
 
-        return rows.getLast()[2];
+        return rows.getLast().id();
     }
 
     private EventProject historical(String json, String fallback) {
         if (json != null && !json.isBlank()) {
             try {
-                JsonNode root = metadata.readTree(json);
-                JsonNode hook = root.path("rawHook");
-                String cwd = hook.path("cwd").textValue();
-                if (cwd == null || cwd.isBlank()) {
-                    cwd = hook.path("workspace").textValue();
-                }
-
-                return EventProject.of(root.path("repo").textValue(), cwd, fallback);
+                return EventProject.from(metadata.readValue(json), null, fallback);
             } catch (JsonProcessingException ignored) {
                 // Old metadata is evidence. An unreadable document supplies no path.
             }

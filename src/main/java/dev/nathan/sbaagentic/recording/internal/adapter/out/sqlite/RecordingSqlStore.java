@@ -519,7 +519,7 @@ public class RecordingSqlStore implements RecordingStore, RecordingCatalog, Bran
                 observedAt,
                 humanText);
 
-        EventProject project = EventProject.of(event.metadata().get("repo"), request.cwd(), session.cwd());
+        EventProject project = EventProject.from(event.metadata(), request.cwd(), session.cwd());
         jdbcTemplate.update(
                 """
                 INSERT INTO agent_events (
