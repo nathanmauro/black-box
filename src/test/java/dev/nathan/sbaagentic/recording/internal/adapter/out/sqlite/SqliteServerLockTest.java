@@ -151,6 +151,18 @@ class SqliteServerLockTest {
     }
 
     @Test
+    void anUnlockedEmptyLabelCanBeReclaimedAfterACrash() throws Exception {
+        Path database = Files.createFile(directory.resolve("empty.db"));
+        Path label = Files.createFile(Path.of(database + "-server.lock"));
+        var warnings = new ArrayList<String>();
+        try (var ignored = SqliteServerLock.start("jdbc:sqlite:" + database, warnings::add)) {
+            assertThat(warnings).isEmpty();
+            assertThat(Files.size(label)).isPositive();
+        }
+        assertThat(label).doesNotExist();
+    }
+
+    @Test
     void aNameTakenByAnotherFileNeverGetsOverwritten() throws Exception {
         Path database = Files.createFile(directory.resolve("example.db"));
         var marker = Files.writeString(Path.of(database + "-server.lock"), "unrelated");

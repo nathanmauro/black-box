@@ -306,10 +306,11 @@ public final class SqliteServerLock implements AutoCloseable {
                 if (lock == null) {
                     throw new Busy(database, recognized ? label : "another Black Box process", command);
                 }
-                if (!recognized) {
+                // A crash can leave an empty label. We already own its exclusive OS lock.
+                if (!recognized && channel.size() != 0) {
                     throw new IOException("Unrecognized lock file");
                 }
-                // A crash can leave a label. Reclaim it only under the OS lock on the same inode.
+                // Reclaim only the same inode we locked.
                 if (key.equals(fileKey(path))) {
                     Files.delete(path);
                 }
