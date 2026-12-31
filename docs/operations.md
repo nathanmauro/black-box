@@ -98,6 +98,12 @@ and the device and inode in `/tmp`. This catches links to the same file and a re
 at the same path. The OS releases the locks on exit, even after a crash. Leave the labels
 alone. The next start reclaims them. Always stop the server before replacing a database.
 
+Every 30 minutes the holder refreshes the inode label through its open file handle.
+If the label disappears, the holder tries to put back an already locked label at the
+next check. A different path to the file can escape detection in between. If another
+server wins that race, the first server warns once and keeps running. Check which
+processes have the file open before continuing.
+
 Both servers need the guard. Older builds, including 0.6.0 and `ac7aeb17`, and other
 SQLite clients ignore it. Keep the database on local storage. Separate hosts or containers
 may not share locks or the same `/tmp`. If a lock is unavailable, startup warns once and

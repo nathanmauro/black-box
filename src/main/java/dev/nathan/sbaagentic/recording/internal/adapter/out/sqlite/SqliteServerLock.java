@@ -16,6 +16,9 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 /**
@@ -26,9 +29,15 @@ import java.util.function.Consumer;
 public final class SqliteServerLock implements AutoCloseable {
     private static final String PREFIX = "Black Box PID ";
     private final List<Claim> claims = new ArrayList<>();
+    private final Consumer<String> warning;
+    private ScheduledExecutorService renewal;
+    private Claim inode;
     private boolean unavailable;
+    private boolean warned;
 
-    private SqliteServerLock() {}
+    private SqliteServerLock(Consumer<String> warning) {
+        this.warning = warning;
+    }
 
     private record Location(Path file, boolean create) {}
 
@@ -59,10 +68,10 @@ public final class SqliteServerLock implements AutoCloseable {
         } catch (IllegalArgumentException unsupported) {
             warning.accept("Cannot identify the SQLite file. Run only one Black Box server.");
 
-            return new SqliteServerLock();
+            return new SqliteServerLock(warning);
         }
 
-        return database == null ? new SqliteServerLock() : reserve(database.file(), database.create(), warning);
+        return database == null ? new SqliteServerLock(warning) : reserve(database.file(), database.create(), warning);
     }
 
     // Local commands run the same schema setup as the server. Probe both reservations
@@ -91,7 +100,7 @@ public final class SqliteServerLock implements AutoCloseable {
         }
     }
 
-    public void ready() {
+    public synchronized void ready() {
         for (Claim claim : claims) {
             try {
                 claim.startup().release();
@@ -105,9 +114,10 @@ public final class SqliteServerLock implements AutoCloseable {
     static SqliteServerLock reserve(Path database, boolean create, Consumer<String> warning) {
         long deadline = System.nanoTime() + Duration.ofSeconds(2).toNanos();
         while (true) {
-            SqliteServerLock lock = new SqliteServerLock();
+            SqliteServerLock lock = new SqliteServerLock(warning);
             try {
                 lock.acquire(database, create);
+                lock.keepFresh();
                 if (lock.unavailable) {
                     warning.accept("Cannot fully lock " + database + ". Run only one Black Box server.");
                 }
@@ -161,7 +171,7 @@ public final class SqliteServerLock implements AutoCloseable {
 
         // A service and a shell may have different homes and JVM temporary directories.
         var key = Files.readAttributes(file, "unix:dev,ino");
-        take(inodeLock(key), file);
+        inode = take(inodeLock(key), file);
         if (!nameFirst) {
             take(name, file);
         }
@@ -170,38 +180,93 @@ public final class SqliteServerLock implements AutoCloseable {
         }
     }
 
-    // Publish a complete, already locked label. Never overwrite an existing file.
-    private void take(Path path, Path database) {
+    private Claim take(Path path, Path database) {
         try {
             if (Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
                 checkOwner(path, database, false);
             }
-            Path label = Files.createTempFile(path.getParent(), ".black-box-", ".tmp");
-            try {
-                Files.writeString(label, PREFIX + ProcessHandle.current().pid(), LinkOption.NOFOLLOW_LINKS);
-                FileChannel channel = FileChannel.open(label, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
-                try {
-                    // Byte zero excludes servers for the whole run. Byte one also
-                    // excludes local commands until startup or cutover completes.
-                    var startup = channel.tryLock(1, 1, false);
-                    if (startup == null || channel.tryLock(0, 1, false) == null) {
-                        throw new IOException("Cannot reserve a new lock file");
-                    }
-                    var claim = new Claim(path, channel, fileKey(label), startup);
-                    Files.createLink(path, label);
-                    claims.add(claim);
-                } catch (IOException | RuntimeException failure) {
-                    channel.close();
-                    throw failure;
-                }
-            } finally {
-                Files.deleteIfExists(label);
-            }
+            Claim claim = publish(path, true);
+            claims.add(claim);
+
+            return claim;
         } catch (FileAlreadyExistsException race) {
             throw new Busy(database, "another Black Box process");
         } catch (IOException | UnsupportedOperationException unsupported) {
             // Keep whichever lock the volume supports and warn just once.
             unavailable = true;
+
+            return null;
+        }
+    }
+
+    // Publish a complete, already locked label. Never overwrite an existing file.
+    private static Claim publish(Path path, boolean starting) throws IOException {
+        Path label = Files.createTempFile(path.getParent(), ".black-box-", ".tmp");
+        try {
+            Files.writeString(label, PREFIX + ProcessHandle.current().pid(), LinkOption.NOFOLLOW_LINKS);
+            FileChannel channel = FileChannel.open(label, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+            try {
+                // Byte zero excludes servers for the whole run. Byte one also
+                // excludes local commands until startup or cutover completes.
+                var startup = channel.tryLock(1, 1, false);
+                if (startup == null || channel.tryLock(0, 1, false) == null) {
+                    throw new IOException("Cannot reserve a new lock file");
+                }
+                if (!starting) {
+                    startup.release();
+                }
+                var claim = new Claim(path, channel, fileKey(label), startup);
+                Files.createLink(path, label);
+
+                return claim;
+            } catch (IOException | RuntimeException failure) {
+                channel.close();
+                throw failure;
+            }
+        } finally {
+            Files.deleteIfExists(label);
+        }
+    }
+
+    private void keepFresh() {
+        if (inode == null) {
+            return;
+        }
+        renewal = Executors.newSingleThreadScheduledExecutor(
+                Thread.ofPlatform().daemon().name("sqlite-lock-renewal").factory());
+        renewal.scheduleWithFixedDelay(this::refresh, 30, 30, TimeUnit.MINUTES);
+    }
+
+    // Serialize with ready and close so replacement never reinstates the startup lock
+    // or publishes a new reservation after the server has stopped.
+    synchronized void refresh() {
+        if (inode == null) {
+            return;
+        }
+        try {
+            renewInode();
+        } catch (IOException | UnsupportedOperationException failure) {
+            if (!warned) {
+                warned = true;
+                warning.accept("Cannot renew SQLite lock " + inode.path()
+                        + ". Check whether another server has claimed the file.");
+            }
+        }
+    }
+
+    private void renewInode() throws IOException {
+        Claim current = inode;
+        try {
+            if (!current.key().equals(fileKey(current.path()))) {
+                throw new FileAlreadyExistsException(current.path().toString());
+            }
+            // Touch through the held descriptor. Closing a second one can drop our POSIX locks.
+            current.channel().write(ByteBuffer.wrap(new byte[] {'B'}), 0);
+        } catch (NoSuchFileException removed) {
+            Claim replacement = publish(current.path(), current.startup().isValid());
+            claims.set(claims.indexOf(current), replacement);
+            inode = replacement;
+            current.channel().close();
         }
     }
 
@@ -259,7 +324,12 @@ public final class SqliteServerLock implements AutoCloseable {
     private record Claim(Path path, FileChannel channel, Object key, FileLock startup) {}
 
     @Override
-    public void close() {
+    public synchronized void close() {
+        if (renewal != null) {
+            renewal.shutdownNow();
+            renewal = null;
+        }
+        inode = null;
         for (Claim claim : claims.reversed()) {
             try (var channel = claim.channel()) {
                 if (claim.key().equals(fileKey(claim.path()))) {

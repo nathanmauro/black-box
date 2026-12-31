@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -31,6 +32,60 @@ class SqliteServerLockTest {
             }
         }
         assertThat(warnings).isEmpty();
+    }
+
+    @Test
+    void renewsAndRepublishesTheInodeLabelUntilClose() throws Exception {
+        Path database = Files.createFile(directory.resolve("owner.db"));
+        Path label = inodeLabel(database);
+        assertThat(label).doesNotExist();
+        var warnings = new ArrayList<String>();
+        var lock = SqliteServerLock.start("jdbc:sqlite:" + database, warnings::add);
+        try (lock) {
+            assertThat(warnings).isEmpty();
+            FileTime old = FileTime.fromMillis(1000);
+            Files.setLastModifiedTime(label, old);
+            lock.refresh();
+            assertThat(Files.getLastModifiedTime(label)).isGreaterThan(old);
+            Files.delete(label);
+            lock.refresh();
+            assertThat(label).isRegularFile();
+            lock.ready();
+            Files.delete(label);
+            lock.refresh();
+            assertThat(label).isRegularFile();
+            assertThat(warnings).isEmpty();
+        }
+        lock.refresh();
+        assertThat(label).doesNotExist();
+    }
+
+    @Test
+    void lostLabelRaceWarnsOnceAndLeavesTheNewOwnerAlone() throws Exception {
+        Path database = Files.createFile(directory.resolve("owner.db"));
+        Path alias = Files.createLink(directory.resolve("alias.db"), database);
+        Path label = inodeLabel(database);
+        assertThat(label).doesNotExist();
+        var warnings = new ArrayList<String>();
+        try (var first = SqliteServerLock.start("jdbc:sqlite:" + database, warnings::add)) {
+            assertThat(warnings).isEmpty();
+            Files.delete(label);
+            try (var other = SqliteServerLock.start("jdbc:sqlite:" + alias, warnings::add)) {
+                first.refresh();
+                first.refresh();
+                assertThat(warnings).singleElement().asString().contains("another server");
+                assertThat(label).isRegularFile();
+            }
+            first.refresh();
+            assertThat(label).isRegularFile();
+        }
+        assertThat(label).doesNotExist();
+    }
+
+    private static Path inodeLabel(Path database) throws IOException {
+        var key = Files.readAttributes(database, "unix:dev,ino");
+
+        return Path.of("/tmp", ".black-box-" + key.get("dev") + "-" + key.get("ino") + ".lock");
     }
 
     @Test
