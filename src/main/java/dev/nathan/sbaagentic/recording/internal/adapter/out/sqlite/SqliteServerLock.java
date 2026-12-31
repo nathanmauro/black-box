@@ -6,6 +6,7 @@ import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileSystemLoopException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
@@ -82,7 +83,7 @@ public final class SqliteServerLock implements AutoCloseable {
             if (database == null) {
                 return;
             }
-            Path file = database.file().toFile().getCanonicalFile().toPath();
+            Path file = databasePath(database.file());
             checkCommandLabel(nameLock(file), file);
             if (Files.exists(file)) {
                 checkCommandLabel(inodeLock(Files.readAttributes(file, "unix:dev,ino")), file);
@@ -153,8 +154,27 @@ public final class SqliteServerLock implements AutoCloseable {
         return Path.of("/tmp", ".black-box-" + key.get("dev") + "-" + key.get("ino") + ".lock");
     }
 
+    // Canonicalizing a dangling link can leave its own name in place. Follow the final
+    // component explicitly so first creation and all later opens reserve the same file.
+    private static Path databasePath(Path database) throws IOException {
+        Path path = database.toAbsolutePath();
+        for (int depth = 0; depth <= 40; depth++) {
+            Path parent = path.getParent();
+            if (parent == null) {
+                throw new IOException("Expected a database file");
+            }
+            path = parent.toRealPath().resolve(path.getFileName());
+            if (!Files.isSymbolicLink(path)) {
+                return Files.notExists(path) ? path : path.toRealPath();
+            }
+            path = path.resolveSibling(Files.readSymbolicLink(path));
+        }
+
+        throw new FileSystemLoopException(database.toString());
+    }
+
     private void acquire(Path database, boolean create) throws IOException {
-        Path file = database.toFile().getCanonicalFile().toPath();
+        Path file = databasePath(database);
         Path name = nameLock(file);
         boolean missing = Files.notExists(file);
         if (missing && !create) {

@@ -89,6 +89,42 @@ class SqliteServerLockTest {
     }
 
     @Test
+    void firstStartReservesTheMissingTargetOfASymlinkChain() throws Exception {
+        Path folder = Files.createDirectory(directory.resolve("folder"));
+        Path database = directory.resolve("new.db");
+        Path second = Files.createSymbolicLink(folder.resolve("second"), Path.of("..", "new.db"));
+        Path first = Files.createSymbolicLink(directory.resolve("first"), second);
+        var warnings = new ArrayList<String>();
+        try (var lock = SqliteServerLock.start("jdbc:sqlite:" + first, warnings::add)) {
+            assertThat(warnings).isEmpty();
+            assertThat(database).isRegularFile();
+            assertThat(first).isSymbolicLink();
+            assertThat(second).isSymbolicLink();
+            assertThat(inodeLabel(database)).isRegularFile();
+            assertThat(Path.of(database + "-server.lock")).isRegularFile();
+            assertThat(Path.of(first + "-server.lock")).doesNotExist();
+            lock.ready();
+        }
+        assertThat(inodeLabel(database)).doesNotExist();
+        assertThat(Path.of(database + "-server.lock")).doesNotExist();
+    }
+
+    @Test
+    void aLoopDoesNotCreateADatabaseOrALabel() throws Exception {
+        Path first = Files.createSymbolicLink(directory.resolve("first"), Path.of("second"));
+        Path second = Files.createSymbolicLink(directory.resolve("second"), Path.of("first"));
+        var warnings = new ArrayList<String>();
+        String url = "jdbc:sqlite:" + first;
+        SqliteServerLock.checkCommand(url);
+        try (var ignored = SqliteServerLock.start(url, warnings::add)) {
+            assertThat(warnings).hasSize(1);
+            assertThat(first).isSymbolicLink();
+            assertThat(second).isSymbolicLink();
+            assertThat(Path.of(first + "-server.lock")).doesNotExist();
+        }
+    }
+
+    @Test
     void unsupportedLockingWarnsOnceAndLeavesTheDatabaseAlone() throws Exception {
         Path database = Files.writeString(directory.resolve("example.db"), "fixture");
         var warnings = new ArrayList<String>();

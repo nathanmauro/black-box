@@ -95,8 +95,10 @@ It refreshes those statistics when the history reaches four times the analyzed s
 
 On macOS and Linux the server reserves the real path beside the database (`-server.lock`)
 and the device and inode in `/tmp`. This catches links to the same file and a replacement
-at the same path. The OS releases the locks on exit, even after a crash. Leave the labels
-alone. The next start reclaims them. Always stop the server before replacing a database.
+at the same path. A first start through a symlink reserves the target even if SQLite
+has yet to create the file. The OS releases the locks on exit, even after a crash.
+Leave the labels alone. The next start reclaims them. Always stop the server before
+replacing a database.
 
 Every 30 minutes the holder refreshes the inode label through its open file handle.
 If the label disappears, the holder tries to put back an already locked label at the
