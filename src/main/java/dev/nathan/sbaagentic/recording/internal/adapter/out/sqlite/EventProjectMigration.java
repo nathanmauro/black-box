@@ -31,7 +31,12 @@ final class EventProjectMigration {
     }
 
     void initialize(TransactionOperations writes) {
-        ensureColumns();
+        if (postgres) {
+            ensureColumns();
+        } else {
+            // BEGIN IMMEDIATE serializes the column check with ALTER across local commands.
+            writes.executeWithoutResult(status -> ensureColumns());
+        }
         boolean repair = Boolean.FALSE.equals(jdbc.queryForObject(
                 "SELECT EXISTS (SELECT 1 FROM event_project_migrations WHERE revision >= ?)", Boolean.class, REVISION));
         Object after = null;
