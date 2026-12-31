@@ -20,6 +20,7 @@ import dev.nathan.sbaagentic.recording.SessionHeader;
 import dev.nathan.sbaagentic.recording.SessionStopped;
 import dev.nathan.sbaagentic.recording.SummarySource;
 import dev.nathan.sbaagentic.recording.TranscriptProperties;
+import dev.nathan.sbaagentic.recording.internal.adapter.out.sqlite.RecordingSqlStore;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -73,6 +74,24 @@ class PostgresBackendContractTest {
             connection.createStatement().execute("CREATE SCHEMA " + schema);
         }
         startApp();
+    }
+
+    @Test
+    void unchangedEventColumnsDoNotBlockBehindADump() throws Exception {
+        try (var dump = jdbc.getDataSource().getConnection();
+                var statement = dump.createStatement()) {
+            dump.setAutoCommit(false);
+            statement.execute("LOCK TABLE agent_events IN ACCESS SHARE MODE");
+            try {
+                app.getBean(org.springframework.transaction.support.TransactionOperations.class)
+                        .executeWithoutResult(status -> {
+                            jdbc.execute("SET LOCAL lock_timeout = '1s'");
+                            app.getBean(RecordingSqlStore.class).ensureSchema();
+                        });
+            } finally {
+                dump.rollback();
+            }
+        }
     }
 
     @Test

@@ -105,6 +105,14 @@ final class EventProjectMigration {
 
     private void ensureColumns() {
         if (postgres) {
+            // Even an ALTER ... IF NOT EXISTS takes ACCESS EXCLUSIVE, queuing reads behind a dump.
+            if (Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT count(*) = 2 FROM pg_catalog.pg_attribute
+                 WHERE attrelid = pg_catalog.to_regclass('agent_events') AND NOT attisdropped
+                   AND attname IN ('recorded_project', 'project_key')
+                """, Boolean.class))) {
+                return;
+            }
             jdbc.execute(
                     "ALTER TABLE agent_events ADD COLUMN IF NOT EXISTS recorded_project TEXT, ADD COLUMN IF NOT EXISTS"
                             + " project_key TEXT");
