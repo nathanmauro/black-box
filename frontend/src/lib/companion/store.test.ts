@@ -154,6 +154,48 @@ async function settled<T>(read: () => T, predicate: (value: T) => boolean): Prom
 }
 
 describe("createCompanionStore", () => {
+  it("keeps a known session in its folder when the event belongs to another project", async () => {
+    await createRoot(async (dispose) => {
+      const other = { ...projectA, projectKey: "keyB", canonicalKey: "/repo/b", scopes: [] };
+      const { live, emitEvent, emitSession } = fakeLive();
+      const store = createCompanionStore(
+        live,
+        deps({ getProjects: async () => [projectA, other] }),
+      );
+      const sessions = (key: string) =>
+        store.model().projects.find((card) => card.key === key)?.liveSessions;
+
+      try {
+        await settled(store.loading, (loading) => !loading);
+        emitEvent({
+          id: "h1",
+          sessionId: sessionA.id,
+          source: "claude",
+          eventType: "Handoff",
+          observedAt: iso(1_000),
+          cwd: "/repo/b",
+        });
+        await settled(
+          () => store.model().river.length,
+          (length) => length === 2,
+        );
+        expect(store.model().river[0].projectKey).toBe("keyB");
+        expect(sessions("keyA")).toBe(1);
+        expect(sessions("keyB")).toBe(0);
+
+        emitSession({
+          sessionId: sessionA.id,
+          source: "claude",
+          lastSeenAt: iso(1_000),
+          cwd: "/repo/b",
+        });
+        expect(sessions("keyB")).toBe(1);
+      } finally {
+        dispose();
+      }
+    });
+  });
+
   it("keeps pulse and session membership immediate while coalescing timestamp-only traffic", async () => {
     await createRoot(async (dispose) => {
       const { live, emitEvent, emitSession, setStatus } = fakeLive();

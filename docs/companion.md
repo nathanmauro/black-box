@@ -29,6 +29,8 @@ Recall page runs that one recall itself. The companion fetches no suggestions wh
 The pulse, unseen captures, and newly active sessions update as their events arrive. Repeated tool
 activity in an existing session refreshes visible project card timestamps together on a 150 ms timer.
 Opening a project displays its latest activity immediately.
+A capture for another project appears on that project's card. The live-session badge
+stays with the known session folder until a session update moves it.
 
 Escape steps down one level. Inside the recall field, Escape first clears the text and then moves
 focus to the Back button, without stepping down. Mode and seen-state persist in the browser's

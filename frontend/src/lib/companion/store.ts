@@ -430,7 +430,14 @@ export function createCompanionStore(
     const generation = canonicalGeneration;
 
     bumpLastEvent(event.observedAt);
-    upsertSession({ id: event.sessionId, cwd: event.cwd ?? null, lastSeenAt: event.observedAt });
+    // An event may name a different repo. Only a session update can move a known badge.
+    const current = sessions.get(event.sessionId);
+
+    upsertSession({
+      id: event.sessionId,
+      cwd: current ? current.cwd : (event.cwd ?? null),
+      lastSeenAt: event.observedAt,
+    });
     const catalogReady = refreshCatalogFor(event.cwd);
 
     if (!isMeaningfulEventType(event.eventType)) {
