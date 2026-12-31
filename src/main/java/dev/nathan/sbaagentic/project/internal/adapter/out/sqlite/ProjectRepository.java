@@ -688,6 +688,7 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
     }
 
     private static String timelineBlocksForSessionSql(int scopeCount, ProjectSqlDialect dialect) {
+        // A meld selects whole sessions by their current folder, including evidence from before a move.
         return """
             SELECT e.id, 'raw_event' AS source_type,
                    e.session_id, e.source, e.client_session_id, e.turn_id, e.event_type,
@@ -701,14 +702,15 @@ public class ProjectRepository implements ProjectCatalogStore, ProjectGraphStore
                    NULL AS meld_saved_from_preview
               FROM agent_events e
               JOIN agent_sessions s ON e.session_id = s.id
-             WHERE %s
+             WHERE %s IN (%s)
                AND e.session_id = ?
                AND %s
              ORDER BY %s ASC
              LIMIT ?
             """.formatted(
                         EventProject.DIRECTORY,
-                        PROJECT_FILTER.formatted(placeholders(scopeCount)),
+                        SESSION_CANONICAL_KEY_SQL,
+                        placeholders(scopeCount),
                         dialect.predicate(STORYLINE_PREDICATE),
                         dialect.sortableInstant("e.observed_at"));
     }

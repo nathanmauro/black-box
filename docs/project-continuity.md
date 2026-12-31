@@ -105,7 +105,8 @@ new calls, or the legacy scope for old calls; callers retain their selected proj
 An entry stays in its project when the session changes folders. A nonblank text `repo`
 takes priority over the directory sent with the event. A bare name stays a bare name.
 Aliases apply when you read. Session lists still show each session in its current folder.
-Handoff ownership is unchanged.
+Melds select sessions by their current folder. Each selected session contributes evidence
+from all its folders, subject to the usual bundle limits. Handoff ownership is unchanged.
 
 On SQLite and PostgreSQL, the first start fills two columns before accepting requests.
 `recorded_project` keeps the path as supplied. For older entries this can come from a

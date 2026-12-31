@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.nathan.sbaagentic.recording.EventIngestRequest;
 import dev.nathan.sbaagentic.recording.EventRecorder;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.context.ApplicationContext;
@@ -45,6 +46,10 @@ public final class RecordedProjectContract {
                 .containsExactly(moved);
         assertThat(graph.graph(key).totalCaptures()).isEqualTo(2);
         assertThat(graph.graph(other).totalCaptures()).isOne();
+        var sessionId = page.items().getFirst().sessionId();
+        var request = new ProjectMeldPreviewRequest(List.of(sessionId), null, null, "prompt");
+        var preview = app.getBean(ProjectMeldOperations.class).preview(other, request);
+        assertThat(preview.evidenceCount()).isEqualTo(3);
         assertThat(projects.projects())
                 .filteredOn(p -> first.equals(p.canonicalKey()))
                 .extracting(ProjectSummary::eventCount)
