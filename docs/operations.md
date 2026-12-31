@@ -85,6 +85,7 @@ Stop older servers before running **any** new JAR command that opens their datab
 Even a local read command can add columns and fill in project keys. A 0.6.0 server
 cannot signal that it has the file open. If it writes more entries, the next startup
 fills their missing keys.
+
 On the first upgrade the server fills project keys and builds indexes before accepting
 requests. A large history can exceed the deploy script's 60-second readiness timeout.
 Time the upgrade on a verified backup first and set `SBA_DEPLOY_READY_TIMEOUT` above
@@ -1411,15 +1412,20 @@ Swapping a rebuild in for the live database requires the owner's approval at the
    database and its sidecars to close, then reserves the live file too. It releases both
    [server locks](#sqlite-server-startup) before any restart, including after a failed swap.
    It checkpoints both databases, merges events added since the snapshot,
-   replays logged updates and deletes and copies all other ordinary tables, including tables
-   added after the snapshot. It removes application triggers while copying and restores their
-   definitions in creation order. It checks integrity and foreign keys, drains the rebuilt
+   replays updates and deletes logged since then and copies all other ordinary tables,
+   including tables added after the snapshot. It removes application triggers while copying
+   and restores them in creation order. It checks integrity and foreign keys, drains the rebuilt
    WAL, checks for file holders again and prints the backup path.
 4. The command takes an exclusive SQLite lock on the original, compares it with the merged
    database and holds the lock through creation of the hard link at
    `<db>.pre-trim-<timestamp>` and atomic replacement of the live path. A nonempty rollback
    journal or a WAL that cannot be drained stops the swap. Leave other clients closed until
    the command restarts the job and verifies `/api/status` and one capture.
+
+Leave the dirty log intact until cutover. The rebuild records the last sequence in its
+snapshot and a checksum of those log entries. Cutover refuses a changed log prefix.
+An upgrade that filled keys before the snapshot therefore leaves the new trims in place.
+A rebuild made without a sequence boundary still replays the entire log.
 
 The final comparison checks event counts, rowids and all event columns except individual
 fields marked as clipped or deduplicated in a trim record. It checks every live trim record

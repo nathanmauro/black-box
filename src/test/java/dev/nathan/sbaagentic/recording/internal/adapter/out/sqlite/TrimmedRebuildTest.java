@@ -406,10 +406,10 @@ class TrimmedRebuildTest {
 
     @Test
     void rebuildTrimsVerifiesAndCutsOverWithChangesSinceTheSnapshot() throws Exception {
+        TrimmedRebuildCutover.installDirtyLog(live);
         try (Connection db = SqliteFiles.openWritable(live)) {
             SqliteFiles.execute(db, "UPDATE agent_events SET recorded_project = '/first/', project_key = '/first'");
         }
-        TrimmedRebuildCutover.installDirtyLog(live);
         Path snapshot = dir.resolve("snapshot.db");
         Files.copy(live, snapshot);
         try (Connection connection = SqliteFiles.openWritable(live)) {
@@ -471,6 +471,9 @@ class TrimmedRebuildTest {
     @ValueSource(booleans = {true, false})
     void writerDuringRebuildIsNotSkippedAtCutover(boolean separateSnapshot) throws Exception {
         TrimmedRebuildCutover.installDirtyLog(live);
+        try (Connection db = SqliteFiles.openWritable(live)) {
+            SqliteFiles.execute(db, "UPDATE agent_events SET project_key = '/first'");
+        }
         // Also simulate an undeclared writer using the input itself after the comparison has closed.
         Path input = separateSnapshot ? Files.copy(live, dir.resolve("snapshot.db")) : live;
         Path rebuilt = live.resolveSibling("rebuilt.db");
@@ -480,6 +483,8 @@ class TrimmedRebuildTest {
                 if ("verify: integrity_check".equals(line)) {
                     try (Connection writer = SqliteFiles.openWritable(live)) {
                         insert(writer, "late", "Decision", "written during rebuild", null, null, "{}", NOW.toString());
+                        SqliteFiles.execute(
+                                writer, "UPDATE agent_events SET text='changed after snapshot' WHERE id='e1'");
                     } catch (SQLException ex) {
                         throw new AssertionError(ex);
                     }
@@ -492,7 +497,10 @@ class TrimmedRebuildTest {
                 live, rebuilt, (String) report.get("buildId"), Clock.fixed(NOW, ZoneOffset.UTC));
         var swapped = TrimmedRebuildCutover.run(opts, new FakeService(), quiet());
         assertThat(swapped).containsEntry("rowsAddedSinceSnapshot", 1L);
+        assertThat(swapped).containsEntry("dirtyRowsReplayed", 1L);
         try (Connection db = SqliteFiles.openImmutable(live)) {
+            assertThat(SqliteFiles.stringValue(db, "SELECT text FROM agent_events WHERE id='e1'"))
+                    .isEqualTo("changed after snapshot");
             assertThat(SqliteFiles.stringValue(db, "SELECT text FROM agent_events WHERE id = 'late'"))
                     .isEqualTo("written during rebuild");
         }
@@ -983,15 +991,15 @@ class TrimmedRebuildTest {
             SqliteFiles.execute(db, "CREATE TABLE extra (id INTEGER PRIMARY KEY AUTOINCREMENT, value TEXT)");
             SqliteFiles.execute(db, "INSERT INTO extra(value) VALUES ('before'), ('before')");
             SqliteFiles.execute(db, """
-                    CREATE TRIGGER audit_event AFTER UPDATE ON agent_events BEGIN
-                        INSERT INTO extra(value) VALUES ('side effect');
-                    END
-                    """);
+                CREATE TRIGGER audit_event AFTER UPDATE ON agent_events BEGIN
+                    INSERT INTO extra(value) VALUES ('side effect');
+                END
+                """);
             SqliteFiles.execute(db, """
-                    CREATE TRIGGER extra_written AFTER INSERT ON extra BEGIN
-                        UPDATE agent_sessions SET title = 'trigger fired';
-                    END
-                    """);
+                CREATE TRIGGER extra_written AFTER INSERT ON extra BEGIN
+                    UPDATE agent_sessions SET title = 'trigger fired';
+                END
+                """);
         }
         var opts = preparedCutover();
         try (Connection db = SqliteFiles.openWritable(live)) {
@@ -1007,10 +1015,10 @@ class TrimmedRebuildTest {
             SqliteFiles.execute(db, "CREATE TABLE later (note TEXT)");
             SqliteFiles.execute(db, "CREATE VIEW latest AS SELECT note FROM later");
             SqliteFiles.execute(db, """
-                    CREATE TRIGGER agent_events_fts_notes INSTEAD OF DELETE ON latest BEGIN
-                        DELETE FROM later;
-                    END
-                    """);
+                CREATE TRIGGER agent_events_fts_notes INSTEAD OF DELETE ON latest BEGIN
+                    DELETE FROM later;
+                END
+                """);
             SqliteFiles.execute(db, "INSERT INTO later VALUES ('late')");
         }
         var report = TrimmedRebuildCutover.run(opts, new FakeService(), quiet());
@@ -1181,6 +1189,25 @@ class TrimmedRebuildTest {
         assertThat(service.calls).isEmpty();
         assertThat(link).isSymbolicLink();
         assertThat(opts.rebuilt()).isRegularFile();
+    }
+
+    @Test
+    void reusedDirtySequenceCannotHideAnEditToAClippedColumn() throws Exception {
+        TrimmedRebuildCutover.installDirtyLog(live);
+        try (var db = SqliteFiles.openWritable(live)) {
+            SqliteFiles.execute(db, "UPDATE agent_events SET project_key='/fixture' WHERE id='e2'");
+        }
+        var opts = preparedCutover();
+        try (var db = SqliteFiles.openWritable(live)) {
+            SqliteFiles.execute(db, "DELETE FROM rebuild_dirty_rows");
+            SqliteFiles.execute(db, "UPDATE agent_events SET text='later edit' WHERE id='e1'");
+        }
+        assertThatThrownBy(() -> TrimmedRebuildCutover.run(opts, new FakeService(), quiet()))
+                .hasMessageContaining("snapshot boundary");
+        try (var db = SqliteFiles.openImmutable(live)) {
+            assertThat(SqliteFiles.stringValue(db, "SELECT text FROM agent_events WHERE id='e1'"))
+                    .isEqualTo("later edit");
+        }
     }
 
     private TrimmedRebuildCutover.Options preparedCutover() throws Exception {

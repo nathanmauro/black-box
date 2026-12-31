@@ -138,11 +138,13 @@ public final class TrimmedRebuild {
 
         Path directory = workingDirectory(options.workDir());
         Path work = directory.resolve("work.db");
+        DirtyLogSnapshot dirtyLog;
         try {
             phase = System.nanoTime();
             SqliteFiles.cloneFile(options.snapshot(), work);
             timings.put("cloneSeconds", seconds(phase));
             try (Connection working = SqliteFiles.openWritable(work)) {
+                dirtyLog = DirtyLogSnapshot.capture(working);
                 var original = prepareWorkingCopy(working);
                 phase = System.nanoTime();
                 trimAll(groups, working);
@@ -181,7 +183,7 @@ public final class TrimmedRebuild {
             report.put("verification", checks);
             boolean ok = Boolean.TRUE.equals(checks.get("ok"));
             report.put("ok", ok);
-            recordBuild(output, buildId, ok);
+            recordBuild(output, buildId, ok, dirtyLog);
             SqliteFiles.execute(output, "PRAGMA wal_checkpoint(TRUNCATE)");
         }
         report.put("buildId", buildId);
@@ -199,8 +201,8 @@ public final class TrimmedRebuild {
         }
         Files.createDirectories(requested.toAbsolutePath().getParent());
         try {
-            return Files.createDirectory(requested,
-                    PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+            return Files.createDirectory(
+                    requested, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
         } catch (UnsupportedOperationException noPosixPermissions) {
             return Files.createDirectory(requested);
         }
@@ -209,10 +211,7 @@ public final class TrimmedRebuild {
     /** Atomically reserve new database and report paths without following existing links. */
     public static void createPrivateFile(Path file) throws IOException {
         try {
-            Files.createFile(
-                    file,
-                    PosixFilePermissions.asFileAttribute(
-                            PosixFilePermissions.fromString("rw-------")));
+            Files.createFile(file, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
         } catch (UnsupportedOperationException noPosixPermissions) {
             Files.createFile(file);
         }
@@ -235,7 +234,8 @@ public final class TrimmedRebuild {
         if (url == null) {
             paths.add(Path.of("sba-agentic.db"));
         } else if (!url.startsWith("jdbc:postgresql:")
-                && !url.equals("jdbc:sqlite:") && !url.equals("jdbc:sqlite::memory:")) {
+                && !url.equals("jdbc:sqlite:")
+                && !url.equals("jdbc:sqlite::memory:")) {
             paths.add(SqliteFiles.configuredFile(url));
         }
 
@@ -542,27 +542,28 @@ public final class TrimmedRebuild {
         SqliteFiles.execute(working, "INSERT INTO event_fts(event_fts) VALUES('optimize')");
     }
 
-    private void recordBuild(Connection output, String buildId, boolean ok) throws SQLException {
-        try (Connection snapshot = SqliteFiles.openImmutable(options.snapshot())) {
-            // Never advance past an event that arrived after verification read the input.
-            long maxRowid = SqliteFiles.longValue(output, "SELECT coalesce(max(rowid), 0) FROM agent_events");
-            boolean dirtyLog = SqliteFiles.tableExists(snapshot, "main", TrimmedRebuildCutover.DIRTY_TABLE);
-            SqliteFiles.execute(output, TrimmedRebuildCutover.STATE_DDL);
-            try (PreparedStatement insert = output.prepareStatement("""
-                INSERT INTO %s (id, build_id, snapshot, snapshot_max_rowid, snapshot_has_dirty_log, built_at, verified)
-                VALUES (1, ?, ?, ?, ?, ?, ?)
-                """.formatted(TrimmedRebuildCutover.STATE_TABLE))) {
-                insert.setString(1, buildId);
-                insert.setString(2, options.snapshot().toString());
-                insert.setLong(3, maxRowid);
-                insert.setInt(4, dirtyLog ? 1 : 0);
-                insert.setString(5, options.clock().instant().toString());
-                insert.setInt(6, ok ? 1 : 0);
-                insert.executeUpdate();
-            }
-            report.put("snapshotMaxRowid", maxRowid);
-            report.put("snapshotHasDirtyLog", dirtyLog);
+    private void recordBuild(Connection output, String buildId, boolean ok, DirtyLogSnapshot dirtyLog)
+            throws SQLException {
+        // Never advance past an event that arrived after verification read the input.
+        long maxRowid = SqliteFiles.longValue(output, "SELECT coalesce(max(rowid), 0) FROM agent_events");
+        SqliteFiles.execute(output, TrimmedRebuildCutover.STATE_DDL);
+        try (PreparedStatement insert = output.prepareStatement("""
+            INSERT INTO %s (id, build_id, snapshot, snapshot_max_rowid, snapshot_has_dirty_log, built_at, verified,
+                            snapshot_max_seq, snapshot_log_digest)
+            VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
+            """.formatted(TrimmedRebuildCutover.STATE_TABLE))) {
+            insert.setString(1, buildId);
+            insert.setString(2, options.snapshot().toString());
+            insert.setLong(3, maxRowid);
+            insert.setInt(4, dirtyLog == null ? 0 : 1);
+            insert.setString(5, options.clock().instant().toString());
+            insert.setInt(6, ok ? 1 : 0);
+            insert.setLong(7, dirtyLog == null ? 0 : dirtyLog.lastSequence());
+            insert.setString(8, dirtyLog == null ? null : dirtyLog.digest());
+            insert.executeUpdate();
         }
+        report.put("snapshotMaxRowid", maxRowid);
+        report.put("snapshotHasDirtyLog", dirtyLog != null);
     }
 
     private void putTally() {

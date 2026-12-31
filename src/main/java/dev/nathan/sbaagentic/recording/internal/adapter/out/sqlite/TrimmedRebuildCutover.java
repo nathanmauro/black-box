@@ -42,6 +42,8 @@ public final class TrimmedRebuildCutover {
             snapshot TEXT NOT NULL,
             snapshot_max_rowid INTEGER NOT NULL,
             snapshot_has_dirty_log INTEGER NOT NULL,
+            snapshot_max_seq INTEGER NOT NULL,
+            snapshot_log_digest TEXT,
             built_at TEXT NOT NULL,
             verified INTEGER NOT NULL
         )
@@ -140,7 +142,8 @@ public final class TrimmedRebuildCutover {
             try (var target = SqliteServerLock.reserve(rebuilt, false, progress::println)) {
                 long snapshotMaxRowid = preflight(live, rebuilt);
 
-                try (Connection source = java.sql.DriverManager.getConnection("jdbc:sqlite:" + live.toUri() + "?mode=ro")) {
+                try (Connection source =
+                        java.sql.DriverManager.getConnection("jdbc:sqlite:" + live.toUri() + "?mode=ro")) {
                     RebuildTables.preflight(source, "main");
                 }
                 checkHardLinks(live.getParent());
@@ -155,7 +158,8 @@ public final class TrimmedRebuildCutover {
                     checkpointEmpty(rebuilt);
                     deleteSidecars(rebuilt);
                     if (service.holdsFile(live)) {
-                        throw new IllegalStateException("A process holds " + live + " after merging. Refusing to swap.");
+                        throw new IllegalStateException(
+                                "A process holds " + live + " after merging. Refusing to swap.");
                     }
 
                     String stamp = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'")
@@ -187,10 +191,12 @@ public final class TrimmedRebuildCutover {
                         linked = kept;
                         restart = false;
                         try {
-                            Files.move(rebuilt, live, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                            Files.move(
+                                    rebuilt, live, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
                         } catch (IOException | RuntimeException failed) {
                             try {
-                                if (!Files.isRegularFile(live, LinkOption.NOFOLLOW_LINKS) || !Files.isSameFile(live, kept)) {
+                                if (!Files.isRegularFile(live, LinkOption.NOFOLLOW_LINKS)
+                                        || !Files.isSameFile(live, kept)) {
                                     // An exclusive link cannot replace a file that took the vacated name.
                                     Files.createLink(live, kept);
                                 }
@@ -259,8 +265,10 @@ public final class TrimmedRebuildCutover {
             try {
                 Files.createLink(link, probe);
             } catch (IOException | UnsupportedOperationException failure) {
-                throw new IOException("Cutover requires hard links. Use a local volume that supports them"
-                        + " or plan an offline migration. Recorder was not stopped. " + failure, failure);
+                throw new IOException(
+                        "Cutover requires hard links. Use a local volume that supports them"
+                                + " or plan an offline migration. Recorder was not stopped. " + failure,
+                        failure);
             }
             removeTemporaryFile(link);
         } catch (IOException failure) {
@@ -412,11 +420,12 @@ public final class TrimmedRebuildCutover {
                 // Counts alone miss a different event at a reused rowid. The full-text index
                 // also depends on each event retaining its rowid.
                 if (SqliteFiles.longValue(target, """
-                        SELECT EXISTS (
-                          SELECT 1 FROM live.agent_events l
-                          LEFT JOIN main.agent_events m ON m.rowid = l.rowid
-                          WHERE m.id IS NOT l.id)
-                        """) != 0 || SqliteFiles.longValue(target, "SELECT count(*) FROM live.agent_events")
+                    SELECT EXISTS (
+                      SELECT 1 FROM live.agent_events l
+                      LEFT JOIN main.agent_events m ON m.rowid = l.rowid
+                      WHERE m.id IS NOT l.id)
+                    """) != 0
+                        || SqliteFiles.longValue(target, "SELECT count(*) FROM live.agent_events")
                                 != SqliteFiles.longValue(target, "SELECT count(*) FROM main.agent_events")) {
                     throw new IllegalStateException("Merged database does not match live events. Refusing to swap.");
                 }
@@ -438,7 +447,9 @@ public final class TrimmedRebuildCutover {
             report.put("integrityCheck", integrity);
             report.put("foreignKeyViolations", foreignKeys);
             report.put("events", events);
-            if (!integrity.equals(List.of("ok")) || foreignKeys != 0 || events != indexed
+            if (!integrity.equals(List.of("ok"))
+                    || foreignKeys != 0
+                    || events != indexed
                     || SqliteFiles.longValue(target, """
                         SELECT EXISTS (SELECT rowid FROM main.agent_events EXCEPT SELECT rowid FROM main.event_fts)
                         """) != 0) {
@@ -460,15 +471,14 @@ public final class TrimmedRebuildCutover {
             attach.execute();
         }
         if (SqliteFiles.longValue(guard, """
-                SELECT count(*) FROM main.sqlite_master WHERE type = 'trigger' AND tbl_name = 'agent_events'
-                  AND name IN ('rebuild_dirty_au', 'rebuild_dirty_ad')
-                """) != 2) {
+            SELECT count(*) FROM main.sqlite_master WHERE type = 'trigger' AND tbl_name = 'agent_events'
+              AND name IN ('rebuild_dirty_au', 'rebuild_dirty_ad')
+            """) != 2) {
             throw new IllegalStateException("Missing live dirty-log trigger. Refusing to swap.");
         }
         List<String> columns = SqliteFiles.strings(guard, "SELECT name FROM pragma_table_info('agent_events')");
-        String differences = columns.stream()
-                .map(TrimmedRebuildCutover::columnDiffers)
-                .collect(Collectors.joining(" OR "));
+        String differences =
+                columns.stream().map(TrimmedRebuildCutover::columnDiffers).collect(Collectors.joining(" OR "));
         if (lastChange != SqliteFiles.longValue(guard, "SELECT coalesce(max(seq), 0) FROM main.rebuild_dirty_rows")
                 || SqliteFiles.longValue(guard, "SELECT count(*) FROM main.agent_events")
                         != SqliteFiles.longValue(guard, "SELECT count(*) FROM merged.agent_events")
@@ -481,11 +491,10 @@ public final class TrimmedRebuildCutover {
             throw new IllegalStateException("Merged database does not match live events. Refusing to swap.");
         }
         // The rebuild can add trims, but every trim from the live database must survive.
-        if (SqliteFiles.tableExists(guard, "main", "event_payload_trims")
-                && SqliteFiles.longValue(guard, """
-                        SELECT EXISTS (SELECT * FROM main.event_payload_trims
-                                       EXCEPT SELECT * FROM merged.event_payload_trims)
-                        """) != 0) {
+        if (SqliteFiles.tableExists(guard, "main", "event_payload_trims") && SqliteFiles.longValue(guard, """
+            SELECT EXISTS (SELECT * FROM main.event_payload_trims
+                           EXCEPT SELECT * FROM merged.event_payload_trims)
+            """) != 0) {
             throw new IllegalStateException("Missing or changed live trim record. Refusing to swap.");
         }
         for (var table : RebuildTables.compare(guard, "main", "merged").entrySet()) {
@@ -506,17 +515,18 @@ public final class TrimmedRebuildCutover {
         String dedup = column.equals("metadata_json") ? "json_array_length(t.clips_json, '$.dedups') > 0 OR " : "";
 
         return """
-                (%s AND NOT EXISTS (
-                  SELECT 1 FROM merged.event_payload_trims t WHERE t.event_id = l.id
-                    AND (%s EXISTS (SELECT 1 FROM json_each(t.clips_json, '$.clips') c
-                                    WHERE json_extract(c.value, '$.column') = '%s'))))
-                """.formatted(different, dedup, column);
+            (%s AND NOT EXISTS (
+              SELECT 1 FROM merged.event_payload_trims t WHERE t.event_id = l.id
+                AND (%s EXISTS (SELECT 1 FROM json_each(t.clips_json, '$.clips') c
+                                WHERE json_extract(c.value, '$.column') = '%s'))))
+            """.formatted(different, dedup, column);
     }
 
     private long replayDirty(Connection target, List<String> eventColumns, boolean liveTrims) throws SQLException {
         String columns = String.join(", ", eventColumns);
-        List<String> ids = new ArrayList<>(new LinkedHashSet<>(
-                SqliteFiles.strings(target, "SELECT event_id FROM live." + DIRTY_TABLE + " ORDER BY seq")));
+        long after = DirtyLogSnapshot.replayAfter(target);
+        List<String> ids = new ArrayList<>(new LinkedHashSet<>(SqliteFiles.strings(
+                target, "SELECT event_id FROM live." + DIRTY_TABLE + " WHERE seq > ? ORDER BY seq", after)));
         String assignments =
                 eventColumns.stream().map(column -> column + " = l." + column).collect(Collectors.joining(", "));
         for (String id : ids) {
@@ -550,7 +560,9 @@ public final class TrimmedRebuildCutover {
     }
 
     private void copyOtherTables(Connection target, RebuildTables original, RebuildTables source) throws SQLException {
-        var added = source.schema().stream().filter(d -> !original.schema().contains(d)).toList();
+        var added = source.schema().stream()
+                .filter(d -> !original.schema().contains(d))
+                .toList();
         for (var object : added) {
             if (object.type().equals("table")) {
                 SqliteFiles.execute(target, object.sql());
@@ -576,7 +588,9 @@ public final class TrimmedRebuildCutover {
         }
         source.restoreTriggers(target);
         report.put("tablesCopied", source.copied());
-        report.put("schemaObjectsAdded", added.stream().map(RebuildTables.Definition::name).toList());
+        report.put(
+                "schemaObjectsAdded",
+                added.stream().map(RebuildTables.Definition::name).toList());
     }
 
     /** The shared column list, refusing a schema drift between the two databases. */
